@@ -1,0 +1,77 @@
+name: 打包 iOS IPA
+
+# 只做「不签名的 ipa」：产物下载到 Windows 后用 Sideloadly + 你的 Apple ID 自签安装
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ipa.yml'
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen || brew upgrade xcodegen
+
+      - name: 生成 Xcode 工程
+        working-directory: ios
+        run: |
+          xcodegen generate --spec project.yml
+          ls -la
+          ls -la XiaoCaiZhu || true
+
+      - name: 编译（不签名）
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project XiaoCaiZhu.xcodeproj \
+            -scheme XiaoCaiZhu \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | tail -n 60
+
+      - name: 打包成 ipa
+        run: |
+          APP="ios/build/Build/Products/Release-iphoneos/XiaoCaiZhu.app"
+          test -d "$APP" || { echo "没找到 .app"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          ls -la "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry "小彩主-unsigned.ipa" Payload
+          shasum -a 256 "小彩主-unsigned.ipa"
+          ls -lh
+
+      - name: 上传 ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: 小彩主-ipa
+          path: out/*.ipa
+          retention-days: 30
+
+      - name: 失败时上传编译日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ios/build.log
+          retention-days: 7

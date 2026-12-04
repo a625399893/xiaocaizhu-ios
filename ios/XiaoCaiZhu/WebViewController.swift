@@ -1,0 +1,295 @@
+import UIKit
+import WebKit
+
+/// 小彩主 iOS 壳：全屏 WKWebView + 首次填服务器地址 + 加载失败可改地址
+class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+
+    /// 内置默认地址（和安卓包一致；换电脑/换网段后可以在 App 里改）
+    static let defaultURL = "http://192.168.0.238:8899/index.html"
+    static let serverKey = "ssq.server"
+
+    private var webView: WKWebView!
+    private var setupView: UIView?
+    private var errorView: UIView?
+
+    private var savedURL: String? {
+        let s = UserDefaults.standard.string(forKey: Self.serverKey) ?? ""
+        return s.isEmpty ? nil : s
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .white
+        setupWebView()
+
+        if let url = savedURL {
+            load(url)
+        } else {
+            showSetup(animated: false)
+        }
+    }
+
+    // MARK: - WebView
+
+    private func setupWebView() {
+        let conf = WKWebViewConfiguration()
+        conf.allowsInlineMediaPlayback = true
+        conf.mediaTypesRequiringUserActionForPlayback = []
+        conf.websiteDataStore = .default()          // Cookie / localStorage 持久化，登录态能留住
+
+        webView = WKWebView(frame: view.bounds, configuration: conf)
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() 处理
+        webView.scrollView.bounces = true
+        webView.isOpaque = false
+        webView.backgroundColor = .white
+
+        let rc = UIRefreshControl()
+        rc.addTarget(self, action: #selector(pullRefresh), for: .valueChanged)
+        webView.scrollView.refreshControl = rc
+
+        view.addSubview(webView)
+    }
+
+    @objc private func pullRefresh() {
+        webView.reload()
+    }
+
+    private func load(_ raw: String) {
+        guard let url = Self.normalize(raw) else { return }
+        webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 20))
+    }
+
+    /// 允许用户只填 IP / IP:端口，自动补协议和 /index.html
+    static func normalize(_ raw: String) -> URL? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if !s.lowercased().hasPrefix("http://") && !s.lowercased().hasPrefix("https://") {
+            s = "http://" + s
+        }
+        if var c = URLComponents(string: s) {
+            if c.path.isEmpty || c.path == "/" { c.path = "/index.html" }
+            return c.url
+        }
+        return URL(string: s)
+    }
+
+    // MARK: - 首次填地址
+
+    private func showSetup(animated: Bool = true) {
+        errorView?.removeFromSuperview(); errorView = nil
+        if setupView != nil { return }
+
+        let box = UIView(frame: view.bounds)
+        box.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        box.backgroundColor = .white
+
+        let title = UILabel()
+        title.text = "填服务器地址"
+        title.font = .systemFont(ofSize: 22, weight: .semibold)
+        title.textAlignment = .center
+        title.translatesAutoresizingMaskIntoConstraints = false
+
+        let tip = UILabel()
+        tip.text = "和电脑上的服务地址一致即可，填完以后不用再填。\n例：http://192.168.0.238:8899/index.html"
+        tip.font = .systemFont(ofSize: 13)
+        tip.textColor = .secondaryLabel
+        tip.numberOfLines = 0
+        tip.textAlignment = .center
+        tip.translatesAutoresizingMaskIntoConstraints = false
+
+        let field = UITextField()
+        field.placeholder = Self.defaultURL
+        field.text = savedURL ?? Self.defaultURL
+        field.borderStyle = .roundedRect
+        field.keyboardType = .URL
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.clearButtonMode = .whileEditing
+        field.returnKeyType = .go
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.addTarget(self, action: #selector(fieldChanged(_:)), for: .editingChanged)
+
+        let btn = UIButton(type: .system)
+        btn.setTitle("进入小彩主", for: .normal)
+        btn.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        btn.setTitleColor(.white, for: .normal)
+        btn.backgroundColor = UIColor(red: 0.93, green: 0.45, blue: 0.13, alpha: 1)
+        btn.layer.cornerRadius = 12
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        btn.heightAnchor.constraint(equalToConstant: 50).isActive = true
+        btn.addTarget(self, action: #selector(commitSetup), for: .touchUpInside)
+
+        [title, tip, field, btn].forEach { box.addSubview($0) }
+        view.addSubview(box)
+
+        NSLayoutConstraint.activate([
+            title.centerYAnchor.constraint(equalTo: box.centerYAnchor, constant: -120),
+            title.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            title.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24),
+
+            tip.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10),
+            tip.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            tip.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24),
+
+            field.topAnchor.constraint(equalTo: tip.bottomAnchor, constant: 24),
+            field.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            field.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24),
+            field.heightAnchor.constraint(equalToConstant: 46),
+
+            btn.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 16),
+            btn.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            btn.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24)
+        ])
+
+        self.setupField = field
+        self.setupButton = btn
+        setupView = box
+        if animated { box.alpha = 0; UIView.animate(withDuration: 0.2) { box.alpha = 1 } }
+    }
+
+    private var setupField: UITextField?
+    private var setupButton: UIButton?
+
+    @objc private func fieldChanged(_ tf: UITextField) {
+        setupButton?.alpha = (tf.text ?? "").isEmpty ? 0.5 : 1
+    }
+
+    @objc private func commitSetup() {
+        let raw = (setupField?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = raw.isEmpty ? Self.defaultURL : raw
+        guard let u = Self.normalize(s) else {
+            let a = UIAlertController(title: "地址不对", message: "填成 http://IP:端口/index.html 这样", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "好", style: .default))
+            present(a, animated: true)
+            return
+        }
+        UserDefaults.standard.set(u.absoluteString, forKey: Self.serverKey)
+        hideSetup()
+        load(u.absoluteString)
+    }
+
+    private func hideSetup() {
+        setupView?.removeFromSuperview()
+        setupView = nil
+        setupField = nil
+        setupButton = nil
+    }
+
+    // MARK: - 加载失败兜底
+
+    private func showError(_ text: String) {
+        errorView?.removeFromSuperview()
+
+        let box = UIView(frame: view.bounds)
+        box.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        box.backgroundColor = .white
+
+        let title = UILabel()
+        title.text = "打不开这个地址"
+        title.font = .systemFont(ofSize: 20, weight: .semibold)
+        title.textAlignment = .center
+        title.translatesAutoresizingMaskIntoConstraints = false
+
+        let msg = UILabel()
+        msg.text = text + "\n\n地址：" + (savedURL ?? "")
+        msg.font = .systemFont(ofSize: 13)
+        msg.textColor = .secondaryLabel
+        msg.numberOfLines = 0
+        msg.textAlignment = .center
+        msg.translatesAutoresizingMaskIntoConstraints = false
+
+        let retry = UIButton(type: .system)
+        retry.setTitle("重新加载", for: .normal)
+        retry.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        retry.setTitleColor(.white, for: .normal)
+        retry.backgroundColor = UIColor(red: 0.93, green: 0.45, blue: 0.13, alpha: 1)
+        retry.layer.cornerRadius = 12
+        retry.translatesAutoresizingMaskIntoConstraints = false
+        retry.heightAnchor.constraint(equalToConstant: 50).isActive = true
+        retry.addTarget(self, action: #selector(retryTap), for: .touchUpInside)
+
+        let change = UIButton(type: .system)
+        change.setTitle("换一个地址", for: .normal)
+        change.titleLabel?.font = .systemFont(ofSize: 16)
+        change.translatesAutoresizingMaskIntoConstraints = false
+        change.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        change.addTarget(self, action: #selector(changeAddress), for: .touchUpInside)
+
+        [title, msg, retry, change].forEach { box.addSubview($0) }
+        view.addSubview(box)
+        errorView = box
+
+        NSLayoutConstraint.activate([
+            title.centerYAnchor.constraint(equalTo: box.centerYAnchor, constant: -70),
+            title.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            title.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24),
+
+            msg.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 12),
+            msg.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 28),
+            msg.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -28),
+
+            retry.topAnchor.constraint(equalTo: msg.bottomAnchor, constant: 24),
+            retry.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            retry.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24),
+
+            change.topAnchor.constraint(equalTo: retry.bottomAnchor, constant: 8),
+            change.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            change.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24)
+        ])
+    }
+
+    @objc private func retryTap() {
+        errorView?.removeFromSuperview(); errorView = nil
+        if let u = savedURL { load(u) } else { showSetup() }
+    }
+
+    @objc private func changeAddress() {
+        errorView?.removeFromSuperview(); errorView = nil
+        hideSetup()
+        showSetup()
+    }
+
+    // MARK: - WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        webView.scrollView.refreshControl?.endRefreshing()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        webView.scrollView.refreshControl?.endRefreshing()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        webView.scrollView.refreshControl?.endRefreshing()
+        let ns = error as NSError
+        if ns.code == NSURLErrorCancelled { return }
+        showError("连不上：\(ns.localizedDescription)")
+    }
+
+    // MARK: - WKUIDelegate
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = navigationAction.request.url { webView.load(URLRequest(url: u)) }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
+        present(a, animated: true)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
+        a.addAction(UIAlertAction(title: "确定", style: .default) { _ in completionHandler(true) })
+        present(a, animated: true)
+    }
+}
