@@ -50,8 +50,18 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private func hideBootCover() {
         guard let v = bootCover else { return }
         bootCover = nil
-        UIView.animate(withDuration: 0.18, animations: { v.alpha = 0 }) { _ in
+        UIView.animate(withDuration: 0.22, animations: { v.alpha = 0 }) { _ in
             v.removeFromSuperview()
+        }
+    }
+
+    /// 等网页真的画出一帧再撤保护层：两帧 rAF + 80ms，避免 didFinish 之后那一瞬还是白
+    private func afterFirstPaint(_ done: @escaping () -> Void) {
+        if #available(iOS 14.0, *) {
+            let js = "await new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(r,80)})})});return 1"
+            webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { _ in done() }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: done)
         }
     }
 
@@ -62,6 +72,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         conf.allowsInlineMediaPlayback = true
         conf.mediaTypesRequiringUserActionForPlayback = []
         conf.websiteDataStore = .default()          // Cookie / localStorage 持久化，登录态能留住
+
+        // 网页 CSS 到位之前，先把 html/body 底色压成页面灰，避免默认白底闪一下
+        let early = "document.documentElement.style.backgroundColor='#F2F4F8';" +
+                    "(function(){function b(){if(document.body)document.body.style.backgroundColor='#F2F4F8';}" +
+                    "b();document.addEventListener('DOMContentLoaded',b);})();"
+        conf.userContentController.addUserScript(
+            WKUserScript(source: early, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         webView = WKWebView(frame: view.bounds, configuration: conf)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -289,7 +306,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.refreshControl?.endRefreshing()
         // 页面首帧已经画好，再淡出保护层：启动图 → 页面，中间不再闪白
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+        afterFirstPaint { [weak self] in
             self?.hideBootCover()
         }
     }
