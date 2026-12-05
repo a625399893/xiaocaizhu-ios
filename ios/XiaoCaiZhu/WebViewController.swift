@@ -11,6 +11,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
     private var setupView: UIView?
     private var errorView: UIView?
+    /// 首帧保护层：和启动图同色，等网页真正画出来再淡出，去掉中间那一下白闪
+    private var bootCover: UIView?
 
     private var savedURL: String? {
         let s = UserDefaults.standard.string(forKey: Self.serverKey) ?? ""
@@ -19,13 +21,37 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .white
+        view.backgroundColor = Self.pageColor
         setupWebView()
 
         if let url = savedURL {
+            addBootCover()
             load(url)
         } else {
             showSetup(animated: false)
+        }
+    }
+
+    /// 网页底色（普通皮肤 #F2F4F8），壳的底色跟它对齐，中间不会露出白
+    static let pageColor = UIColor(red: 0xF2 / 255.0, green: 0xF4 / 255.0, blue: 0xF8 / 255.0, alpha: 1)
+    /// 启动图底色（LaunchBackground），保护层用它，启动图→网页之间无缝
+    static let brandColor = UIColor(red: 0xE1 / 255.0, green: 0x6A / 255.0, blue: 0x3D / 255.0, alpha: 1)
+
+    private func addBootCover() {
+        guard bootCover == nil else { return }
+        let v = UIView(frame: view.bounds)
+        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        v.backgroundColor = Self.brandColor
+        v.isUserInteractionEnabled = false
+        view.addSubview(v)
+        bootCover = v
+    }
+
+    private func hideBootCover() {
+        guard let v = bootCover else { return }
+        bootCover = nil
+        UIView.animate(withDuration: 0.18, animations: { v.alpha = 0 }) { _ in
+            v.removeFromSuperview()
         }
     }
 
@@ -45,7 +71,11 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() 处理
         webView.scrollView.bounces = true
         webView.isOpaque = false
-        webView.backgroundColor = .white
+        webView.backgroundColor = Self.pageColor
+        webView.scrollView.backgroundColor = Self.pageColor
+        if #available(iOS 15.0, *) {
+            webView.underPageBackgroundColor = Self.pageColor
+        }
 
         let rc = UIRefreshControl()
         rc.addTarget(self, action: #selector(pullRefresh), for: .valueChanged)
@@ -244,6 +274,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     @objc private func retryTap() {
         errorView?.removeFromSuperview(); errorView = nil
+        addBootCover()
         if let u = savedURL { load(u) } else { showSetup() }
     }
 
@@ -257,16 +288,22 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.refreshControl?.endRefreshing()
+        // 页面首帧已经画好，再淡出保护层：启动图 → 页面，中间不再闪白
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.hideBootCover()
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         webView.scrollView.refreshControl?.endRefreshing()
+        hideBootCover()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         webView.scrollView.refreshControl?.endRefreshing()
         let ns = error as NSError
         if ns.code == NSURLErrorCancelled { return }
+        hideBootCover()
         showError("连不上：\(ns.localizedDescription)")
     }
 
