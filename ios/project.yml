@@ -25,8 +25,8 @@ targets:
       properties:
         CFBundleDisplayName: 小彩主
         CFBundleName: XiaoCaiZhu
-        CFBundleShortVersionString: "1.6"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.7"
+        CFBundleVersion: "4"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UILaunchScreen:

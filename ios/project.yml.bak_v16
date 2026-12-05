@@ -1,0 +1,48 @@
+name: XiaoCaiZhu
+options:
+  bundleIdPrefix: com.xiaocaizhu
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "14.0"
+targets:
+  XiaoCaiZhu:
+    type: application
+    platform: iOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: XiaoCaiZhu
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xiaocaizhu.app
+        PRODUCT_NAME: XiaoCaiZhu
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Manual
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: XiaoCaiZhu/Info.plist
+      properties:
+        CFBundleDisplayName: 小彩主
+        CFBundleName: XiaoCaiZhu
+        CFBundleShortVersionString: "1.6"
+        CFBundleVersion: "3"
+        LSRequiresIPhoneOS: true
+        UIRequiresFullScreen: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: LaunchImage
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+schemes:
+  XiaoCaiZhu:
+    build:
+      targets:
+        XiaoCaiZhu: all
+    run:
+      config: Release
+    archive:
+      config: Release

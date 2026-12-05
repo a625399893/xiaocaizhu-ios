@@ -84,7 +84,9 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.allowsBackForwardNavigationGestures = true
+        // 1.7：关掉 WKWebView 自带的边缘左滑返回。网页里已有自己的滑返手势（带预览、能关弹层），
+        // 两个手势同时生效时一次左滑会退两层（原生退一层 + 网页 BACK() 再退一层）。
+        webView.allowsBackForwardNavigationGestures = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() 处理
         webView.scrollView.bounces = true
         webView.isOpaque = false
