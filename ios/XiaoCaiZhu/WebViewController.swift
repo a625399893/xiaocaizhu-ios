@@ -150,11 +150,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
             guard error == nil, let img = image,
                   let data = img.jpegData(compressionQuality: 0.55) else { return }
             let b64 = data.base64EncodedString()
-            // base64 里不会有引号/反斜杠，key 走 JSON 序列化，安全
-            let keyJSON = (try? JSONSerialization.data(withJSONObject: [key]))?
-                .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
-            let keyArg = String(keyJSON.dropFirst().dropLast())   // 去掉外层方括号，留 "key"
-            let js = "window.__swShotSet && window.__swShotSet(\(keyArg),'\(b64)')"
+            // key 只可能是 navKey()+滚动位置（字母数字和 | @ -），仍清掉引号反斜杠兜底，
+            // 不引 JSONSerialization —— 它对 Optional<Data> 做 flatMap 会按字节展开，编译不过。
+            var safeKey = key
+            for bad in ["\\", "\"", "'", "\n", "\r"] {
+                safeKey = safeKey.replacingOccurrences(of: bad, with: "")
+            }
+            let js = "window.__swShotSet && window.__swShotSet('\(safeKey)','\(b64)')"
             self.webView.evaluateJavaScript(js, completionHandler: nil)
         }
     }
