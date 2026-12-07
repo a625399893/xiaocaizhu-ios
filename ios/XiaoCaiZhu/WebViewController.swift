@@ -129,8 +129,11 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
               let cmd = body["cmd"] as? String else { return }
         if cmd == "warm" {
             let key = (body["key"] as? String) ?? ""
-            // 节流：0.55s 内不再拍第二张，滚动刚停的那一下别被自己拖住
-            if shotBusy || Date().timeIntervalSince(shotLastAt) < 0.55 { return }
+            // 节流：0.18s 内不再拍第二张。
+            // 原先是 0.55s —— 网页那边还有 700ms 一道，两道叠起来滚动停下要等近 1 秒才有新图，
+            // 用户滚完立刻往回划，永远拿不到「对得上这一屏」的那张，只能退回搬节点的老路。
+            // 现在网页侧基本不拦，节奏全交给这里：0.18s 足够拍完一张（实测 20~40ms）。
+            if shotBusy || Date().timeIntervalSince(shotLastAt) < 0.18 { return }
             captureShot(key: key)
         }
     }
@@ -141,14 +144,17 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         let cfg = WKSnapshotConfiguration()
         // 只拍可视区（bounds 坐标，点为单位），和用户此刻看到的画面一一对应
         cfg.rect = CGRect(origin: .zero, size: webView.bounds.size)
-        // 不按屏幕物理分辨率拍：1320px 宽的位图解码要十几 MB，拖起来反而费劲。
-        // 0.8 倍逻辑宽足够看清字，纹理只有原来的 1/4。
-        cfg.snapshotWidth = NSNumber(value: Double(webView.bounds.width) * 0.8)
+        // v1.9：按物理像素拍。
+        // 原来写的是 bounds.width * 0.8 —— bounds 是「点」（393），拍出来只有 314px 宽，
+        // 被铺到 1320px 宽的屏幕上等于放大 4 倍，字全是虚的。改成点数 × 屏幕倍率 × 0.9，
+        // 393 → 约 1060px，拖动时看到的就是屏幕上本来那张脸。
+        let scale = UIScreen.main.scale
+        cfg.snapshotWidth = NSNumber(value: Double(webView.bounds.width) * Double(scale) * 0.9)
         webView.takeSnapshot(with: cfg) { [weak self] image, error in
             guard let self = self else { return }
             self.shotBusy = false
             guard error == nil, let img = image,
-                  let data = img.jpegData(compressionQuality: 0.55) else { return }
+                  let data = img.jpegData(compressionQuality: 0.62) else { return }
             let b64 = data.base64EncodedString()
             // key 只可能是 navKey()+滚动位置（字母数字和 | @ -），仍清掉引号反斜杠兜底，
             // 不引 JSONSerialization —— 它对 Optional<Data> 做 flatMap 会按字节展开，编译不过。
