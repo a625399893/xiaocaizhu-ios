@@ -40,7 +40,9 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         // v1142：给网页打个「我在 App 壳里」的标记。iOS 的 WKWebView 既没有 `; wv)` 也没有
         // navigator.standalone，网页靠 UA 认不出壳，会把「下载 App」浮标一起画出来。
         // 这里在文档开始前置一个全局变量，页面读到就不再显示下载小标（安卓那条 UA 判断照旧保留）。
-        let appMark = WKUserScript(source: "window.__XCZ_APP__ = 1;",
+        // v1149：顺带打 __XCZ_SW，告诉网页「这个壳开着系统左缘返回手势」——
+        // 网页看到它就把左缘 24px 让给系统，避免系统退一层、网页再退一层（一次滑两级）。
+        let appMark = WKUserScript(source: "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1;",
                                   injectionTime: .atDocumentStart,
                                   forMainFrameOnly: true)
         conf.userContentController.addUserScript(appMark)
@@ -49,10 +51,10 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        // v1148 修回 false：开着系统自带的左缘返回手势时，边缘左滑会「系统退一层 + 网页自己再退一层」，
-        // 二级页（图表工具 → 某个工具）滑一次就直接跳回首页。网页里的跟手滑返（带上一页预览）本来就是
-        // 为壳里设计的，安卓那边也只有网页这套 —— 这里关掉系统手势，两端行为一致。
-        webView.allowsBackForwardNavigationGestures = false
+        // v1149：系统左缘返回重新打开 —— 原生那套跟手动画最顺、不闪。
+        // 之前「一次滑两级」的根子是网页没认出壳（SW_SYS=0），系统的退一层 + 网页自己再退一层；
+        // 现在 app.js 里认得到壳，边缘 24px 整体让给系统，中间区域才用网页的滑返，两边不会打架。
+        webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() 处理
         webView.scrollView.bounces = true
         webView.isOpaque = false
