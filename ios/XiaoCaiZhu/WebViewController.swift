@@ -37,6 +37,14 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         conf.mediaTypesRequiringUserActionForPlayback = []
         conf.websiteDataStore = .default()          // Cookie / localStorage 持久化，登录态能留住
 
+        // v1142：给网页打个「我在 App 壳里」的标记。iOS 的 WKWebView 既没有 `; wv)` 也没有
+        // navigator.standalone，网页靠 UA 认不出壳，会把「下载 App」浮标一起画出来。
+        // 这里在文档开始前置一个全局变量，页面读到就不再显示下载小标（安卓那条 UA 判断照旧保留）。
+        let appMark = WKUserScript(source: "window.__XCZ_APP__ = 1;",
+                                  injectionTime: .atDocumentStart,
+                                  forMainFrameOnly: true)
+        conf.userContentController.addUserScript(appMark)
+
         webView = WKWebView(frame: view.bounds, configuration: conf)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
@@ -55,7 +63,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     }
 
     @objc private func pullRefresh() {
-        webView.reload()
+        // v1143：原生下拉不再 reload 整页。网页的路由只存在内存里（history.state），
+        // 一 reload 就从首页重新开始 —— 在开奖/推荐/社区/我的页深拉一下会「跳回首页」就是这么来的。
+        // 这里改成调用网页的软刷新：只重拉数据、按当前页重画。
+        webView.evaluateJavaScript("(window.XCZ_REFRESH ? window.XCZ_REFRESH() : null)") { _, _ in }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.webView.scrollView.refreshControl?.endRefreshing()
+        }
     }
 
     private func load(_ raw: String) {
