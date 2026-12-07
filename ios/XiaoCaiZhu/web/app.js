@@ -10513,9 +10513,17 @@ window.SET_DOC = function () {
     try { window.__popAt = Date.now(); } catch (e0) {}
     var rd = document.getElementById('nxpRead');
     if (rd && rd.classList.contains('on')) {
-      rd.classList.remove('on'); window.NXPH = false;
-      // 弹层没占历史，把刚退掉的那层补回来，免得下一次返回跳级
-      try { if (HISTKEY) history.pushState({ ssq: HISTKEY, n: 1 }, ''); } catch (er) {}
+      rd.classList.remove('on');
+      // v1171：阅读层自己压过一条历史时（NXPH=true），这一退退掉的就是它自己那条，
+      // 脚下的条目本来就是列表页 —— 再 push 一条同 key 的会留下「重复项」：
+      // 之后滑返回先退到重复项上，渲染的还是同一页，看起来就是「滑一下没动」，
+      // 要多滑一两次才真的退回上一级（经验技巧 / 情报资讯 / 中奖新闻都会中）。
+      // 只有阅读层没占历史（NXPH=false）时，刚才退掉的才是列表页那条，得补回来。
+      if (window.NXPH) {
+        window.NXPH = false;
+      } else {
+        try { if (HISTKEY) history.pushState({ ssq: HISTKEY, n: 1 }, ''); } catch (er) {}
+      }
       return;
     }
     if (window.__nxpPop) {
