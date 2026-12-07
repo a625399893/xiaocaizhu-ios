@@ -1,8 +1,18 @@
 import UIKit
 import WebKit
 
+/// 弱引用转一层：WKUserContentController 会强持有 handler，
+/// 直接把 self 注册进去就成环了（VC → webView → configuration → controller → VC）。
+private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(ucc, didReceive: message)
+    }
+}
+
 /// 小彩主 iOS 壳：全屏 WKWebView + 首次填服务器地址 + 加载失败可改地址
-class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 
     /// 内置默认地址（和安卓包一致；换电脑/换网段后可以在 App 里改）
     static let defaultURL = "http://192.168.0.238:8899/index.html"
@@ -101,6 +111,56 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         webView.scrollView.refreshControl = rc
 
         view.addSubview(webView)
+
+        // 滑返截图桥：网页那边闲时发一条 warm，这里把「当前视口」拍成一张位图回传。
+        // 手势一开始，网页只平移这张图，DOM 一像素都不重画 —— 那一帧 40~50ms 就没了。
+        conf.userContentController.add(WeakScriptHandler(self), name: "swshot")
+    }
+
+    // MARK: - 滑返截图桥
+
+    /// 一次只拍一张，没回来的请求直接丢掉（闲时的活，不抢手势的帧）
+    private var shotBusy = false
+    private var shotLastAt = Date.distantPast
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "swshot",
+              let body = message.body as? [String: Any],
+              let cmd = body["cmd"] as? String else { return }
+        if cmd == "warm" {
+            let key = (body["key"] as? String) ?? ""
+            // 节流：0.55s 内不再拍第二张，滚动刚停的那一下别被自己拖住
+            if shotBusy || Date().timeIntervalSince(shotLastAt) < 0.55 { return }
+            captureShot(key: key)
+        }
+    }
+
+    private func captureShot(key: String) {
+        shotBusy = true
+        shotLastAt = Date()
+        let cfg = WKSnapshotConfiguration()
+        // 只拍可视区（bounds 坐标，点为单位），和用户此刻看到的画面一一对应
+        cfg.rect = CGRect(origin: .zero, size: webView.bounds.size)
+        // 不按屏幕物理分辨率拍：1320px 宽的位图解码要十几 MB，拖起来反而费劲。
+        // 0.8 倍逻辑宽足够看清字，纹理只有原来的 1/4。
+        cfg.snapshotWidth = NSNumber(value: Double(webView.bounds.width) * 0.8)
+        webView.takeSnapshot(with: cfg) { [weak self] image, error in
+            guard let self = self else { return }
+            self.shotBusy = false
+            guard error == nil, let img = image,
+                  let data = img.jpegData(compressionQuality: 0.55) else { return }
+            let b64 = data.base64EncodedString()
+            // base64 里不会有引号/反斜杠，key 走 JSON 序列化，安全
+            let keyJSON = (try? JSONSerialization.data(withJSONObject: [key]))?
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+            let keyArg = String(keyJSON.dropFirst().dropLast())   // 去掉外层方括号，留 "key"
+            let js = "window.__swShotSet && window.__swShotSet(\(keyArg),'\(b64)')"
+            self.webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    deinit {
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "swshot")
     }
 
     @objc private func pullRefresh() {
