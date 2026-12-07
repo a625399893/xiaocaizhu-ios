@@ -50,6 +50,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     deinit {
         NotificationCenter.default.removeObserver(self)
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "xczalert")
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "xczocr")
     }
 
     // MARK: - WebView
@@ -70,6 +71,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         conf.userContentController.addUserScript(appMark)
         // v1170：网页的「开奖提醒」开关直接驱动本地通知（网页自己那套页面内提醒在壳里不再重复弹）
         conf.userContentController.add(self, name: "xczalert")
+        // v1171：拍票查奖改走系统相机 + Vision 文字识别（网页那边的 Tesseract 只做兜底）
+        conf.userContentController.add(self, name: "xczocr")
 
         webView = WKWebView(frame: view.bounds, configuration: conf)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -130,6 +133,9 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         // v1170：把提醒开关的真实状态交给网页，页面首次渲染时开关就是对的
         uc.addUserScript(WKUserScript(source: "window.__XCZ_AL = \(Notifier.shared.isOn ? 1 : 0);",
                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // v1171：告诉网页「拍照走原生」—— 有这条，网页的红色快门按钮就直接调系统相机
+        uc.addUserScript(WKUserScript(source: "window.__XCZ_OCR = 1;",
+                                      injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     /// 把「提醒现在到底是开是关」写回网页：1 开 / 0 关 / 2 权限被拒
@@ -139,10 +145,18 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    // MARK: - 网页 → 壳：开奖提醒
+    // MARK: - 网页 → 壳：开奖提醒 / 拍票识别
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "xczalert", let body = message.body as? [String: Any] else { return }
+        guard let body = message.body as? [String: Any] else { return }
+        switch message.name {
+        case "xczalert": handleAlert(body)
+        case "xczocr": handleOcr(body)
+        default: break
+        }
+    }
+
+    private func handleAlert(_ body: [String: Any]) {
         switch (body["act"] as? String) ?? "" {
         case "set":
             let want = (body["on"] as? Bool) ?? false
@@ -169,6 +183,35 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         default:
             break
         }
+    }
+
+    /// v1171：网页要求拍照/选图 → 系统相机 → Vision 识别 → 结果回填网页
+    private func handleOcr(_ body: [String: Any]) {
+        switch (body["act"] as? String) ?? "" {
+        case "scan":
+            let mode = (body["mode"] as? String) ?? "camera"
+            TicketScanner.shared.scan(from: self, mode: mode) { [weak self] lines, photo, err in
+                self?.pushOcr(lines: lines, photo: photo, error: err)
+            }
+        case "redo":
+            TicketScanner.shared.redo { [weak self] lines, photo, err in
+                self?.pushOcr(lines: lines, photo: photo, error: err)
+            }
+        default:
+            break
+        }
+    }
+
+    /// 把识别结果写成一次 JS 调用：window.XCZ_OCR_RESULT({lines:[{t:...}], photo:"data:...", err:"..."})
+    private func pushOcr(lines: [String]?, photo: String?, error: String?) {
+        var payload: [String: Any] = [:]
+        if let lines = lines { payload["lines"] = lines.map { ["t": $0] } }
+        if let photo = photo, !photo.isEmpty { payload["photo"] = photo }
+        if let error = error { payload["err"] = error }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+              let json = String(data: data, encoding: .utf8) else { return }
+        let js = "try { window.XCZ_OCR_RESULT && window.XCZ_OCR_RESULT(\(json)); } catch (e) {}"
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     /// v1160：载入 App 包内的页面（不再走 http 打开网页）

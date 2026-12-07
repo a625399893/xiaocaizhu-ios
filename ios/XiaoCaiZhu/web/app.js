@@ -101,6 +101,7 @@
     tkOcrRaw: [],          // 识别出但残缺的行（填进粘贴框让人补齐）
     tkAuto: 0,             // 进入页面自动开一次相机的标记（0 未试 | 1 已试）
     tkCamOff: false,       // 摄像头被拒/不可用，之后不再自动开
+    tkNative: 0,           // v1171：这张票是原生拍的（原图在壳里，重识别走 Vision）
     simN: 5,               // 模拟选号：注数
     simMode: 'even',       // 模拟选号：even 均匀 | hot 偏热 | cold 偏冷
     simRes: [],            // 模拟选号结果
@@ -2223,6 +2224,13 @@
 
   // ------------------------------------------------ 拍票查奖（本机核对，只算中奖情况，不含兑奖）
   var TK_KEY = 'ssq_ticket_v1';
+  // v1171：iOS 壳里拍照与识别都交给原生（系统相机 + Vision），网页这套 Tesseract 只做兜底。
+  // 探测到 xczocr 桥就改走它；网页版/安卓/浏览器里没有这条桥，行为不变。
+  function nativeOcr() {
+    try {
+      return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.xczocr) || null;
+    } catch (e) { return null; }
+  }
   var TK_RECS = null;
   var TK_LV = ['', '一等奖', '二等奖', '三等奖', '四等奖', '五等奖', '六等奖'];
   var TK_STD = { 3: 3000, 4: 200, 5: 10, 6: 5 };
@@ -2363,6 +2371,9 @@
   }
 
   window.TK_PICK = function () {
+    // v1171：壳里直接从系统相册选，选完由原生识别回填
+    var h = nativeOcr();
+    if (h) { try { h.postMessage({ act: 'scan', mode: 'library' }); } catch (e) { } return; }
     var f = $('#tkFileLib');
     if (f) f.click();
   };
@@ -2370,6 +2381,7 @@
     var f = input.files && input.files[0];
     if (!f) return;
     state.tkOcr = null; state.tkOcrLines = []; state.tkOcrRaw = []; state.tkWinPop = 0;
+    state.tkNative = 0;   // 网页选的图，壳里没有原图，重识别走 Tesseract
     // 显示用：1000px 轻压缩；识别用：1600px 高质量（小字才认得出）
     tkCamStop();
     tkCompress(f, 1600, 0.88, function (hi) { state.tkPhotoHi = hi; });
@@ -2379,6 +2391,7 @@
   window.TK_PHOTOCLR = function () {
     state.tkPhoto = ''; state.tkPhotoHi = ''; state.tkOcr = null;
     state.tkOcrLines = []; state.tkOcrRaw = []; state.tkAuto = 0; state.tkWinPop = 0;
+    state.tkNative = 0;
     render();
     state.tkCamOff = 0; setTimeout(tkCamAuto, 220);
   };
@@ -2695,6 +2708,15 @@
   window.TK_OCR = function () {
     if (!state.tkPhoto) return toast('先拍一张或选一张票面');
     if (state.tkOcr && state.tkOcr.st === 'run') return;
+    // v1171：这张图是原生拍的，原图还在壳里 —— 直接让它重认一遍（比 Tesseract 快得多）
+    if (state.tkNative) {
+      var h = nativeOcr();
+      if (h) {
+        tkOcrSet({ st: 'run', msg: '正在识别，请稍后…' });
+        try { h.postMessage({ act: 'redo' }); } catch (e) { tkOcrSet({ st: 'fail', msg: '识别请求没发出去，改成手动录入' }); }
+        return;
+      }
+    }
     tkOcrSet({ st: 'run', msg: '正在识别，请稍后…' });
     tkOcrBase().then(function (s) {
       var sk = tkOcrSkew(s.bin);
@@ -2730,6 +2752,39 @@
     });
   };
 
+
+  // v1171：壳识别完把结果递回来 —— {lines:[{t:'09 11 22 27 30 33 05'}], photo:'data:image/jpeg;base64,…', err:''}
+  window.XCZ_OCR_RESULT = function (j) {
+    j = j || {};
+    var err = String(j.err || '');
+    if (err && err !== 'cancel') toast(err);
+    if (err === 'cancel') return;
+    if (!j.photo && !(j.lines && j.lines.length)) return;
+
+    if (j.photo) {
+      state.tkPhoto = j.photo;
+      state.tkPhotoHi = j.photo;
+      state.tkNative = 1;
+      state.tkWinPop = 0;
+    }
+    // 原生给的是「一行一条」的真实文本行，按行当 band 结果；整页拼一遍只做兜底
+    var items = (j.lines || []).map(function (x) { return { t: (x && x.t) || '', src: 'band' }; });
+    if (items.length) items.push({ t: items.map(function (x) { return x.t; }).join('\n'), src: 'whole' });
+    var m = tkOcrMerge(items);
+    state.tkOcrLines = m.ok;
+    state.tkOcrRaw = m.partial;
+    render();
+
+    if (m.ok.length) {
+      tkOcrSet({ st: 'done', n: m.ok.length, msg: '认出 ' + m.ok.length + ' 注' +
+        (m.partial.length ? '，另有 ' + m.partial.length + ' 行只读到部分数字（已填在下方，补齐再导入）' : '，已自动核对（点「继续录入」可修正）') });
+      tkAutoImport(m.ok);          // 认全了直接入票并出结果
+    } else if (m.partial.length) {
+      tkOcrSet({ st: 'done', n: 0, msg: '只读到 ' + m.partial.length + ' 行不完整的号码，已填在下方，补齐再导入' });
+    } else {
+      tkOcrSet({ st: 'fail', msg: '没读出号码，改用下方手动录入或粘贴' });
+    }
+  };
 
   window.TKR = function (n) {
     var i = state.tkR.indexOf(n);
@@ -4039,6 +4094,12 @@
   }
 
   window.TK_SHOOT = function () {
+    // v1171：壳里直接调系统相机 —— 网页取景在 file:// 下拿不到摄像头，而且系统相机画质更好
+    var h = nativeOcr();
+    if (h) {
+      try { h.postMessage({ act: 'scan', mode: 'camera' }); } catch (e) { }
+      return;
+    }
     if (tkCamOn() && tkCamShot()) return;
     // 用户主动点才去要一次权限；自动进页面时不弹框
     state.tkCamOff = 0;
@@ -4210,7 +4271,8 @@
       h += '<div class="tk-scan tk-scan-empty" id="tkScan">' +
         '<video id="tkVideo" class="tk-scan-video" playsinline autoplay muted></video>' +
         '<img class="tk-scan-bg" src="assets/ssq_mark.png" alt="">' +
-        tkCorners() + '<span class="tk-scan-tip">正在打开摄像头…放平彩票对准框内</span></div>';
+        tkCorners() + '<span class="tk-scan-tip">' +
+        (nativeOcr() ? '点下方红色按钮调起相机，把票放平拍全' : '正在打开摄像头…放平彩票对准框内') + '</span></div>';
     }
     h += '<div class="tk-guide">将彩票放入框内拍摄，请不要遮挡[彩种]、[期号]、[投注号码]</div>' +
       '<div class="tk-guide sub">ⓘ 目前只支持双色球查奖</div>';
@@ -4222,7 +4284,8 @@
         : '<button class="tk-album ghost"></button>') +
       '</div>';
     // 进页面自动开一次相机（失败或没有安全上下文就退回系统相机）
-    if (!state.tkPhoto && !state.tkAuto) {
+    // v1171：壳里不走网页取景（file:// 拿不到摄像头），等用户点红色按钮调系统相机
+    if (!nativeOcr() && !state.tkPhoto && !state.tkAuto) {
       state.tkAuto = 1;
       setTimeout(function () { if (!state.tkPhoto && !tkCamOn()) { tkCamStop(); tkCamAuto(); } }, 260);
     }
@@ -4233,7 +4296,7 @@
         h += '<div class="tk-ocr"><button class="tk-mini" onclick="TK_OCR()">' +
           (oc && oc.st === 'done' ? '再识别一次' : '识别票面号码') + '</button>' +
           '<span class="tk-ocr-tx' + (oc && oc.st === 'fail' ? ' bad' : '') + '">' +
-          (oc ? oc.msg : '本地识别，只在这台设备上算') + '</span></div>';
+          (oc ? oc.msg : (nativeOcr() ? '原生识别，只在这台设备上算' : '本地识别，只在这台设备上算')) + '</span></div>';
       }
     }
     h += '<input id="tkFileLib" type="file" accept="image/*" style="display:none" onchange="TK_PHOTO(this)">';
