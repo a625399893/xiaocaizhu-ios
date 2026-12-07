@@ -49,7 +49,10 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.allowsBackForwardNavigationGestures = true
+        // v1148 修回 false：开着系统自带的左缘返回手势时，边缘左滑会「系统退一层 + 网页自己再退一层」，
+        // 二级页（图表工具 → 某个工具）滑一次就直接跳回首页。网页里的跟手滑返（带上一页预览）本来就是
+        // 为壳里设计的，安卓那边也只有网页这套 —— 这里关掉系统手势，两端行为一致。
+        webView.allowsBackForwardNavigationGestures = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() 处理
         webView.scrollView.bounces = true
         webView.isOpaque = false
