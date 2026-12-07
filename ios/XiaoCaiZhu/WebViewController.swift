@@ -1,20 +1,28 @@
 import UIKit
 import WebKit
 
-/// 小彩主 iOS 壳：全屏 WKWebView + 首次填服务器地址 + 加载失败可改地址
+/// 小彩主 iOS 壳：全屏 WKWebView + 首次填数据服务地址
+/// v1160：网页（index.html / app.js / style.css + 核心素材）打进 App 包里，用 file:// 加载，
+/// 不再依赖局域网地址打开页面；服务器地址只用来取数据与接口（api/*、data/*）。
 class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
-    /// 内置默认地址（和安卓包一致；换电脑/换网段后可以在 App 里改）
-    static let defaultURL = "http://192.168.0.238:8899/index.html"
+    /// 内置默认数据服务地址（换电脑/换网段后可以在 App 里改）
+    static let defaultURL = "http://192.168.0.238:8899"
     static let serverKey = "ssq.server"
 
     private var webView: WKWebView!
     private var setupView: UIView?
     private var errorView: UIView?
 
-    private var savedURL: String? {
+    /// App 包里的页面入口
+    private var webIndexURL: URL? {
+        Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web")
+    }
+
+    /// 已保存的数据服务地址（老版本存的是 .../index.html，只取 scheme://host:port）
+    private var savedBase: String? {
         let s = UserDefaults.standard.string(forKey: Self.serverKey) ?? ""
-        return s.isEmpty ? nil : s
+        return s.isEmpty ? nil : Self.normalizeBase(s)
     }
 
     override func viewDidLoad() {
@@ -22,8 +30,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         view.backgroundColor = .white
         setupWebView()
 
-        if let url = savedURL {
-            load(url)
+        if savedBase != nil {
+            loadLocalPage()
         } else {
             showSetup(animated: false)
         }
@@ -39,9 +47,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
         // v1142：给网页打个「我在 App 壳里」的标记。iOS 的 WKWebView 既没有 `; wv)` 也没有
         // navigator.standalone，网页靠 UA 认不出壳，会把「下载 App」浮标一起画出来。
-        // 这里在文档开始前置一个全局变量，页面读到就不再显示下载小标（安卓那条 UA 判断照旧保留）。
-        // v1149：顺带打 __XCZ_SW，告诉网页「这个壳开着系统左缘返回手势」——
-        // 网页看到它就把左缘 24px 让给系统，避免系统退一层、网页再退一层（一次滑两级）。
+        // v1149：顺带打 __XCZ_SW，告诉网页「这个壳开着系统左缘返回手势」，网页把左缘 24px 让给系统。
+        // v1160：__XCZ_BASE 由 applyScripts 在每次载入前按当前地址重设。
         let appMark = WKUserScript(source: "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1;",
                                   injectionTime: .atDocumentStart,
                                   forMainFrameOnly: true)
@@ -77,23 +84,43 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    private func load(_ raw: String) {
-        guard let url = Self.normalize(raw) else { return }
-        webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 20))
-    }
-
-    /// 允许用户只填 IP / IP:端口，自动补协议和 /index.html
-    static func normalize(_ raw: String) -> URL? {
+    /// 只保留 scheme://host[:port]，其余路径一律丢掉
+    static func normalizeBase(_ raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
+        if s.lowercased().hasPrefix("//") { s = "http:" + s }
         if !s.lowercased().hasPrefix("http://") && !s.lowercased().hasPrefix("https://") {
             s = "http://" + s
         }
-        if var c = URLComponents(string: s) {
-            if c.path.isEmpty || c.path == "/" { c.path = "/index.html" }
-            return c.url
+        guard let c = URLComponents(string: s), let host = c.host, !host.isEmpty else { return nil }
+        var out = (c.scheme ?? "http") + "://" + host
+        if let p = c.port { out += ":\(p)" }
+        return out
+    }
+
+    /// 每次载入前把「数据服务地址」塞给网页（app.js 里据此把 api/*、data/* 挂到服务端）
+    private func applyScripts(base: String?) {
+        let uc = webView.configuration.userContentController
+        uc.removeAllUserScripts()
+        uc.addUserScript(WKUserScript(source: "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1;",
+                                      injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if let b = base, !b.isEmpty {
+            let q = b.replacingOccurrences(of: "\\", with: "\\\\")
+                     .replacingOccurrences(of: "\"", with: "\\\"")
+            uc.addUserScript(WKUserScript(source: "window.__XCZ_BASE = \"\(q)\";",
+                                          injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        return URL(string: s)
+    }
+
+    /// v1160：载入 App 包内的页面（不再走 http 打开网页）
+    private func loadLocalPage() {
+        guard let idx = webIndexURL else {
+            showError("App 里的页面资源没打进包（打包配置问题，请反馈）")
+            return
+        }
+        if let e = errorView { e.removeFromSuperview(); errorView = nil }
+        applyScripts(base: savedBase ?? Self.normalizeBase(Self.defaultURL))
+        webView.loadFileURL(idx, allowingReadAccessTo: idx.deletingLastPathComponent())
     }
 
     // MARK: - 首次填地址
@@ -107,13 +134,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         box.backgroundColor = .white
 
         let title = UILabel()
-        title.text = "填服务器地址"
+        title.text = "填数据服务地址"
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         title.textAlignment = .center
         title.translatesAutoresizingMaskIntoConstraints = false
 
         let tip = UILabel()
-        tip.text = "和电脑上的服务地址一致即可，填完以后不用再填。\n例：http://192.168.0.238:8899/index.html"
+        tip.text = "页面已经在 App 里，这里只填拿数据用的服务地址（和电脑上的一致即可）。\n例：http://192.168.0.238:8899"
         tip.font = .systemFont(ofSize: 13)
         tip.textColor = .secondaryLabel
         tip.numberOfLines = 0
@@ -122,7 +149,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
         let field = UITextField()
         field.placeholder = Self.defaultURL
-        field.text = savedURL ?? Self.defaultURL
+        field.text = savedBase ?? Self.defaultURL
         field.borderStyle = .roundedRect
         field.keyboardType = .URL
         field.autocapitalizationType = .none
@@ -180,15 +207,15 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     @objc private func commitSetup() {
         let raw = (setupField?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let s = raw.isEmpty ? Self.defaultURL : raw
-        guard let u = Self.normalize(s) else {
-            let a = UIAlertController(title: "地址不对", message: "填成 http://IP:端口/index.html 这样", preferredStyle: .alert)
+        guard let base = Self.normalizeBase(s) else {
+            let a = UIAlertController(title: "地址不对", message: "填成 http://IP:端口 这样", preferredStyle: .alert)
             a.addAction(UIAlertAction(title: "好", style: .default))
             present(a, animated: true)
             return
         }
-        UserDefaults.standard.set(u.absoluteString, forKey: Self.serverKey)
+        UserDefaults.standard.set(base, forKey: Self.serverKey)
         hideSetup()
-        load(u.absoluteString)
+        loadLocalPage()
     }
 
     private func hideSetup() {
@@ -208,13 +235,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         box.backgroundColor = .white
 
         let title = UILabel()
-        title.text = "打不开这个地址"
+        title.text = "打不开"
         title.font = .systemFont(ofSize: 20, weight: .semibold)
         title.textAlignment = .center
         title.translatesAutoresizingMaskIntoConstraints = false
 
         let msg = UILabel()
-        msg.text = text + "\n\n地址：" + (savedURL ?? "")
+        msg.text = text + "\n\n数据地址：" + (savedBase ?? "（未设置）")
         msg.font = .systemFont(ofSize: 13)
         msg.textColor = .secondaryLabel
         msg.numberOfLines = 0
@@ -263,7 +290,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     @objc private func retryTap() {
         errorView?.removeFromSuperview(); errorView = nil
-        if let u = savedURL { load(u) } else { showSetup() }
+        if savedBase != nil { loadLocalPage() } else { showSetup() }
     }
 
     @objc private func changeAddress() {
