@@ -2853,8 +2853,30 @@
 
   /* ---------- 开奖提醒：本机定时 + 服务端 Web Push（关掉页面也能收） ---------- */
   var AL_KEY = 'ssq_alert', alTimer = null, alPush = null; // alPush: 'ok' | 'none' | 'off'
-  function alOn() { try { return localStorage.getItem(AL_KEY) === '1'; } catch (e) { return false; } }
-  function alSet(v) { try { if (v) localStorage.setItem(AL_KEY, '1'); else localStorage.removeItem(AL_KEY); } catch (e) { } }
+  // v1170：壳（iOS）里提醒交给本地通知，开关状态以壳为准（__XCZ_AL 由壳在文档开始前注入）
+  function nativeAl() {
+    try {
+      return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.xczalert) || null;
+    } catch (e) { return null; }
+  }
+  function alOn() {
+    if (typeof window.__XCZ_AL === 'number') return window.__XCZ_AL === 1;
+    try { return localStorage.getItem(AL_KEY) === '1'; } catch (e) { return false; }
+  }
+  function alSet(v) {
+    window.__XCZ_AL = v ? 1 : 0;
+    var h = nativeAl();
+    if (h) { try { h.postMessage({ act: 'set', on: !!v }); } catch (e) { } return; }
+    try { if (v) localStorage.setItem(AL_KEY, '1'); else localStorage.removeItem(AL_KEY); } catch (e) { }
+  }
+  // 壳处理完权限后回写真实结果：1 开 / 0 关 / 2 权限被拒
+  window.XCZ_AL_RESULT = function (n) {
+    window.__XCZ_AL = n === 1 ? 1 : 0;
+    toast(n === 1 ? '已开启：开奖日 21:09 系统通知'
+      : n === 2 ? '没打开通知权限，请到「设置 → 通知 → 小彩主」里允许'
+        : '已关闭开奖提醒');
+    try { window.RENDER && window.RENDER(); } catch (e) { }
+  };
   function alNext() {
     var d = new Date();
     d.setHours(21, 9, 0, 0);              // 开奖 21:15，提前 5 分钟（21:10）提醒
@@ -2865,6 +2887,7 @@
   function alertSchedule() {
     if (alTimer) { clearTimeout(alTimer); alTimer = null; }
     if (!alOn()) return;
+    if (nativeAl()) return;   // v1170：壳里由系统本地通知负责，页面不再重复弹
     var wait = Math.max(3000, alNext().getTime() - Date.now());
     alTimer = setTimeout(function () {
       if (window.Notification && Notification.permission === 'granted') return; // 有推送就交给服务端
@@ -2921,6 +2944,8 @@
   window.TK_ALERT = function () {
     var on = !alOn();
     alSet(on);
+    // v1170：壳里交给本地通知（权限框和结果都由壳回写，见 XCZ_AL_RESULT）
+    if (nativeAl()) return;
     if (!on) {
       pushToggle(false, function () { alPush = 'off'; render(); });
       alertSchedule(); render(); toast('已关闭开奖提醒');
@@ -2943,6 +2968,14 @@
       return;
     }
     afterPerm(window.Notification ? Notification.permission : 'denied');
+  };
+  window.TK_ALERT_TEST = function () {
+    var h = nativeAl();
+    if (h) {
+      try { h.postMessage({ act: 'test' }); toast('5 秒后会弹一条测试通知'); } catch (e) { }
+      return;
+    }
+    window.TK_PUSH_TEST();
   };
   window.TK_PUSH_TEST = function () {
     toast('正在发测试推送…');
@@ -2969,12 +3002,17 @@
       '<button class="btn primary" onclick="LIVE.watch()">' + (s.on ? '▶ 播放直播' : '▶ 试一试直播流') + '</button>' +
       '<button class="btn" onclick="window.open(\'https://www.cwl.gov.cn/ygkj/kjzb/\',\'_blank\')">官网直播页</button></div>' +
       '<div class="lv-alert"><div class="lv-alert-t"><b>开奖提醒</b><span>' +
-      (!alOn() ? '开奖前 5 分钟提醒一次'
-        : (alPush === 'ok' ? '已接推送：关掉页面也能收到'
-          : (pushReady() ? '开奖前 5 分钟在本页提醒（推送未订阅）' : '开奖前 5 分钟在本页提醒（此处不支持推送）'))) +
+      (alOn()
+        ? (nativeAl() ? '已开启：开奖日 21:09 系统通知'
+          : (alPush === 'ok' ? '已接推送：关掉页面也能收到'
+            : (pushReady() ? '开奖前 5 分钟在本页提醒（推送未订阅）' : '开奖前 5 分钟在本页提醒（此处不支持推送）')))
+        : (nativeAl() ? '开奖日 21:09 系统通知提醒' : '开奖前 5 分钟提醒一次')) +
       '</span></div><button class="sw' + (alOn() ? ' on' : '') + '" onclick="TK_ALERT()" aria-label="开奖提醒"><i></i></button></div>' +
-      (alPush === 'ok' ? '<div class="lv-alert-more"><button onclick="TK_PUSH_TEST()">发一条测试推送</button></div>' : '') +
-      '<div class="lv-note2">推送由本机 `push_server.py` 在开奖日 21:10 发出，走系统通知；网页版另留一层页面内提醒兜底。开奖时间：每周二 / 四 / 日 21:15。</div></div>';
+      ((alPush === 'ok' || nativeAl()) ? '<div class="lv-alert-more"><button onclick="TK_ALERT_TEST()">' +
+        (nativeAl() ? '发一条测试通知' : '发一条测试推送') + '</button></div>' : '') +
+      '<div class="lv-note2">' + (nativeAl()
+        ? '由手机系统在每周二 / 四 / 日 21:09 发本地通知，App 没开也能收到；不需要联网推送服务。开奖时间：21:15。'
+        : '推送由本机 `push_server.py` 在开奖日 21:10 发出，走系统通知；网页版另留一层页面内提醒兜底。开奖时间：每周二 / 四 / 日 21:15。') + '</div></div>';
     return h;
   }
 
@@ -8284,6 +8322,8 @@ window.SET_DOC = function () {
     var m = D.meta;
     if (remindOn()) {
       localStorage.removeItem(REMIND_KEY);
+      var h0 = nativeAl();
+      if (h0) { try { h0.postMessage({ act: 'onceoff' }); } catch (e) { } }
       toast('已取消开奖提醒');
       render();
       return;
@@ -8291,10 +8331,18 @@ window.SET_DOC = function () {
     var at = new Date(m.nextDate + 'T21:15:00').getTime() - remindLeadMs();
     var d = new Date(at);
     localStorage.setItem(REMIND_KEY, JSON.stringify({ period: m.next, at: at, date: m.nextDate }));
+    var hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var hn = nativeAl();
+    if (hn) {
+      // v1170：壳里按这个准确时间排一条系统通知，App 没开也能收到
+      try { hn.postMessage({ act: 'once', at: at, issue: String(m.next), min: remindLeadMin() }); } catch (e) { }
+      toast('已设置：第 ' + m.next + ' 期开奖前 ' + remindLeadMin() + ' 分钟系统通知（' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hhmm + '）');
+      render();
+      return;
+    }
     try {
       if (window.Notification && Notification.permission === 'default') Notification.requestPermission();
     } catch (e) { }
-    var hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
     toast('已设置：第 ' + m.next + ' 期开奖前 ' + remindLeadMin() + ' 分钟提醒（' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hhmm + '）');
     render();
   };
@@ -8305,6 +8353,8 @@ window.SET_DOC = function () {
     if (remindOn() && D.meta) {
       var at = new Date(D.meta.nextDate + 'T21:15:00').getTime() - m * 60000;
       try { localStorage.setItem(REMIND_KEY, JSON.stringify({ period: D.meta.next, at: at, date: D.meta.nextDate })); } catch (e) { }
+      var hn2 = nativeAl();
+      if (hn2) { try { hn2.postMessage({ act: 'once', at: at, issue: String(D.meta.next), min: m }); } catch (e) { } }
       toast('已改为开奖前 ' + m + ' 分钟提示');
     } else {
       toast('提示时间已设为开奖前 ' + m + ' 分钟');

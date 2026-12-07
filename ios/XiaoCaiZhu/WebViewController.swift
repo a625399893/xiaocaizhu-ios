@@ -4,7 +4,7 @@ import WebKit
 /// 小彩主 iOS 壳：全屏 WKWebView + 首次填数据服务地址
 /// v1160：网页（index.html / app.js / style.css + 核心素材）打进 App 包里，用 file:// 加载，
 /// 不再依赖局域网地址打开页面；服务器地址只用来取数据与接口（api/*、data/*）。
-class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 
     /// 内置默认数据服务地址（换电脑/换网段后可以在 App 里改）
     static let defaultURL = "http://192.168.0.238:8899"
@@ -30,11 +30,26 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
         view.backgroundColor = .white
         setupWebView()
 
+        // v1170：开奖提醒走本地通知，开关状态存在壳里
+        Notifier.shared.prepare()
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive),
+                                              name: UIApplication.didBecomeActiveNotification, object: nil)
+
         if savedBase != nil {
             loadLocalPage()
         } else {
             showSetup(animated: false)
         }
+    }
+
+    @objc private func becameActive() {
+        // 用户可能刚从设置里把通知打开/关掉，回来对齐一次
+        Notifier.shared.prepare()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "xczalert")
     }
 
     // MARK: - WebView
@@ -53,6 +68,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
                                   injectionTime: .atDocumentStart,
                                   forMainFrameOnly: true)
         conf.userContentController.addUserScript(appMark)
+        // v1170：网页的「开奖提醒」开关直接驱动本地通知（网页自己那套页面内提醒在壳里不再重复弹）
+        conf.userContentController.add(self, name: "xczalert")
 
         webView = WKWebView(frame: view.bounds, configuration: conf)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -109,6 +126,48 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
                      .replacingOccurrences(of: "\"", with: "\\\"")
             uc.addUserScript(WKUserScript(source: "window.__XCZ_BASE = \"\(q)\";",
                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        // v1170：把提醒开关的真实状态交给网页，页面首次渲染时开关就是对的
+        uc.addUserScript(WKUserScript(source: "window.__XCZ_AL = \(Notifier.shared.isOn ? 1 : 0);",
+                                      injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    /// 把「提醒现在到底是开是关」写回网页：1 开 / 0 关 / 2 权限被拒
+    private func pushAlertState(_ n: Int) {
+        let js = "window.__XCZ_AL = \(n == 1 ? 1 : 0);"
+            + "try { window.XCZ_AL_RESULT && window.XCZ_AL_RESULT(\(n)); } catch (e) {}"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    // MARK: - 网页 → 壳：开奖提醒
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "xczalert", let body = message.body as? [String: Any] else { return }
+        switch (body["act"] as? String) ?? "" {
+        case "set":
+            let want = (body["on"] as? Bool) ?? false
+            if !want {
+                Notifier.shared.setEnabled(false) { _ in self.pushAlertState(0) }
+            } else {
+                Notifier.shared.setEnabled(true) { ok in self.pushAlertState(ok ? 1 : 2) }
+            }
+        case "test":
+            Notifier.shared.test()
+        case "once":
+            // 首页倒计时卡的「设置提醒」：只为下一期排一条
+            let ms = (body["at"] as? Double) ?? 0
+            let issue = (body["issue"] as? String) ?? ""
+            let min = (body["min"] as? Int) ?? 5
+            guard ms > 0 else { return }
+            Notifier.shared.scheduleOnce(at: Date(timeIntervalSince1970: ms / 1000.0),
+                                         issue: issue.isEmpty ? "下一期" : issue,
+                                         minutes: min) { ok in
+                if !ok { self.pushAlertState(2) }
+            }
+        case "onceoff":
+            Notifier.shared.cancelOnce()
+        default:
+            break
         }
     }
 
