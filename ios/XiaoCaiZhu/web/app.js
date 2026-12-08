@@ -4610,6 +4610,9 @@
     tkCamLive = true;
     var box = document.getElementById('tkScan');
     if (box) box.classList.add('live');
+    // 进页面时如果还有推广弹窗挂着，先把画面收起，别把弹窗盖住
+    tkCamHi = false;
+    tkCamOverlaySync();
     return true;
   }
 
@@ -4622,6 +4625,7 @@
 
   function tkNCamStop() {
     tkCamLive = false;
+    tkCamHi = false;
     var h = nativeCam();
     if (h) { try { h.postMessage({ act: 'stop' }); } catch (e) { } }
     var box = document.getElementById('tkScan');
@@ -4635,22 +4639,69 @@
     return true;
   }
 
-  // 取景框会跟着页面滚动/回弹走，滚动时节流把新位置报给原生
+  // 取景框会跟着页面滚动/回弹走，滚动时把新位置报给原生（每帧一次，跟手不错位）
   (function () {
-    var last = 0;
+    var pending = 0;
     function onScroll() {
-      if (!tkCamLive) return;
-      var now = Date.now();
-      if (now - last < 80) return;
-      last = now;
-      tkNCamRect();
+      if (!tkCamLive || pending) return;
+      pending = 1;
+      (window.requestAnimationFrame || function (f) { setTimeout(f, 16); })(function () {
+        pending = 0;
+        tkNCamRect();
+      });
     }
     window.addEventListener('scroll', onScroll, true);
   })();
 
+  /* ---------- 弹窗 / 遮罩出现时先把画面收起来（原生预览会盖在网页上层，广告弹窗会被它挡） ---------- */
+  var tkCamHi = false;                 // 现在是否是"临时收起"状态
+  function tkCamOverlayOn() {
+    // 只看"真的占着屏幕"的：手工录入的遮罩是常驻 DOM、靠 class 显隐，不能拿它当有弹窗
+    var p = document.getElementById('popLayer');
+    if (p && (p.offsetWidth || p.offsetHeight)) return true;
+    var ms = document.querySelectorAll('.tk-mmask');
+    for (var i = 0; i < ms.length; i++) {
+      if (ms[i].offsetWidth || ms[i].offsetHeight) return true;
+    }
+    return false;
+  }
+  var tkCamHiTimer = 0;
+  function tkCamSay(act) {
+    var h = nativeCam();
+    if (h) { try { h.postMessage({ act: act }); } catch (e) { } }
+  }
+  function tkCamOverlaySync() {
+    if (!tkCamLive) { tkCamHi = false; clearTimeout(tkCamHiTimer); return; }
+    if (!tkCamOverlayOn()) {
+      if (tkCamHiTimer) { clearTimeout(tkCamHiTimer); tkCamHiTimer = 0; }
+      if (tkCamHi) { tkCamHi = false; tkCamSay('show'); }
+      return;
+    }
+    // 看到浮层再等 160ms 确认一次：页面上有些遮罩是"建好又立刻藏起来"，别为它闪一下画面
+    if (tkCamHi || tkCamHiTimer) return;
+    tkCamHiTimer = setTimeout(function () {
+      tkCamHiTimer = 0;
+      if (!tkCamLive || tkCamHi || !tkCamOverlayOn()) return;
+      tkCamHi = true;
+      tkCamSay('hide');
+    }, 160);
+  }
+  (function () {
+    if (!window.MutationObserver || !document.body) return;
+    var mo = new MutationObserver(function () {
+      if (!tkCamLive) return;
+      setTimeout(tkCamOverlaySync, 30);
+    });
+    // 只看节点增删和 class 变化：够用，也不会因为滚动/动画把回调打爆
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  })();
+  // 兜底：有些浮层是同一节点换 class，观察器偶尔漏一拍
+  setInterval(function () { if (tkCamLive) tkCamOverlaySync(); }, 700);
+
   // 壳那边取景失败 / 权限被拒的回话
   window.XCZ_CAM_STATE = function (t) {
     tkCamLive = false;
+    tkCamHi = false;
     var box = document.getElementById('tkScan');
     if (box) box.classList.remove('live');
     tkNCamStop();
@@ -13857,7 +13908,7 @@ window.SET_DOC = function () {
       var __c1 = function () {
         if (!tkCamLive) return;
         var has = document.getElementById('tkScan');
-        if (has && tkCamRectNow()) tkNCamStart(); else tkNCamStop();
+        if (has && tkCamRectNow()) tkNCamRect(); else tkNCamStop();
       };
       if (window.requestAnimationFrame) requestAnimationFrame(__c1);
       setTimeout(__c1, 80);

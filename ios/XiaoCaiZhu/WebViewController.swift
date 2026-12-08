@@ -276,6 +276,10 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
             ticketCam?.stop()
             ticketCam?.view.removeFromSuperview()
             ticketCam = nil
+        case "hide":
+            ticketCam?.setVisible(false)
+        case "show":
+            ticketCam?.setVisible(true)
         default:
             break
         }

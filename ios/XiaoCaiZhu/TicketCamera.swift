@@ -71,6 +71,11 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate {
         cornerBox?.setNeedsDisplay()
     }
 
+    /// 1.38b：网页上有弹窗 / 遮罩时先把画面收起来（不拆 session），关掉再露出来，避免弹窗被盖在画面后面
+    func setVisible(_ v: Bool) {
+        view.isHidden = !v
+    }
+
     // MARK: - 配置
 
     private func configure(failed: @escaping (String) -> Void) {
@@ -125,7 +130,8 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate {
     // MARK: - 快门
 
     func shoot(completion: @escaping (UIImage?) -> Void) {
-        guard !capturing else { completion(nil); return }
+        // 连点第二下直接忽略：不要把"正在拍"当成"没拍成"提示出去
+        guard !capturing else { return }
         capturing = true
         pending = completion
         queue.async { [weak self] in
