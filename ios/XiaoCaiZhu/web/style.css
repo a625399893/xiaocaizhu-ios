@@ -853,7 +853,7 @@ html.sk-fs .aif{display:none}
 .sh-act .btn{flex:1}
 
 /* ================= 拍票查奖：取景 + 结果页（照参考图） ================= */
-.tk-scan{position:relative;height:232px;border-radius:12px;overflow:hidden;background:radial-gradient(120% 130% at 50% 0%,#20242d,#0f1218 72%);display:flex;align-items:center;justify-content:center}
+.tk-scan{position:relative;height:387px;border-radius:12px;overflow:hidden;background:radial-gradient(120% 130% at 50% 0%,#20242d,#0f1218 72%);display:flex;align-items:center;justify-content:center}
 .tk-scan-img{display:block;width:100%;height:100%;object-fit:cover}
 .tk-scan .tk-frame{position:absolute;inset:9px}
 .tk-frame{position:absolute;inset:0;pointer-events:none}
@@ -865,17 +865,20 @@ html.sk-fs .aif{display:none}
 .tk-scan-tip{position:relative;z-index:1;font-size:11px;color:rgba(255,255,255,.62);letter-spacing:.4px}
 .tk-guide{margin-top:10px;font-size:11.5px;line-height:1.7;color:var(--dim);text-align:center}
 .tk-guide.sub{margin-top:3px;font-size:10px;color:var(--dim2)}
-.tk-cambar{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 2px}
-.tk-album{display:flex;flex-direction:column;align-items:center;gap:5px;width:56px;border:0;background:none;font:inherit;font-size:10.5px;color:var(--dim);cursor:pointer}
-.tk-album svg{color:var(--txt)}
-.tk-album.ghost{opacity:0;pointer-events:none}
-.tk-shutter{display:grid;place-items:center;width:60px;height:60px;border:0;border-radius:50%;cursor:pointer;
+/* 相机条：三列等宽，图标底板 54、快门 60，标签同一基线 */
+.tk-cambar{display:flex;align-items:flex-end;padding:14px 6px 6px}
+.tk-slot{flex:1 1 0;min-width:0;display:flex}
+.tk-album{display:grid;grid-template-rows:60px 12px;row-gap:7px;align-content:center;justify-items:center;
+  width:100%;padding:0;border:0;background:none;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tk-album .tk-tool{display:grid;place-items:center;width:56px;height:56px;border-radius:18px;background:#f4f5f7;color:var(--txt)}
+.tk-album .tk-tool svg{width:25px;height:25px;display:block}
+.tk-album>span{font-size:11px;line-height:12px;color:var(--dim)}
+.tk-shutter .tk-tool{width:56px;height:56px;border-radius:50%;color:#fff;
   background:linear-gradient(160deg,#ff7579,#e5484d);box-shadow:0 6px 16px rgba(229,72,77,.34),inset 0 -2px 6px rgba(0,0,0,.14)}
-.tk-shutter svg{width:27px;height:27px;color:#fff}
-.tk-shutter:active{transform:scale(.94)}
-/* 手工录入入口（快门右边） */
-.tk-manbtn svg{color:var(--red)}
-.tk-cambar{gap:2px}
+.tk-shutter .tk-tool svg{width:26px;height:26px;display:block}
+.tk-shutter:active .tk-tool{transform:scale(.94)}
+.tk-manbtn .tk-tool{color:var(--red);background:#fdeef0}
+.tk-album.ghost{visibility:hidden;pointer-events:none}
 
 /* ===== 手工录入弹窗 ===== */
 .tk-mmask{z-index:94}

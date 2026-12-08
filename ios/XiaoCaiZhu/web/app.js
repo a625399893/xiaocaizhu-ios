@@ -382,6 +382,7 @@
     spin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="11.4" r="7.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.6 21.4h6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="9.4" cy="9.6" r="1.7" fill="currentColor"/><circle cx="12.4" cy="13" r="1.7" fill="currentColor"/><circle cx="15" cy="9.2" r="1.7" fill="currentColor"/></svg>',
     calc: '<svg viewBox="0 0 24 24"><rect x="4.6" y="2.8" width="14.8" height="18.4" rx="3" fill="none" stroke="currentColor" stroke-width="2.1"/><rect x="7.6" y="5.8" width="8.8" height="3.2" rx="1.2" fill="currentColor"/><circle cx="9.4" cy="12.6" r="1.25" fill="currentColor"/><circle cx="12" cy="12.6" r="1.25" fill="currentColor"/><circle cx="14.6" cy="12.6" r="1.25" fill="currentColor"/><circle cx="9.4" cy="16.4" r="1.25" fill="currentColor"/><circle cx="12" cy="16.4" r="1.25" fill="currentColor"/><circle cx="14.6" cy="16.4" r="1.25" fill="currentColor"/></svg>',
     pic: '<svg viewBox="0 0 24 24" width="26" height="26"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.6" cy="9.6" r="1.8" fill="currentColor"/><path d="M4.6 17.4l4.8-4.4 3.4 3 2.8-2.4 3.8 3.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    kbd: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.6" width="18" height="10.8" rx="2.6" stroke-width="1.9"/><g fill="currentColor" stroke="none"><circle cx="7.4" cy="10.4" r=".95"/><circle cx="12" cy="10.4" r=".95"/><circle cx="16.6" cy="10.4" r=".95"/><circle cx="7.4" cy="13.6" r=".95"/><circle cx="12" cy="13.6" r=".95"/><circle cx="16.6" cy="13.6" r=".95"/></g></svg>',
     trash: '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M5.4 7.2h13.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8.4 7.2V5.2h7.2v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7.2l.8 11.4a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.8-11.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
     palette: '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 4.3c-4.4 0-7.7 2.9-7.7 6.6 0 3.6 3.1 6.2 6.8 6.2.9 0 1.6-.7 1.6-1.6 0-.5-.2-.9-.5-1.3-.3-.4-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6h1.7c2 0 3.5-1.5 3.5-3.4 0-2.2-2.6-3.7-6.5-3.7z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="8.4" cy="8.7" r="1.5" fill="currentColor"/><circle cx="12.5" cy="7.4" r="1.4" fill="#ff8a5c"/><circle cx="7.6" cy="13.1" r="1.5" fill="currentColor"/></svg>',
   };
@@ -4728,12 +4729,12 @@
     h += '<div class="tk-guide">将彩票放入框内拍摄，请不要遮挡[彩种]、[期号]、[投注号码]</div>' +
       '<div class="tk-guide sub">ⓘ 目前只支持双色球查奖</div>';
     h += '<div class="tk-cambar">' +
-      '<button class="tk-album" onclick="TK_PICK(\'lib\')">' + IC.pic + '<span>相册</span></button>' +
-      '<button class="tk-shutter" onclick="TK_SHOOT()" aria-label="拍照">' + IC.cam + '</button>' +
-      '<button class="tk-album tk-manbtn" onclick="TK_MANOPEN()" aria-label="手工录入">' + IC.grid + '<span>手工</span></button>' +
+      '<div class="tk-slot"><button class="tk-album" onclick="TK_PICK(\'lib\')"><i class="tk-tool">' + IC.pic + '</i><span>相册</span></button></div>' +
+      '<div class="tk-slot"><button class="tk-album tk-shutter" onclick="TK_SHOOT()" aria-label="拍照"><i class="tk-tool">' + IC.cam + '</i><span>拍照</span></button></div>' +
+      '<div class="tk-slot"><button class="tk-album tk-manbtn" onclick="TK_MANOPEN()" aria-label="手工录入"><i class="tk-tool">' + IC.kbd + '</i><span>手工</span></button></div>' +
       (state.tkPhoto
-        ? '<button class="tk-album" onclick="TK_PHOTOCLR()">' + IC.trash + '<span>删掉</span></button>'
-        : '<button class="tk-album ghost"></button>') +
+        ? '<div class="tk-slot"><button class="tk-album" onclick="TK_PHOTOCLR()"><i class="tk-tool">' + IC.trash + '</i><span>删掉</span></button></div>'
+        : '') +
       '</div>';
     // 进页面自动开一次相机（失败或没有安全上下文就退回系统相机）
     // v1171：壳里不走网页取景（file:// 拿不到摄像头），等用户点红色按钮调系统相机
