@@ -396,6 +396,13 @@ body{
 .pghead{display:flex;align-items:center;justify-content:space-between;padding:10px 2px 2px}
 .pghead b{font-size:16px;font-weight:650;letter-spacing:.3px;color:var(--txt)}
 .pghead span{font-size:11px;color:var(--dim2)}
+/* v1174：页头右侧「副标题 + 会员标」一组，徽标贴最右 */
+.pgh-r{display:flex;align-items:center;gap:6px}
+.tier-tag{display:inline-flex;align-items:center;height:17px;padding:0 7px;border-radius:9px;
+  font-size:9.5px;font-weight:700;letter-spacing:.6px;font-style:normal;
+  color:#7a5100;background:linear-gradient(135deg,#f7e3ae,#efc35e);border:1px solid #e8c46a}
+.tier-tag.svip{color:#f3d597;background:linear-gradient(135deg,#241f18,#3b3223);border-color:#c8a45a}
+body.tool-home .tier-tag{height:16px;padding:0 6px;font-size:9px}
 .seg{display:flex;gap:0;width:216px;margin:12px auto 4px;background:rgba(17,24,39,.055);border-radius:99px;padding:4px}
 .seg-b{
   flex:1;border:0;background:transparent;border-radius:99px;padding:8px 0;

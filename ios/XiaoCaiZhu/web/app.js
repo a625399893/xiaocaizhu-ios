@@ -791,6 +791,24 @@
     if (!t && vipActive()) t = 1;
     return t;
   }
+  // v1174：图表工具首页右上角的会员标
+  //   两档条件分开看：VIP = 服务端判 VIP 或本地到期日还在；SVIP = 服务端判 SVIP
+  //   两个都命中时只标 VIP（不叠两个标，也不把月度 VIP 的人显示成 SVIP）
+  function tierTag() {
+    var g = (window.GROW_INFO ? window.GROW_INFO() : null) || {};
+    var lv = Number(g.vip || 0) || 0;
+    var isVip = (lv === 1) || vipActive();
+    var isSvip = lv >= 2;
+    if (isVip) return 'VIP';
+    if (isSvip) return 'SVIP';
+    return '';
+  }
+  function tierTagHtml() {
+    var t = tierTag();
+    if (!t) return '';
+    return '<em class="tier-tag' + (t === 'SVIP' ? ' svip' : '') + '">' + t + '</em>';
+  }
+
   // 点 × 的记录：改成「本次打开不再显示」（会话级），重开页面就回来
   function adClosedThis(id) {
     try { return !!sessionStorage.getItem('ssq_adclosed_' + id); } catch (e) { return false; }
@@ -7059,7 +7077,8 @@
 
     var tab = state.toolTab || 'chart';
     // 560：左侧补「‹ 首页」返回胶囊，与二级页顶栏同款
-    var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>图表工具</b><span>双色球 · ' + D.meta.total + ' 期</span></div>';
+    var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>图表工具</b>' +
+      '<div class="pgh-r"><span>双色球 · ' + D.meta.total + ' 期</span>' + tierTagHtml() + '</div></div>';
     h += '<div class="seg">' +
       '<button class="seg-b' + (tab === 'chart' ? ' on' : '') + '" onclick="TT(\'chart\')">图表</button>' +
       '<button class="seg-b' + (tab === 'tool' ? ' on' : '') + '" onclick="TT(\'tool\')">工具</button></div>';
