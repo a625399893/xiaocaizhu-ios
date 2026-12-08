@@ -873,6 +873,25 @@ html.sk-fs .aif{display:none}
   background:linear-gradient(160deg,#ff7579,#e5484d);box-shadow:0 6px 16px rgba(229,72,77,.34),inset 0 -2px 6px rgba(0,0,0,.14)}
 .tk-shutter svg{width:27px;height:27px;color:#fff}
 .tk-shutter:active{transform:scale(.94)}
+/* 手工录入入口（快门右边） */
+.tk-manbtn svg{color:var(--red)}
+.tk-cambar{gap:2px}
+
+/* ===== 手工录入弹窗 ===== */
+.tk-mmask{z-index:94}
+.tk-mbox{position:relative;display:flex;flex-direction:column;width:min(342px,calc(100vw - 24px));
+  max-height:calc(100vh - 36px);padding:27px 13px 12px;border-radius:16px;background:#fff;
+  box-shadow:0 20px 50px rgba(17,24,39,.3)}
+.tk-mbody{flex:1 1 auto;min-height:0;overflow:auto;padding-right:2px;-webkit-overflow-scrolling:touch}
+.tk-mbody::-webkit-scrollbar{width:3px}
+.tk-mbody::-webkit-scrollbar-thumb{background:rgba(17,24,39,.14);border-radius:3px}
+.tk-man .pgrid{gap:6px}
+.tk-man .pt{max-width:34px}
+/* 胆球：红球上加金圈，一眼看出哪几个每注必含 */
+.pt.dn{box-shadow:0 0 0 2px #e8b23a,0 3px 9px rgba(229,72,77,.3)}
+.tk-danbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:2px 7px;
+  font:inherit;font-size:10px;color:var(--dim);cursor:pointer;margin-right:5px}
+.tk-danbtn.on{background:rgba(232,178,58,.16);border-color:#e8b23a;color:#a9761a;font-weight:600}
 
 .tk-banner{margin:-2px 0 10px;padding:16px 14px;border-radius:10px;text-align:center;color:#fff;
   background:linear-gradient(150deg,#c9cdd3,#9ba1a9);box-shadow:0 6px 16px rgba(17,24,39,.14)}

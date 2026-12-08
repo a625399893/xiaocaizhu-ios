@@ -92,6 +92,10 @@
     ddMore: false,         // 奖金明细是否展开全部奖项
     tkIssue: '',           // 拍票查奖：核对期号（空=最新一期）
     tkR: [], tkB: [],      // 当前正在录入的一注
+    tkD: [],               // 胆球（胆拖：每注必含，拖球从 tkR 里补）
+    tkDanOn: 0,            // 手工录入是否在「标胆」模式
+    tkManPop: 0,           // 手工录入弹窗是否打开
+    tkPasteTxt: '',        // 弹窗里粘贴框的临时内容（重绘不丢）
     tkMultPick: 1,         // 手工录入时的倍数（票面每注后面的「1 倍/2 倍」）
     tkWays: [],            // 票内已录入的注（每注带 m 倍数）
     tkPhoto: '',           // 票面照片（压缩后的 dataURL，只存本机）
@@ -3086,30 +3090,58 @@
     }
   };
 
+  // 手工录入可能开在弹窗里：弹窗开着就只重绘弹窗，别整页重来把滚动位置跳走
+  function tkAfterPick() {
+    if (state.tkManPop && document.getElementById('tkManMask')) { tkManRefresh(); return; }
+    render();
+  }
   window.TKR = function (n) {
+    // 标胆模式：点红球＝标成「胆」（每注必含），再点一下取消
+    if (state.tkDanOn) {
+      var di = state.tkD.indexOf(n);
+      if (di >= 0) { state.tkD.splice(di, 1); }
+      else if (state.tkD.length >= 5) return toast('胆球最多 5 个');
+      else {
+        var ri0 = state.tkR.indexOf(n);
+        if (ri0 >= 0) state.tkR.splice(ri0, 1);
+        if (state.tkR.length + state.tkD.length >= 12) return toast('胆加拖最多 12 个红球');
+        state.tkD.push(n);
+      }
+      state.tkD.sort(function (a, b) { return a - b; });
+      return tkAfterPick();
+    }
     var i = state.tkR.indexOf(n);
     if (i >= 0) state.tkR.splice(i, 1);
-    else if (state.tkR.length >= 12) return toast('复式最多选 12 个红球');
+    else if (state.tkR.length + state.tkD.length >= 12) return toast('复式最多选 12 个红球');
     else state.tkR.push(n);
-    render();
+    tkAfterPick();
   };
   window.TKB = function (n) {
     var i = state.tkB.indexOf(n);
     if (i >= 0) state.tkB.splice(i, 1);
     else state.tkB.push(n);
-    render();
+    tkAfterPick();
   };
-  window.TK_CLR = function () { state.tkR = []; state.tkB = []; render(); };
-  window.TK_MULT = function (n) { state.tkMultPick = Math.max(1, Math.min(99, +n || 1)); render(); };
+  window.TK_DAN = function () { state.tkDanOn = state.tkDanOn ? 0 : 1; tkAfterPick(); };
+  window.TK_CLR = function () { state.tkR = []; state.tkB = []; state.tkD = []; state.tkDanOn = 0; state.tkPasteTxt = ''; tkAfterPick(); };
+  window.TK_MULT = function (n) { state.tkMultPick = Math.max(1, Math.min(99, +n || 1)); tkAfterPick(); };
+  window.TK_PASTE_TX = function (el) { state.tkPasteTxt = el ? el.value : ''; };
   window.TK_ADD = function () {
-    if (state.tkR.length < 6) return toast('红球至少选 6 个（多选就是复式）');
+    var D = state.tkD.length, need = 6 - D;
+    if (D > 5) return toast('胆球最多 5 个');
+    if (!D && state.tkR.length < 6) return toast('红球至少选 6 个（多选就是复式）');
+    if (D && state.tkR.length < need) return toast('胆 ' + D + ' 个，拖球至少要 ' + need + ' 个');
     if (!state.tkB.length) return toast('蓝球至少选 1 个');
-    state.tkWays.push({
+    var w = {
       r: state.tkR.slice().sort(function (a, b) { return a - b; }),
       b: state.tkB.slice().sort(function (a, b) { return a - b; }),
       m: state.tkMultPick || 1
-    });
-    state.tkR = []; state.tkB = [];
+    };
+    if (D) w.d = state.tkD.slice().sort(function (a, b) { return a - b; });
+    state.tkWays.push(w);
+    state.tkR = []; state.tkB = []; state.tkD = []; state.tkDanOn = 0; state.tkPasteTxt = '';
+    state.tkManPop = 0;
+    tkManClose();
     render();
   };
   window.TK_DEL = function (i) { state.tkWays.splice(i, 1); render(); };
@@ -3125,7 +3157,10 @@
     render();
     tkWinPop();
   };
-  window.TK_EDIT = function () { state.tkShow = 'pick'; state.tkWinPop = 0; render(); };
+  // 继续录入：回到录入态并直接打开手工录入弹窗
+  window.TK_EDIT = function () {
+    state.tkShow = 'pick'; state.tkWinPop = 0; render(); TK_MANOPEN();
+  };
   window.TK_PASTE = function () {
     var box = $('#tkPaste');
     if (!box || !box.value.trim()) return toast('先把号码粘进来');
@@ -3138,7 +3173,8 @@
       if (w0.d && w0.d.length) o.d = w0.d.slice();
       state.tkWays.push(o);
       box.value = '';
-      render();
+      state.tkPasteTxt = '';
+      tkAfterPick();
       return toast('已导入 1 组（' + (tkBetCount(o) * (o.m || 1)) + ' 注）');
     }
     var added = 0, bad = 0;
@@ -3154,7 +3190,8 @@
       added++;
     });
     box.value = '';
-    render();
+    state.tkPasteTxt = '';
+    tkAfterPick();
     toast(added ? ('已导入 ' + added + ' 注' + (bad ? '，' + bad + ' 行格式不对' : '')) : '没认出一注，格式：09 11 22 27 30 33 05');
   };
   window.TK_SAVE = function () {
@@ -4500,12 +4537,7 @@
     tkWinClose();
     state.tkShow = 'pick';
     render();
-    requestAnimationFrame(function () {
-      var box = document.querySelector('.tk-paste');
-      if (box) window.scrollTo({ top: box.offsetTop - 70, behavior: 'smooth' });
-      var ta = $('#tkPaste');
-      if (ta) ta.focus();
-    });
+    TK_MANOPEN();
   };
   window.TK_WSHARE = function () { tkWinClose(); SHARE(); };
   function tkWinPop() {
@@ -4559,13 +4591,94 @@
   window.TK_AGAIN = function () {
     state.tkPhoto = ''; state.tkPhotoHi = ''; state.tkOcr = null;
     state.tkOcrLines = []; state.tkOcrRaw = [];
-    state.tkWays = []; state.tkR = []; state.tkB = []; state.tkShow = 'pick';
+    state.tkWays = []; state.tkR = []; state.tkB = []; state.tkD = []; state.tkDanOn = 0; state.tkPasteTxt = ''; state.tkShow = 'pick';
     state.tkAuto = 0; state.tkWinPop = 0;
     render();
     window.scrollTo(0, 0);
   };
 
   // 本票卡（录入态）：号码列表 → 请选择期数 → 开始核对 / 存进票夹
+  // ===== 手工录入（弹窗版）=====
+  // 红球可以「设胆」：开了标胆，点球就是胆（每注必含），再点取消，其余当拖
+  function tkManualCard() {
+    var R = state.tkR.length, B = state.tkB.length, D = state.tkD.length;
+    var need = 6 - D;
+    var rc = (need > 0 && R >= need) ? tkComb(R, need) : 0;
+    var nb = rc * Math.max(B, 1);
+    var h = '<div class="card-h"><h3>手工录入</h3><span class="sub">' +
+      (D ? ('胆 ' + D + ' + 拖 ' + R + ' · ' + nb + ' 注')
+        : (R >= 6 && B ? ('复式 ' + R + '+' + B + ' · ' + nb + ' 注') : '红 6 + 蓝 1，多选即复式')) +
+      '</span></div>';
+    h += '<div class="tk-paste"><textarea id="tkPaste" rows="2" oninput="TK_PASTE_TX(this)" ' +
+      'placeholder="可整段粘贴：09 11 22 27 30 33 05（多注换行）">' +
+      (state.tkPasteTxt || tkPasteSeed()) + '</textarea>' +
+      '<button class="tk-mini" onclick="TK_PASTE()">导入</button></div>';
+
+    h += '<div class="picker"><div class="ph"><b>红球 1-33</b><span>' +
+      '<button class="tk-danbtn' + (state.tkDanOn ? ' on' : '') + '" onclick="TK_DAN()">' +
+      (state.tkDanOn ? '标胆中' : '设胆') + '</button>' +
+      '<i>胆 ' + D + '/5 · 拖 ' + R + '</i></span></div><div class="pgrid">';
+    for (var i = 1; i <= 33; i++) {
+      var inR = state.tkR.indexOf(i) >= 0, inD = state.tkD.indexOf(i) >= 0;
+      h += '<button class="pt' + (inD ? ' sel dn' : (inR ? ' sel' : '')) + '" onclick="TKR(' + i + ')">' + pad(i) + '</button>';
+    }
+    h += '</div></div>';
+
+    h += '<div class="picker"><div class="ph"><b>蓝球 1-16</b><span>已选 ' + B + ' / 1' +
+      (B > 1 ? '（复式 ' + B + ' 倍）' : '') + '</span></div><div class="pgrid">';
+    for (var j = 1; j <= 16; j++) {
+      h += '<button class="pt' + (state.tkB.indexOf(j) >= 0 ? ' bsel' : '') + '" onclick="TKB(' + j + ')">' + pad(j) + '</button>';
+    }
+    h += '</div></div>';
+
+    var mp = state.tkMultPick || 1;
+    h += '<div class="picker"><div class="ph"><b>倍数</b><span>票上每注后面的「[1倍]」，点 − / + 自己调</span></div>' +
+      '<div class="mstep">' +
+      '<button class="mstep-b" onclick="TK_MULT(' + (mp - 1) + ')">−</button>' +
+      '<div class="mstep-v"><b>' + mp + '</b><span>倍</span></div>' +
+      '<button class="mstep-b" onclick="TK_MULT(' + (mp + 1) + ')">+</button>' +
+      '</div>' +
+      '<div class="mstep-t">' + (nb > 0
+        ? ('这一票 ' + nb + ' 注 · 合计 ' + comma(nb * 2 * mp) + ' 元')
+        : (D ? ('胆 ' + D + ' 个，再选 ' + need + ' 个拖球') : '先选够 6 个红球和 1 个蓝球')) +
+      (nb > 0 ? '（1‑99 倍都能调，票面写几就调几）' : '') + '</div></div>';
+
+    h += '<div class="tk-act">' +
+      '<button class="btn" onclick="TK_CLR()">清空内容</button>' +
+      '<button class="btn primary" onclick="TK_ADD()">加入本票</button></div>';
+    return '<div class="tk-man">' + h + '</div>';
+  }
+  function tkManBody() {
+    return '<div class="tk-mbox">' +
+      '<button class="tk-wx" onclick="TK_MANCLOSE()" aria-label="关闭">×</button>' +
+      '<div class="tk-mbody">' + tkManualCard() + '</div></div>';
+  }
+  function tkManRefresh() {
+    var m = document.getElementById('tkManMask');
+    if (!m) return;
+    var sc = m.querySelector('.tk-mbody');
+    var st = sc ? sc.scrollTop : 0;
+    m.innerHTML = tkManBody();
+    var sc2 = m.querySelector('.tk-mbody');
+    if (sc2) sc2.scrollTop = st;
+  }
+  function tkManClose() {
+    var m = document.getElementById('tkManMask');
+    if (m) m.remove();
+    state.tkManPop = 0;
+  }
+  window.TK_MANOPEN = function () {
+    tkManClose();
+    var m = document.createElement('div');
+    m.id = 'tkManMask';
+    m.className = 'tk-wmask tk-mmask';
+    m.innerHTML = tkManBody();
+    m.addEventListener('click', function (e) { if (e.target === m) tkManClose(); });
+    document.body.appendChild(m);
+    state.tkManPop = 1;
+  };
+  window.TK_MANCLOSE = function () { tkManClose(); };
+
   function tkWaysCard(code, draw) {
     if (!state.tkWays.length) return '';
     var totalBets = state.tkWays.reduce(function (a, w) { return a + tkBetCount(w) * (w.m || 1); }, 0);
@@ -4617,6 +4730,7 @@
     h += '<div class="tk-cambar">' +
       '<button class="tk-album" onclick="TK_PICK(\'lib\')">' + IC.pic + '<span>相册</span></button>' +
       '<button class="tk-shutter" onclick="TK_SHOOT()" aria-label="拍照">' + IC.cam + '</button>' +
+      '<button class="tk-album tk-manbtn" onclick="TK_MANOPEN()" aria-label="手工录入">' + IC.grid + '<span>手工</span></button>' +
       (state.tkPhoto
         ? '<button class="tk-album" onclick="TK_PHOTOCLR()">' + IC.trash + '<span>删掉</span></button>'
         : '<button class="tk-album ghost"></button>') +
@@ -4683,51 +4797,8 @@
         h += '</div>';
       }
     } else {
-      // ③ 本票卡放在手工录入（红球/蓝球）上面
+      // ③ 本票卡（手工录入不再占页面，收进相机条右侧的图标 + 弹窗里）
       h += tkWaysCard(code, draw);
-      // ④ 录入
-      var R = state.tkR.length, B = state.tkB.length;
-      var rc = R >= 6 ? tkComb(R, 6) : 0, bc = Math.max(B, 1);
-      h += '<div class="card tk-card"><div class="card-h"><h3>手工录入</h3>' +
-        '<span class="sub">' + (R >= 6 && B ? '复式 ' + R + '+' + B + ' · ' + (rc * bc) + ' 注' : '红 6 + 蓝 1，多选即复式') + '</span></div>';
-      h += '<div class="tk-paste"><textarea id="tkPaste" rows="2" placeholder="可整段粘贴：09 11 22 27 30 33 05（多注换行）">' +
-        tkPasteSeed() + '</textarea>' +
-        '<button class="tk-mini" onclick="TK_PASTE()">导入</button></div>';
-
-      h += '<div class="picker"><div class="ph"><b>红球 1-33</b><span>已选 ' + R + ' / 6' +
-        (R > 6 ? '（复式 ' + rc + ' 注）' : '') + '</span></div><div class="pgrid">';
-      for (var i = 1; i <= 33; i++) {
-        h += '<button class="pt' + (state.tkR.indexOf(i) >= 0 ? ' sel' : '') + '" onclick="TKR(' + i + ')">' + pad(i) + '</button>';
-      }
-      h += '</div></div>';
-
-      h += '<div class="picker"><div class="ph"><b>蓝球 1-16</b><span>已选 ' + B + ' / 1' +
-        (B > 1 ? '（复式 ' + B + ' 倍）' : '') + '</span></div><div class="pgrid">';
-      for (var j = 1; j <= 16; j++) {
-        h += '<button class="pt' + (state.tkB.indexOf(j) >= 0 ? ' bsel' : '') + '" onclick="TKB(' + j + ')">' + pad(j) + '</button>';
-      }
-      h += '</div></div>';
-
-      // 倍数：票面上每注后面都会跟一个「[1倍]」，倍数变了奖金也跟着变
-      // 用 − / + 自己调，不再锁死在几个固定值上
-      var mp = state.tkMultPick || 1;
-      var nbets = tkComb(state.tkR.length, 6) * (state.tkB.length || 1);
-      h += '<div class="picker"><div class="ph"><b>倍数</b><span>票上每注后面的「[1倍]」，点 − / + 自己调</span></div>' +
-        '<div class="mstep">' +
-        '<button class="mstep-b" onclick="TK_MULT(' + (mp - 1) + ')">−</button>' +
-        '<div class="mstep-v"><b>' + mp + '</b><span>倍</span></div>' +
-        '<button class="mstep-b" onclick="TK_MULT(' + (mp + 1) + ')">+</button>' +
-        '</div>' +
-        '<div class="mstep-t">' + (nbets > 1
-          ? ('这一票 ' + nbets + ' 注 · 合计 ' + comma(nbets * 2 * mp) + ' 元')
-          : (nbets === 1 ? ('这一票 1 注 · 合计 ' + comma(2 * mp) + ' 元')
-            : '先选够 6 个红球和 1 个蓝球')) +
-        (nbets ? ('（1‑99 倍都能调，票面写几就调几）') : '') + '</div></div>';
-
-      h += '<div class="tk-act">' +
-        '<button class="btn" onclick="TK_CLR()">清空内容</button>' +
-        '<button class="btn primary" onclick="TK_ADD()">加入本票</button></div>';
-      h += '</div>';
     }
 
     // ⑤ 结果态的继续录入 / 存票夹
