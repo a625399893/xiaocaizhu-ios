@@ -8999,7 +8999,8 @@ window.SET_DOC = function () {
             '" data-n="' + n + '">近 ' + n + ' 期' + (lk ? '<i class="plk">会员</i>' : '') + '</button>';
         }).join('') + '</div>';
       h += state.trendMode === 'red' ? gridRed() : gridBlue();
-      h += '<div class="legend"><span><i style="background:var(--red)"></i>红球开出</span><span><i style="background:rgba(17,24,39,.14)"></i>未开出</span><span>点击表头号码可纵向高亮</span></div>';
+      var isB = state.trendMode === 'blue';
+      h += '<div class="legend"><span><i style="background:' + (isB ? 'var(--blue)' : 'var(--red)') + '"></i>' + (isB ? '蓝球开出' : '红球开出') + '</span><span><i class="sw-off"></i>未开出</span><span>点击表头号码可纵向高亮</span></div>';
     } else if (state.trendMode === 'miss') {
       h += missView();
     } else {

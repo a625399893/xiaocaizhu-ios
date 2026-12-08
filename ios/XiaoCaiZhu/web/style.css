@@ -7764,3 +7764,27 @@ html.sw-shot .tabbar{
 .sh-tbl td.sh-nums{white-space:normal;line-height:1.4;font-size:8.5px;letter-spacing:0}
 .sh-tblp td.sh-nums{white-space:nowrap;font-size:8.5px;letter-spacing:-.2px}
 .sh-tblp td,.sh-tblp th{padding-left:2px;padding-right:2px}
+
+/* ===== v1189 SVIP 炭黑：综合走势明细表修复 =====
+   表头 / 期号列 / 斑马行底色写死为 #f7f9fc、#fbfcfe，SVIP 皮肤把 --dim 换成米金后，
+   米金字压在近白底上等于消失，深色卡里又插进一条条白杠 —— 整张图看起来就是糊的。
+   这里只覆盖 mgold-kt（VIP 棕金是浅色皮，保持原样）。 */
+html.mgold-kt .gridwrap{background:#1d1e24 !important;border-color:rgba(226,190,120,.18) !important;
+  box-shadow:0 12px 26px rgba(0,0,0,.42) !important}
+html.mgold-kt .g33 th{background:#2b2c34 !important;color:rgba(246,226,182,.92) !important;
+  border-bottom:1px solid rgba(226,190,120,.22) !important}
+html.mgold-kt .g33 th.lh,html.mgold-kt .g33 td.lh{background:#25262e !important;
+  color:rgba(246,226,182,.86) !important;box-shadow:1px 0 0 rgba(226,190,120,.14)}
+html.mgold-kt .g33 td{background:#1d1e24 !important;border-bottom-color:rgba(226,190,120,.08) !important}
+html.mgold-kt .g33 tr.alt td{background:#23242c !important}
+html.mgold-kt .g33 tr.alt td.lh{background:#272830 !important}
+html.mgold-kt .g33 td.cell .d.dim{color:rgba(246,226,182,.26) !important}
+html.mgold-kt .g33 td.cell .d.on{box-shadow:0 1px 3px rgba(0,0,0,.45)}
+html.mgold-kt .g33 td.cell .d.on.blue{box-shadow:0 1px 3px rgba(0,0,0,.45)}
+html.mgold-kt .g33 td.cell .d.hl{color:#ffd166 !important;box-shadow:0 0 0 1.5px rgba(255,209,102,.7)}
+/* 形态分布的底槽在深色卡上几乎看不见，小值只剩几个浮着的色块 */
+html.mgold-kt .bar-track{background:rgba(246,226,182,.10) !important}
+html.mgold-kt .bar-fill.gray{background:linear-gradient(90deg,rgba(246,226,182,.26),rgba(246,226,182,.54)) !important}
+/* 图例“未开出”的小圆点 */
+.legend .sw-off{background:rgba(17,24,39,.14)}
+html.mgold-kt .legend .sw-off{background:rgba(246,226,182,.28)}
