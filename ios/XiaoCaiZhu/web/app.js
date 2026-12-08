@@ -1640,8 +1640,8 @@
   function viewDrawDetail(code) {
     // 从底部导航进来时，返回条指向「近 20 期」列表；从列表/首页点进来时退回上一页
     var backBar = state.ddNav
-      ? '<button class="backbtn" onclick="GO(\'drawlist\')">‹ 近 20 期</button>'
-      : '<button class="backbtn" onclick="BACK()">‹ 开奖</button>';
+      ? '<button class="backbtn" onclick="GO(\'drawlist\')">&lt; 近 20 期</button>'
+      : '<button class="backbtn" onclick="BACK()">&lt; 开奖</button>';
     var d = null, i;
     for (i = D.all.length - 1; i >= 0; i--) if (D.all[i][0] === code) { d = D.all[i]; break; }
     var det = detailOf(code);
@@ -1776,7 +1776,7 @@
   function backBar(title, from, right) {
     // v982：from 传 false 时不出返回按钮，只留标题（会员页用；左滑与底部页签仍可离开）
     var btn = (from === false) ? '' :
-      '<button class="backbtn" onclick="BACK()">‹ ' + (from || '图表工具') + '</button>';
+      '<button class="backbtn" onclick="BACK()">&lt; ' + (from || '图表工具') + '</button>';
     return '<div class="backbar' + (from === false ? ' nobtn' : '') + '">' + btn + '<span>' + title + '</span>' + (right || '') + '</div>';
   }
 
@@ -4168,7 +4168,7 @@
     // ① 顶栏
     var bstate = state.skRun ? '摇奖中' : (res ? '已出号' : '待摇');
     var bcls = state.skRun ? ' run' : (res ? ' done' : '');
-    h += '<div class="skc-head"><button class="skc-back" onclick="BACK()" aria-label="返回">‹ 首页</button>' +
+    h += '<div class="skc-head"><button class="skc-back" onclick="BACK()" aria-label="返回">&lt; 首页</button>' +
       '<b class="skc-title">模拟摇奖</b><span class="skc-tag">第 ' + D.meta.next + ' 期</span></div>';
     h += '<div class="skc-sub"><i class="skc-dot"></i><b>双色球 · 6+1</b>' +
       '<span class="skc-bstate">' + bstate + '</span><span class="skc-bmeta">模拟模式</span></div>';
@@ -4217,7 +4217,7 @@
   function viewShakeList() {
     var notes = skNotes(), m = state.skMult || 1, money = notes.length * 2 * m;
     var h = '<div class="sk-page sk-light">';
-    h += '<div class="sk-head"><button class="sk-back" onclick="SK_CLOSE_LIST()" aria-label="返回">‹</button>' +
+    h += '<div class="sk-head"><button class="sk-back" onclick="SK_CLOSE_LIST()" aria-label="返回">&lt;</button>' +
       '<b>双色球选号单</b><span class="sk-tag light">模拟</span></div>';
     h += '<div class="sk-cd">第 <b>' + D.meta.next + '</b> 期　距下期开奖还有：<span id="skCd">' + skCdText() + '</span></div>';
     h += '<div class="sk-pills">' +
@@ -5340,7 +5340,7 @@
     if (state.cmTopic) {
       var tp = null;
       CM_TOPICS.forEach(function (x) { if (x.t === state.cmTopic) tp = x; });
-      h += '<div class="cm-topbar"><button class="cm-back" onclick="CM_BACK_TOPIC()">‹</button>' +
+      h += '<div class="cm-topbar"><button class="cm-back" onclick="CM_BACK_TOPIC()">&lt;</button>' +
         '<div class="cm-tb-h"><b>#' + state.cmTopic + '</b><span>' +
         (tp ? tp.n : (cur.length + ' 条帖子')) + ' · 友善发言，不承诺收益</span></div>' +
         '<button class="cm-join' + (st.joined[state.cmTopic] ? ' on' : '') + '" onclick="CM_JOIN_TOPIC()">' +
@@ -6587,7 +6587,7 @@
       return '<p' + cls + '>' + esc(s) + '</p>';
     }).join('');
     el.innerHTML =
-      '<div class="nxpr-hd"><button class="backbtn" onclick="NXP_CLOSE()">‹ 返回' + (backLabel || '资讯列表') + '</button>' +
+      '<div class="nxpr-hd"><button class="backbtn" onclick="NXP_CLOSE()">&lt; 返回' + (backLabel || '资讯列表') + '</button>' +
       '<button class="nxpr-fav' + (favHas(it.url) ? ' on' : '') + '" onclick="FAV_TOGGLE(\'' + it.url + '\', this)">' +
       '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l2.7 5.5 6 .9-4.4 4.2 1 5.9-5.3-2.8-5.3 2.8 1-5.9-4.4-4.2 6-.9z"/></svg>' +
       '<span>' + (favHas(it.url) ? '已关注' : '关注') + '</span></button></div>' +
@@ -6868,7 +6868,7 @@
     if (state.tool === 'msq') return backBar('四阶完美幻方图') + viewMagicSq();
     if (state.tool === 'tips') return backBar('经验技巧', state.tipsFrom === 'home' ? '首页' : '图表工具') + viewTips();
     // 情报资讯页的返回直接回首页（不再绕回工具箱）
-    if (state.tool === 'news') return '<div class="backbar"><button class="backbtn" onclick="GO(\'home\')">‹ 首页</button><span>情报资讯</span></div>' + viewNews();
+    if (state.tool === 'news') return '<div class="backbar"><button class="backbtn" onclick="GO(\'home\')">&lt; 首页</button><span>情报资讯</span></div>' + viewNews();
     if (state.tool === 'chart') return backBar(CHARTS[state.chart] || '图表') + chartView(state.chart);
     if (state.tool === 'digit') {
       var dk = DIGIT_KIND[state.digitKind] || DIGIT_KIND.birthday;
@@ -6877,7 +6877,7 @@
 
     var tab = state.toolTab || 'chart';
     // 560：左侧补「‹ 首页」返回胶囊，与二级页顶栏同款
-    var h = '<div class="pghead"><button class="backbtn" onclick="BACK()">‹ 首页</button><b>图表工具</b><span>双色球 · ' + D.meta.total + ' 期</span></div>';
+    var h = '<div class="pghead"><button class="backbtn" onclick="BACK()">&lt; 首页</button><b>图表工具</b><span>双色球 · ' + D.meta.total + ' 期</span></div>';
     h += '<div class="seg">' +
       '<button class="seg-b' + (tab === 'chart' ? ' on' : '') + '" onclick="TT(\'chart\')">图表</button>' +
       '<button class="seg-b' + (tab === 'tool' ? ' on' : '') + '" onclick="TT(\'tool\')">工具</button></div>';
