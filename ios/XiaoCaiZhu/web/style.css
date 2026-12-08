@@ -857,7 +857,7 @@ html.sk-fs .aif{display:none}
 .sh-act .btn{flex:1}
 
 /* ================= 拍票查奖：取景 + 结果页（照参考图） ================= */
-.tk-scan{position:relative;height:430px;border-radius:12px;overflow:hidden;background:radial-gradient(120% 130% at 50% 0%,#20242d,#0f1218 72%);display:flex;align-items:center;justify-content:center}
+.tk-scan{position:relative;height:450px;border-radius:12px;overflow:hidden;background:radial-gradient(120% 130% at 50% 0%,#20242d,#0f1218 72%);display:flex;align-items:center;justify-content:center}
 .tk-scan-img{display:block;width:100%;height:100%;object-fit:cover}
 .tk-scan .tk-frame{position:absolute;inset:9px}
 .tk-frame{position:absolute;inset:0;pointer-events:none}

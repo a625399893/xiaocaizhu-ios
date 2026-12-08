@@ -1,5 +1,6 @@
 import UIKit
 import Vision
+import AVFoundation
 
 /// v1173：拍票查奖的原生取景与识别。
 ///
@@ -27,6 +28,28 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
     /// - mode: "camera" 拍照、"library" 相册；没有相机（模拟器/权限受限）时自动落到相册
     func scan(from vc: UIViewController, mode: String, done: @escaping Done) {
         guard !busy else { done(nil, nil, nil, "正在识别，请稍等"); return }
+        // 相机权限被手动关掉时，直接 present 只会得到黑屏取景；先提示去设置，同时给一个走相册的路
+        if mode == "camera" {
+            let camSt = AVCaptureDevice.authorizationStatus(for: .video)
+            if camSt == .denied || camSt == .restricted {
+                let a = UIAlertController(
+                    title: camSt == .restricted ? "这台设备用不了相机" : "相机权限没开",
+                    message: "到「设置 → 小彩主 → 相机」里允许，就能直接拍票；现在也可以先用相册里的票面照片。",
+                    preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "去设置", style: .default) { _ in
+                    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                })
+                a.addAction(UIAlertAction(title: "用相册", style: .default) { [weak self] _ in
+                    // 等这个 alert 收完再 present，否则同一个 vc 上叠两个 modal 会被系统拒绝
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                        self?.scan(from: vc, mode: "library", done: done)
+                    }
+                })
+                a.addAction(UIAlertAction(title: "取消", style: .cancel))
+                vc.present(a, animated: true)
+                return
+            }
+        }
         let want: UIImagePickerController.SourceType = (mode == "camera") ? .camera : .photoLibrary
         let type: UIImagePickerController.SourceType =
             UIImagePickerController.isSourceTypeAvailable(want) ? want : .photoLibrary
