@@ -4704,12 +4704,20 @@
       h += '</div></div>';
 
       // 倍数：票面上每注后面都会跟一个「[1倍]」，倍数变了奖金也跟着变
+      // 用 − / + 自己调，不再锁死在几个固定值上
       var mp = state.tkMultPick || 1;
-      h += '<div class="picker"><div class="ph"><b>倍数</b><span>票上每注后面的「1 倍 / 2 倍」，按倍数算奖金</span></div><div class="pgrid">';
-      [1, 2, 3, 5, 10].forEach(function (n) {
-        h += '<button class="pt' + (mp === n ? ' sel' : '') + '" onclick="TK_MULT(' + n + ')">' + n + '</button>';
-      });
-      h += '</div></div>';
+      var nbets = tkComb(state.tkR.length, 6) * (state.tkB.length || 1);
+      h += '<div class="picker"><div class="ph"><b>倍数</b><span>票上每注后面的「[1倍]」，点 − / + 自己调</span></div>' +
+        '<div class="mstep">' +
+        '<button class="mstep-b" onclick="TK_MULT(' + (mp - 1) + ')">−</button>' +
+        '<div class="mstep-v"><b>' + mp + '</b><span>倍</span></div>' +
+        '<button class="mstep-b" onclick="TK_MULT(' + (mp + 1) + ')">+</button>' +
+        '</div>' +
+        '<div class="mstep-t">' + (nbets > 1
+          ? ('这一票 ' + nbets + ' 注 · 合计 ' + comma(nbets * 2 * mp) + ' 元')
+          : (nbets === 1 ? ('这一票 1 注 · 合计 ' + comma(2 * mp) + ' 元')
+            : '先选够 6 个红球和 1 个蓝球')) +
+        (nbets ? ('（1‑99 倍都能调，票面写几就调几）') : '') + '</div></div>';
 
       h += '<div class="tk-act">' +
         '<button class="btn" onclick="TK_CLR()">清空内容</button>' +
