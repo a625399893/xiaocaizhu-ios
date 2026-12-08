@@ -497,6 +497,9 @@
     var top = function () { window.scrollTo({ top: 0 }); };
     k = String(k || '');
     if (!BOOT_DONE && k !== 'home') { PENDING_GO = k; return; }
+    // v1185b：从拍票页点返回胶囊 / 底栏离开时，先把取景画面收掉 —— 别等 render 那一拍，
+    // 原生层不会随页面内容切换消失，晚一帧都能看到旧画面停在新页面上
+    if (typeof tkCamLive !== 'undefined' && tkCamLive && k !== 'ticket') tkNCamStop();
     // v689 绕胆图 / 彩迷推荐：SVIP 黑金独享
     var _myTier = Number(((window.GROW_INFO ? window.GROW_INFO() : null) || {}).vip || 0) || (vipActive() ? 1 : 0);
     if ((k === 'dan' || k === 'star') && _myTier < 2) {
@@ -4681,6 +4684,29 @@
     setTimeout(function () { tkNCamRect(); }, 300);  // 回弹落位后再按真实位置校正一次
   }
 
+  /* ---------- v1185b：滑返一启动就把画面收掉 ---------- */
+  // 拖动期跟手那套要每 6px 才走一次桥，真机上 JS 忙着铺幽灵/快照时消息会滞后，
+  // 画面仍旧能看到「定在原地」那一下。这里再加一条最轻的：起手就 hide，
+  // 画面整块消失，跟着页面走的是网页那层黑框，视觉上就是普通页面滑走。
+  // 同时原生侧（WebViewController）有一份同帧生效的手势兜底，两边哪条先到都行。
+  var tkSwHiding = 0;
+  function tkCamSwipeHide() {
+    if (!tkCamLive) return;
+    tkCamPanBegin();
+    if (tkSwHiding) return;
+    tkSwHiding = 1;
+    tkCamHi = true;                            // 跟"弹窗遮罩临时收起"共用状态，回弹时照常恢复
+    tkCamSay('hide');
+  }
+  function tkCamSwipeShow() {
+    if (!tkSwHiding) return;
+    tkSwHiding = 0;
+    if (!tkCamLive) return;
+    tkCamHi = false;
+    tkCamSay('show');
+    setTimeout(function () { if (tkCamLive && !tkCamHi) tkNCamRect(); }, 220);
+  }
+
   /* ---------- v1185：取景自愈 ---------- */
   // 从图标重新打开（前后台切换回来）时，系统会把采集会话掐掉；
   // 另外页面刚挂上时取景框可能还没量出尺寸。这两种都会表现为「框里没有画面、只剩一张底图」。
@@ -4706,6 +4732,7 @@
     tkCamLive = false;
     tkCamHi = false;
     tkTorch = false;
+    tkSwHiding = 0;                              // v1185b
     tkPanLast = 0; tkPanBase = null;             // v1185：跟手位移的基准一起清掉
     var h = nativeCam();
     if (h) { try { h.postMessage({ act: 'stop' }); } catch (e) { } }
@@ -4800,6 +4827,7 @@
   }
   function tkCamOverlaySync() {
     if (!tkCamLive) { tkCamHi = false; clearTimeout(tkCamHiTimer); return; }
+    if (tkSwHiding) return;                    // v1185b：滑返途中画面是主动收的，别被"遮罩消失"顺手叫回来
     if (!tkCamOverlayOn()) {
       if (tkCamHiTimer) { clearTimeout(tkCamHiTimer); tkCamHiTimer = 0; }
       if (tkCamHi) { tkCamHi = false; tkCamSay('show'); }
@@ -12567,8 +12595,8 @@ window.SET_DOC = function () {
     function begin() {
       swHeal();                                  // v1094：先清上一轮的残局，再从干净状态起跑
       // v1185：滑返一开始就记下取景画面此刻的位置，之后每帧按位移把它一起抬走。
-      // （v1180 试过在这里直接 stop，但消息要等主线程处理，画面仍旧定在原地几百毫秒 —— 不够）
-      if (typeof tkCamLive !== 'undefined' && tkCamLive) { tkCamPanBegin(); }
+      // v1185b：同时把画面整块收掉（原生侧还有一份同帧生效的手势兜底）。
+      if (typeof tkCamLive !== 'undefined' && tkCamLive) { tkCamSwipeHide(); }
       document.documentElement.classList.add('sw-drag');
       liveFail = false;
       // v1062：从定轴这一刻就开始量帧，并把阶段标成「拖」。
@@ -13611,7 +13639,8 @@ window.SET_DOC = function () {
         v.style.transform = 'translate3d(0,0,0)';
       }
       follow(0, 260, 'cubic-bezier(.32,.72,0,1)');
-      tkCamPanRestore();                       // v1185：回弹就把画面也拉回原位
+      tkCamSwipeShow();                        // v1185b：没滑够就把画面还回来
+      tkCamPanRestore();                       // v1185：回弹就把画面位置也拉回原位
       if (snapEl) {
         snapEl.style.transition = 'transform .26s cubic-bezier(.32,.72,0,1)';
         snapEl.style.transform = 'translate3d(' + (-(W / 3)) + 'px,0,0)';

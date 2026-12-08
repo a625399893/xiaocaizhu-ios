@@ -31,6 +31,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         super.viewDidLoad()
         view.backgroundColor = .white
         setupWebView()
+        // v1185b：滑返时同帧收起取景画面（详见下面的 onSwipeBackPan）
+        view.addGestureRecognizer(swipeBackPan)
 
         // v1170：开奖提醒走本地通知，开关状态存在壳里
         Notifier.shared.prepare()
@@ -227,6 +229,44 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     }
 
     // MARK: - 1.38：拍票页取景框里的实时画面
+
+    /// v1185b：滑返时同帧把取景画面收掉。
+    /// 取景画面是独立的一层，不跟着网页内容走；网页那边虽然也会发 hide，
+    /// 但 JS → 原生 要等主线程轮转，真机上仍能看到画面「定在原地」那一下。
+    /// 这里用原生手势兜底：手指一横过来就藏，藏的是同一进程里的视图，当帧生效。
+    private lazy var swipeBackPan: UIPanGestureRecognizer = {
+        let g = UIPanGestureRecognizer(target: self, action: #selector(onSwipeBackPan(_:)))
+        g.delegate = self
+        g.cancelsTouchesInView = false
+        g.delaysTouchesBegan = false
+        return g
+    }()
+
+    @objc private func onSwipeBackPan(_ g: UIPanGestureRecognizer) {
+        guard let cam = ticketCam, cam.view.superview != nil else { return }
+        switch g.state {
+        case .began, .changed:
+            let t = g.translation(in: view)
+            guard t.x > 0, abs(t.x) > abs(t.y) else { return }       // 只认向右（返回方向）的横滑
+            let p = g.location(in: view)
+            let p0 = CGPoint(x: p.x - t.x, y: p.y - t.y)
+            guard !cam.view.frame.contains(p0) else { return }        // 框内起手翻不了页，别闪画面
+            if !cam.view.isHidden { cam.setVisible(false) }
+        case .ended, .cancelled, .failed:
+            // 没滑够会回弹，网页那边会发 show；这里再兜一层：人还在拍票页就把画面露回来
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
+                guard let self = self, let c = self.ticketCam, c.view.superview != nil else { return }
+                self.webView.evaluateJavaScript(
+                    "(function(){try{var e=document.getElementById('tkScan');"
+                    + "return !!(e&&e.className.indexOf('live')>=0)}catch(x){return false}})()"
+                ) { r, _ in
+                    if (r as? Bool) == true, c.view.isHidden { c.setVisible(true) }
+                }
+            }
+        default:
+            break
+        }
+    }
 
     private func handleCam(_ body: [String: Any]) {
         switch (body["act"] as? String) ?? "" {
@@ -595,5 +635,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         a.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
         a.addAction(UIAlertAction(title: "确定", style: .default) { _ in completionHandler(true) })
         present(a, animated: true)
+    }
+}
+
+// v1185b：滑返兜底手势要跟 WKWebView 自己的横向手势同时识别，否则抢不过它
+extension WebViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        return true
     }
 }
