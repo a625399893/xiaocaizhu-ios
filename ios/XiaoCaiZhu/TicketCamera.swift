@@ -130,7 +130,7 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate {
         pending = completion
         queue.async { [weak self] in
             guard let self = self, self.session.isRunning else {
-                DispatchQueue.main.async { self.release(nil) }
+                DispatchQueue.main.async { self?.release(nil) }
                 return
             }
             if let c = self.output.connection(with: .video), c.isVideoOrientationSupported {
