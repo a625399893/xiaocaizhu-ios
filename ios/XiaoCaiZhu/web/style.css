@@ -912,7 +912,7 @@ html.sk-fs .aif{display:none}
 /* 查奖结果弹窗 */
 .tk-wmask{position:fixed;inset:0;z-index:93;display:flex;align-items:center;justify-content:center;padding:26px;
   background:rgba(17,24,39,.5);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
-.tk-wbox{position:relative;width:254px;padding:24px 20px 18px;border-radius:16px;background:#fff;text-align:center;
+.tk-wbox{position:relative;width:min(320px,calc(100vw - 28px));padding:24px 18px 18px;border-radius:16px;background:#fff;text-align:center;
   box-shadow:0 20px 50px rgba(17,24,39,.3)}
 .tk-wico{width:48px;height:48px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   background:linear-gradient(135deg,#ffe3e5,#ffd2d6)}
@@ -928,7 +928,7 @@ html.sk-fs .aif{display:none}
 .tk-wx{position:absolute;right:6px;top:4px;width:28px;height:28px;border:0;background:none;cursor:pointer;
   font-size:17px;line-height:1;color:var(--dim2)}
 
-.tk-wnote{margin:10px 0 0;padding:6px 5px;border-radius:7px;background:#f6f7f9;font-size:10px;line-height:1.45;color:var(--dim2);white-space:nowrap}
+.tk-wnote{margin:10px 0 0;padding:6px 8px;border-radius:7px;background:#f6f7f9;font-size:10px;line-height:1.5;color:var(--dim2);white-space:normal;text-align:center}
 
 .tk-wmore{display:block;width:100%;margin-top:10px;padding:9px 0;border:0;border-radius:8px;background:#f6f7f9;
   font-size:12px;color:var(--txt);cursor:pointer;letter-spacing:.5px}
@@ -947,9 +947,15 @@ html.sk-fs .aif{display:none}
 .tk-wdrop{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
 
 /* 弹窗内核对详情：加宽 + 小球 + 细滚动条 */
-.tk-wbox{width:270px}
+.tk-wbox{width:min(330px,calc(100vw - 24px))}
 .tk-wdrop .balls,.tk-wdrop .tk-nums{gap:4px}
-.tk-wdrop .ball.sm{width:22px;height:22px;font-size:10.5px}
+.tk-wdrop .tk-nums,.tk-wdrop .balls{align-items:center}
+.tk-wdrop .ball.sm{width:21px;height:21px;font-size:10px}
+/* 号码后的倍数小标 */
+.tk-mbadge{flex:0 0 auto;align-self:center;padding:2px 4px;border-radius:5px;
+  font-style:normal;font-size:9.5px;font-weight:600;line-height:1;letter-spacing:0;
+  background:#f1f4f9;color:var(--dim2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tk-mbadge.on{background:rgba(229,72,77,.1);color:var(--red)}
 .tk-wdrop::-webkit-scrollbar{width:3px}
 .tk-wdrop::-webkit-scrollbar-thumb{background:rgba(17,24,39,.14);border-radius:3px}
 .tk-wdrop .tk-relhead{font-size:11px}

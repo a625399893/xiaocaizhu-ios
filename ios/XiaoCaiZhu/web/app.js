@@ -2350,21 +2350,26 @@
     });
   }
 
+  // 号码后面的倍数小标：票上写几倍就是几倍，1 倍也显示（不再靠文字里夹「×2 倍」）
+  function tkMultTag(r) {
+    var m = (r && r.m) ? r.m : 1;
+    return '<i class="tk-mbadge' + (m > 1 ? ' on' : '') + '">' + m + ' 倍</i>';
+  }
+
   // 一注/一复式的奖级小字
   function tkWayLabel(r) {
-    var mm = (r && r.m) > 1 ? (' · ' + r.m + ' 倍') : '';
     if (!r || !r.combos) return '<i class="tk-lvt">—</i>';
     if (tkIsMulti(r.w)) {
       var dan = tkDan(r.w);
       var what = dan.length
         ? ('胆拖 ' + dan.length + '+' + r.w.r.length)
         : ('复式 ' + r.w.r.length + '+' + r.blues.length);
-      var txt = what + ' · ' + r.combos + ' 注' + mm;
+      var txt = what + ' · ' + r.combos + ' 注';
       txt += r.win ? (' · 中 ' + r.win + ' 注 ' + comma(r.money) + ' 元') : ' · 未中奖';
       return '<i class="tk-lvt' + (r.win ? ' win' : '') + '">' + txt + '</i>';
     }
-    if (r.win) return '<i class="tk-lvt win">' + TK_LV[r.best] + (r.m > 1 ? ' ×' + r.m + ' 倍' : '') + ' · ' + comma(r.money) + ' 元</i>';
-    return '<i class="tk-lvt">未中奖' + mm + '</i>';
+    if (r.win) return '<i class="tk-lvt win">' + TK_LV[r.best] + ' · ' + comma(r.money) + ' 元</i>';
+    return '<i class="tk-lvt">未中奖</i>';
   }
 
   function tkRows() {
@@ -4469,7 +4474,7 @@
             return ball(n, false, 'sm' + (draw[2].indexOf(n) >= 0 ? '' : ' ol'));
           }).join('') + r.blues.map(function (b) {
             return ball(b, true, 'sm' + (b === draw[3] ? '' : ' ol'));
-          }).join('') + '</div>' + tkWayLabel(r) + '</div>';
+          }).join('') + tkMultTag(r) + '</div>' + tkWayLabel(r) + '</div>';
       });
       h += '</div></div>';
     }
@@ -4666,7 +4671,7 @@
               return ball(n, false, 'sm' + (draw[2].indexOf(n) >= 0 ? '' : ' ol'));
             }).join('') + r.blues.map(function (b) {
               return ball(b, true, 'sm' + (b === draw[3] ? '' : ' ol'));
-            }).join('') + '</div>' +
+            }).join('') + tkMultTag(r) + '</div>' +
             tkWayLabel(r, code) + '</div>';
         });
         h += '</div>';
