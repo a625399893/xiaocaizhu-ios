@@ -1,6 +1,7 @@
 import UIKit
 import Vision
 import AVFoundation
+import PhotosUI
 
 /// v1173：拍票查奖的原生取景与识别。
 ///
@@ -13,7 +14,7 @@ import AVFoundation
 ///   1) 每行要 3 个候选，挑第一个能解析成合法一注的；
 ///   2) 一行都解析不出来时，把这一行从原图裁出来放大 3 倍再认一次；
 ///   3) 还不行才原样交给网页，最终由人手工补。
-final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate, PHPickerViewControllerDelegate {
 
     static let shared = TicketScanner()
 
@@ -57,12 +58,53 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
         onDone = done
         busy = true
 
+        // 1.42：相册改走 PHPicker —— 不用申请「访问全部照片」，不弹权限框；
+        //       大图也不会整张塞进内存（系统按需给 UIImage）。相机仍然只能走系统相机。
+        if type == .photoLibrary {
+            var cfg = PHPickerConfiguration(photoLibrary: .shared())
+            cfg.filter = .images
+            cfg.selectionLimit = 1
+            cfg.preferredAssetRepresentationMode = .current
+            let pk = PHPickerViewController(configuration: cfg)
+            pk.delegate = self
+            pk.modalPresentationStyle = .fullScreen
+            vc.present(pk, animated: true)
+            return
+        }
+
         let p = UIImagePickerController()
         p.sourceType = type
         p.delegate = self
         p.allowsEditing = false
         p.modalPresentationStyle = .fullScreen
         vc.present(p, animated: true)
+    }
+
+    // MARK: - PHPickerViewControllerDelegate（1.42：相册选票）
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true) { [weak self] in
+            guard let self = self else { return }
+            guard let item = results.first else { self.finish(nil, nil, nil, "cancel"); return }
+            let prov = item.itemProvider
+            guard prov.canLoadObject(ofClass: UIImage.self) else {
+                self.finish(nil, nil, nil, "这张图读不出来，换一张")
+                return
+            }
+            prov.loadObject(ofClass: UIImage.self) { obj, _ in
+                DispatchQueue.main.async {
+                    guard let img = obj as? UIImage else {
+                        self.finish(nil, nil, nil, "这张图读不出来，换一张")
+                        return
+                    }
+                    self.lastImage = img
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let r = TicketScanner.recognize(img)
+                        DispatchQueue.main.async { self.finish(r.0, r.1, r.2, r.3) }
+                    }
+                }
+            }
+        }
     }
 
     /// 用上一次拍的图重认一遍（网页点「再识别一次」）

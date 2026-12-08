@@ -2511,6 +2511,11 @@
     render();
     state.tkCamOff = 0; setTimeout(tkCamAuto, 220);
   };
+  // v1179：识别失败后「重拍一张」——清掉这张图直接回取景（壳里会自动重新起画面）
+  window.TK_RESHOOT = function () {
+    window.TK_PHOTOCLR();
+    setTimeout(function () { if (nativeCam() && !state.tkPhoto) tkNCamStart(); }, 260);
+  };
 
   /* ---------- 票面数字识别（Tesseract.js，脚本/核心/语言包都放在 assets/tess，离线可用） ---------- */
   var TK_TESS = null, TK_WK = null;
@@ -4644,6 +4649,7 @@
   function tkNCamStop() {
     tkCamLive = false;
     tkCamHi = false;
+    tkTorch = false;
     var h = nativeCam();
     if (h) { try { h.postMessage({ act: 'stop' }); } catch (e) { } }
     var box = document.getElementById('tkScan');
@@ -4656,6 +4662,50 @@
     try { h.postMessage({ act: 'shoot' }); } catch (e) { return false; }
     return true;
   }
+
+  /* ---------- v1179：点屏对焦 + 手电筒（只在壳里的内嵌取景有） ---------- */
+  var tkTorch = false;
+  function tkNCamFocus(nx, ny) {
+    var h = nativeCam();
+    if (!h || !tkCamLive) return;
+    try {
+      h.postMessage({ act: 'focus', nx: Math.round(nx * 1000) / 1000, ny: Math.round(ny * 1000) / 1000 });
+    } catch (e) { }
+  }
+  function tkNCamTorch(on) {
+    var h = nativeCam();
+    if (!h || !tkCamLive) return false;
+    try { h.postMessage({ act: 'torch', on: on ? 1 : 0 }); } catch (e) { return false; }
+    return true;
+  }
+  // 原生那边点完手电会回一句：on = 最终状态，ok = 这台设备能不能用
+  window.XCZ_CAM_TORCH = function (on, ok) {
+    tkTorch = !!on;
+    var b = document.getElementById('tkFlash');
+    if (b) b.classList.toggle('on', !!on);
+    if (!ok) toast('这台设备用不了手电');
+  };
+  // 点取景框 → 让相机在那个点对焦，画一个圈给个反馈
+  window.TK_FOCUS = function (e) {
+    if (!nativeCam() || !tkCamLive || state.tkPhoto) return;
+    var el = document.getElementById('tkScan');
+    if (!el) return;
+    var r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    var nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
+    tkNCamFocus(nx, ny);
+    var ring = document.createElement('span');
+    ring.className = 'tk-focus';
+    ring.style.left = (e.clientX - r.left) + 'px';
+    ring.style.top = (e.clientY - r.top) + 'px';
+    el.appendChild(ring);
+    setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 640);
+  };
+  window.TK_FLASH = function () {
+    if (!nativeCam()) { toast('网页版没有手电筒，用灯照着票拍就行'); return; }
+    if (!tkCamLive) { toast('等画面出来再点手电'); return; }
+    if (!tkNCamTorch(!tkTorch)) { toast('这台设备用不了手电'); return; }
+  };
 
   // 取景框会跟着页面滚动/回弹走，滚动时把新位置报给原生（每帧一次，跟手不错位）
   (function () {
@@ -5033,11 +5083,16 @@
       h += '<div class="tk-scan"><img class="tk-scan-img" src="' + state.tkPhoto + '" alt="票面">' +
         tkCorners() + camBar + '</div>';
     } else {
-      h += '<div class="tk-scan tk-scan-empty" id="tkScan">' +
+      h += '<div class="tk-scan tk-scan-empty" id="tkScan" onclick="TK_FOCUS(event)">' +
         '<video id="tkVideo" class="tk-scan-video" playsinline autoplay muted></video>' +
         '<img class="tk-scan-bg" src="assets/ssq_mark.png" alt="">' +
-        tkCorners() + '<span class="tk-scan-tip">' +
-        (nativeOcr() ? '把票放平，整张拍全' : '正在打开摄像头…放平彩票对准框内') + '</span>' + camBar + '</div>';
+        tkCorners() +
+        (nativeCam() ? '<button class="tk-flash" id="tkFlash" onclick="event.stopPropagation();TK_FLASH()" aria-label="手电筒">' +
+          '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M9 2.5h6v4.2l-1.3 1.9v6.9a1.4 1.4 0 0 1-1.4 1.4h-2.6a1.4 1.4 0 0 1-1.4-1.4V8.6L9 6.7z"/>' +
+          '<path d="M8.3 17.6h7.4v2.4a1.5 1.5 0 0 1-1.5 1.5h-4.4A1.5 1.5 0 0 1 8.3 20z"/></svg></button>' : '') +
+        '<span class="tk-scan-tip">' +
+        (nativeCam() ? '把票放平，整张拍全 · 点画面可对焦' : '正在打开摄像头…放平彩票对准框内') + '</span>' + camBar + '</div>';
     }
     h += '<div class="tk-guide">将彩票放入框内拍摄，请不要遮挡[彩种]、[期号]、[投注号码]</div>' +
       '<div class="tk-guide sub">ⓘ 目前只支持双色球查奖</div>';
@@ -5054,10 +5109,20 @@
     if (state.tkPhoto) {
       var oc = state.tkOcr;
       if (!(oc && oc.st === 'run')) {
-        h += '<div class="tk-ocr"><button class="tk-mini" onclick="TK_OCR()">' +
-          (oc && oc.st === 'done' ? '再识别一次' : '识别票面号码') + '</button>' +
-          '<span class="tk-ocr-tx' + (oc && oc.st === 'fail' ? ' bad' : '') + '">' +
-          (oc ? oc.msg : (nativeOcr() ? '原生识别，只在这台设备上算' : '本地识别，只在这台设备上算')) + '</span></div>';
+        var ocFail = !!(oc && oc.st === 'fail');
+        h += '<div class="tk-ocr">';
+        if (ocFail) {
+          // v1179：没读出来时别只让人点「再识别一次」——先给一句怎么拍的提示，主按钮改成重拍
+          h += '<button class="tk-mini big" onclick="TK_RESHOOT()">重拍一张</button>' +
+            '<button class="tk-mini" onclick="TK_OCR()">再识别一次</button>';
+        } else {
+          h += '<button class="tk-mini" onclick="TK_OCR()">' +
+            (oc && oc.st === 'done' ? '再识别一次' : '识别票面号码') + '</button>';
+        }
+        h += '<span class="tk-ocr-tx' + (ocFail ? ' bad' : '') + '">' +
+          (ocFail ? '没读出号码：把票移到框内、靠近一点，光均匀一点再拍'
+            : (oc ? oc.msg : (nativeOcr() ? '原生识别，只在这台设备上算' : '本地识别，只在这台设备上算'))) +
+          '</span></div>';
       }
     }
     h += '<input id="tkFileLib" type="file" accept="image/*" style="display:none" onchange="TK_PHOTO(this)">';
@@ -7573,6 +7638,19 @@
 
 
   /* ---------------- v916：设置页 + 个人中心 + 通知开关 ---------------- */
+  /* v1179：大字模式 —— 记在本机，整页 zoom 放大，WKWebView 支持 */
+  var BIGF_KEY = 'ssq_bigfont';
+  function bigFontOn() { try { return localStorage.getItem(BIGF_KEY) === '1'; } catch (e) { return false; } }
+  function bigFontApply() {
+    try { document.documentElement.classList.toggle('bigfont', bigFontOn()); } catch (e) { }
+  }
+  window.BIG_FONT = function () {
+    var on = !bigFontOn();
+    try { localStorage.setItem(BIGF_KEY, on ? '1' : '0'); } catch (e) { }
+    bigFontApply();
+    render();
+    toast(on ? '大字模式已打开 · 整页放大一点' : '已回到标准字号');
+  };
   var SET_GEAR = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h8"/><circle cx="14.6" cy="7" r="2.4"/><path d="M19.4 7H21"/><path d="M3 17h2.2"/><circle cx="8.2" cy="17" r="2.4"/><path d="M10.6 17h10.4"/></svg>';
 
   var NF_KEY = 'ssq_nf';
@@ -7723,6 +7801,9 @@
       (acc ? '中间三个开关会跟着账号同步到别的设备。' : '登录后这三个开关可以跟账号同步。') + '</div></div>';
 
     h += '<div class="card"><div class="card-h"><h3>通用</h3></div>';
+    // v1179：大字模式 —— 整页按比例放大，不逐个改字号（那样行高和间距会错位）
+    h += setRow('大字模式', bigFontOn() ? '整页放大 12%，号码和正文都更清楚' : '已关闭，按系统标准字号显示',
+      '<button class="sw' + (bigFontOn() ? ' on' : '') + '" onclick="BIG_FONT()" aria-label="大字模式"><i></i></button>');
     h += setRow('切换主题', '普通 / VIP / 擂台皮肤', '<button class="btn sm gray" onclick="THEME_PICK()">去切换</button>');
     h += setRow('数据与说明', '开奖数据期数、更新方法、装到手机', '<button class="btn sm gray" onclick="SET_DATA()">查看</button>');
     h += setRow('清理本机缓存', '只清浏览和弹窗记录，不动账号、会员、注单、发帖', '<button class="btn sm gray" onclick="SET_CLEAN()">清理</button>');
@@ -14419,6 +14500,7 @@ window.SET_DOC = function () {
 
   load().then(function () {
     BOOT_DONE = true;
+    bigFontApply();   // v1179：大字模式在首屏渲染前先生效，避免先小后大闪一下
     render();
     if (PENDING_GO) { var _pg = PENDING_GO; PENDING_GO = null; GO(_pg); }
     alertSchedule(); pushSync();

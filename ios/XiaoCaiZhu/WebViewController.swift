@@ -280,6 +280,17 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
             ticketCam?.setVisible(false)
         case "show":
             ticketCam?.setVisible(true)
+        case "focus":
+            // nx / ny 是取景框内的相对坐标（0~1），网页那边算好再发，避免这里再换算一遍
+            guard let c = ticketCam else { return }
+            c.focus(nx: num(body, "nx"), ny: num(body, "ny"))
+        case "torch":
+            guard let c = ticketCam else { return }
+            let on = num(body, "on") > 0.5
+            let ok = c.setTorch(on)
+            self.webView.evaluateJavaScript(
+                "try{window.XCZ_CAM_TORCH&&window.XCZ_CAM_TORCH(\(ok && on ? 1 : 0),\(ok ? 1 : 0))}catch(e){}",
+                completionHandler: nil)
         default:
             break
         }

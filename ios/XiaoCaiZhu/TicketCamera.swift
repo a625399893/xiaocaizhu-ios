@@ -22,6 +22,7 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate {
     private var configured = false
     private var isRunning = false
     private var capturing = false
+    private var camDev: AVCaptureDevice?
     private var pending: ((UIImage?) -> Void)?
 
     override init() {
@@ -76,6 +77,43 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate {
         view.isHidden = !v
     }
 
+    // MARK: - 1.42：点屏对焦 / 手电筒
+
+    /// 点屏对焦：nx / ny 是取景框里的相对坐标（0~1，左上为原点），与预览层的坐标系一致
+    func focus(nx: CGFloat, ny: CGFloat) {
+        let x = min(1, max(0, nx)), y = min(1, max(0, ny))
+        queue.async { [weak self] in
+            guard let dev = self?.camDev else { return }
+            guard (try? dev.lockForConfiguration()) != nil else { return }
+            if dev.isFocusPointOfInterestSupported {
+                dev.focusPointOfInterest = CGPoint(x: x, y: y)
+                dev.focusMode = .autoFocus
+            }
+            if dev.isExposurePointOfInterestSupported {
+                dev.exposurePointOfInterest = CGPoint(x: x, y: y)
+                dev.exposureMode = .autoExpose
+            }
+            dev.unlockForConfiguration()
+        }
+    }
+
+    var torchAvailable: Bool {
+        guard let dev = camDev else { return false }
+        return dev.hasTorch && dev.isTorchModeSupported(.on)
+    }
+
+    /// 手电筒常亮：塑料票面在室内灯下容易反光，常亮比闪光好（闪光会照出一片白）
+    @discardableResult
+    func setTorch(_ on: Bool) -> Bool {
+        guard let dev = camDev, dev.hasTorch, dev.isTorchModeSupported(on ? .on : .off) else { return false }
+        queue.async {
+            guard (try? dev.lockForConfiguration()) != nil else { return }
+            dev.torchMode = on ? .on : .off
+            dev.unlockForConfiguration()
+        }
+        return true
+    }
+
     // MARK: - 配置
 
     private func configure(failed: @escaping (String) -> Void) {
@@ -93,6 +131,7 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate {
                 return
             }
             self.session.addInput(input)
+            DispatchQueue.main.async { self.camDev = dev }
 
             guard self.session.canAddOutput(self.output) else {
                 self.session.commitConfiguration()

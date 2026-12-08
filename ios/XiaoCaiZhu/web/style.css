@@ -1,3 +1,33 @@
+/* v1179：大字模式 —— 只放大正文类字号（绝对 px，各 +12%），布局尺寸一律不动
+   为何不用 zoom：试过整页 zoom(1.12)，首页顶部横滑卡与「我的」两列卡会横向溢出，
+   而 em 会跟父级叠加、嵌套元素会被放大两三成，所以这里一律写成绝对 px，宁局部不变大也不让它错位 */
+html.bigfont .hint{font-size:12.3px}
+html.bigfont .card-h .sub{font-size:12.3px}
+html.bigfont .pghead span{font-size:12.3px}
+html.bigfont .tbl{font-size:12.9px}
+html.bigfont .tbl th{font-size:11.8px}
+html.bigfont .disclaim{font-size:11.8px}
+html.bigfont .legend{font-size:11.8px}
+html.bigfont .chip{font-size:12.3px}
+html.bigfont .kv{font-size:12.9px}
+html.bigfont .mbar .mn{font-size:11.8px}
+html.bigfont .mbar .mv{font-size:11.2px}
+html.bigfont .scard .sh{font-size:11.8px}
+html.bigfont .scard .sm{font-size:11.2px}
+html.bigfont .ftile{font-size:12.9px}
+html.bigfont .lmeta{font-size:12.9px}
+html.bigfont .hero-meta{font-size:12.3px}
+html.bigfont .tg-tx b{font-size:14.6px}
+html.bigfont .tg-tx i{font-size:11.2px}
+html.bigfont .tg-tier{font-size:9px}
+html.bigfont .mr-tx b{font-size:14px}
+html.bigfont .mr-tx small{font-size:11.2px}
+html.bigfont .tk-guide{font-size:12.9px}
+html.bigfont .tk-scan-tip{font-size:12.3px}
+html.bigfont .tk-ocr-tx{font-size:11.2px}
+html.bigfont .tk-mini{font-size:11.8px}
+html.bigfont .tk-cambar .tk-album>span{font-size:12.3px}
+
 :root{
   --bg:#f2f4f8;
   --bgimg:
@@ -934,6 +964,24 @@ html.sk-fs .aif{display:none}
 /* 取景实时画面 */
 .tk-scan-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#0b0e14}
 .tk-scan.live .tk-scan-tip{display:none}
+/* v1179：取景框里的手电筒按钮 + 点屏对焦的反馈圈 */
+.tk-flash{position:absolute;top:33px;right:11px;width:30px;height:30px;border-radius:15px;z-index:4;
+  display:grid;place-items:center;color:rgba(255,255,255,.9);
+  background:rgba(10,12,18,.46);border:1px solid rgba(255,255,255,.22);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.tk-flash.on{color:#ffd97a;background:rgba(10,12,18,.66);border-color:rgba(255,217,122,.55)}
+.tk-flash:active{transform:scale(.94)}
+.tk-focus{position:absolute;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;
+  border:2px solid #35d07f;pointer-events:none;z-index:5;
+  animation:tkFocus .62s ease-out forwards}
+@keyframes tkFocus{
+  0%{opacity:.9;transform:scale(1.28)}
+  60%{opacity:1;transform:scale(1)}
+  100%{opacity:0;transform:scale(1)}
+}
+/* 识别失败时的主按钮做大一点，手指好按 */
+.tk-mini.big{padding:10px 16px;font-size:13px;font-weight:600}
+
 .tk-scan-empty .tk-frame{z-index:2}
 
 /* 识别中弹窗 */
