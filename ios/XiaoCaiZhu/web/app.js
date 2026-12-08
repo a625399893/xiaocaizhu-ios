@@ -2690,7 +2690,7 @@
   function tkOcrLine(line) {
     var s = String(line);
     var dash = -1;
-    ['-', '—', '–', '~', '·', '+'].forEach(function (ch) {
+    ['-', '—', '–', '~', '·', '+', '*', '★'].forEach(function (ch) {
       var p = s.lastIndexOf(ch);
       if (p > dash) dash = p;
     });
@@ -2710,7 +2710,7 @@
   // 所以先按连字符切成段、每段各自认（红球取该段末尾 6 个，上一注的蓝球会被自然挤掉）。
   function tkOcrLines(line) {
     var s = String(line), out = [], marks = [];
-    ['-', '—', '–', '~', '·', '+'].forEach(function (ch) {
+    ['-', '—', '–', '~', '·', '+', '*', '★'].forEach(function (ch) {
       var p = -1;
       while ((p = s.indexOf(ch, p + 1)) >= 0) marks.push(p);
     });
@@ -2864,10 +2864,71 @@
     if (dan.length) w.d = dan;
     return [w];
   }
+  // 有些省份不写「红单/红复」栏目，直接把号码写成一串：06+08+13+14+26+27-08+10
+  // 红蓝用 - 或 * 分开，同色多球用 + 连着写，号码多了还会折到下一行，倍数单独一行写 [1倍]
+  function tkOcrBareNumLine(s, minN) {
+    var t = String(s)
+      .replace(/[[【]\s*\d{1,2}\s*倍\s*[\]】]/g, ' ')
+      .replace(/[①-⑩]/g, ' ');
+    if (!/^\s*[0-9+\-*·—–\s]+\s*$/.test(t)) return false;
+    return (t.match(/\d/g) || []).length >= (minN || 6);
+  }
+  function tkOcrBare(items) {
+    // 整页那段和逐行那段内容重着，只取逐行的那份，否则同一注会算两遍
+    var bands = (items || []).filter(function (it) { return it && it.src !== 'whole'; });
+    var src = bands.length ? bands : (items || []);
+    var lines = [];
+    src.forEach(function (it) {
+      var t = (typeof it === 'string') ? it : String((it && it.t) || '');
+      t.split(/\n/).forEach(function (ln) { if (ln && ln.trim()) lines.push(ln); });
+    });
+    var groups = [], cur = null;
+    lines.forEach(function (ln) {
+      // 号码一行写不完会折到下一行，前一行以 + / * / - 收尾就是「还没写完」
+      var cont = cur !== null && /[+\-*·—–]$/.test(String(cur.t).replace(/\s+$/g, '')) && tkOcrBareNumLine(ln, 2);
+      if (tkOcrBareNumLine(ln, 6) || cont) {
+        if (cur === null) { cur = { t: ln, m: tkMult(ln) }; }
+        else {
+          cur.t += ' ' + ln;
+          var mm = tkMult(ln);
+          if (mm > 1) cur.m = mm;
+        }
+        return;
+      }
+      // 只写倍数的行（[1倍] / 倍数:2）并到当前这一串号码上
+      if (cur !== null && /倍/.test(ln) && /^\s*[0-9\[\]【】倍:：\s]+\s*$/.test(ln)) { cur.m = tkMult(ln); return; }
+      if (cur !== null) { groups.push(cur); cur = null; }
+    });
+    if (cur !== null) groups.push(cur);
+    var out = [];
+    groups.forEach(function (g) {
+      var s = String(g.t);
+      var cut = s.indexOf('*');
+      if (cut < 0) cut = s.lastIndexOf('-');
+      if (cut < 0) return;                        // 没有红蓝分界的，交给逐行单式那条路
+      var red = tkOcrTagNums(s.slice(0, cut));
+      var blue = tkOcrTagNums(s.slice(cut + 1));
+      if (red.length < 6 || red.length > 20) return;
+      if (blue.length < 1 || blue.length > 16) return;
+      if (!red.every(function (n) { return n >= 1 && n <= 33; })) return;
+      if (!blue.every(function (n) { return n >= 1 && n <= 16; })) return;
+      if (!tkAsc(red)) return;                    // 红球票面一定升序，不升序说明切错了
+      red.sort(function (a, b) { return a - b; });
+      var ub = [];
+      blue.forEach(function (n) { if (ub.indexOf(n) < 0) ub.push(n); });
+      ub.sort(function (a, b) { return a - b; });
+      out.push({ r: red, b: ub.length > 1 ? ub : ub[0], m: g.m || 1 });
+    });
+    return out.length ? out : null;
+  }
+
   // 一次识别结果 → 结构化注：复式/胆拖先按栏目标签整页读，读不到再退回逐行单式
   function tkOcrWays(items) {
     var sheet = tkOcrSheet(items);
     if (sheet && sheet.length) return sheet;
+    // 不写栏目、只把号码串成一行/折行的票（河南、四川的复式票都这样）
+    var bare = tkOcrBare(items);
+    if (bare && bare.length) return bare;
     // 逐行读时只认「行级」结果：整页拼接里同一注会出现两遍，而票面本来就可能有重复注（同一注买 5 张）
     var bands = (items || []).filter(function (it) { return !it || it.src !== 'whole'; });
     var src = bands.length ? bands : (items || []);
@@ -2876,9 +2937,18 @@
       var t = (typeof it === 'string') ? it : String((it && it.t) || '');
       t.split(/\n/).forEach(function (ln) { if (ln && ln.trim()) lines.push(ln); });
     });
+    // 有的单式票把倍数写在顶上一行（广东票「倍数:001」），行内读不到就整页兜底
+    var pageM = 1;
+    (items || []).forEach(function (it) {
+      var t = (typeof it === 'string') ? it : String((it && it.t) || '');
+      var mm = t.match(/倍\s*数\s*[:：]?\s*(\d{1,2})/g);
+      if (!mm) return;
+      var v = +(mm[mm.length - 1].replace(/[^0-9]/g, ''));
+      if (v >= 1 && v <= 99) pageM = v;
+    });
     var out = [];
     lines.forEach(function (ln) {
-      tkOcrLines(ln).forEach(function (g) { out.push({ r: g.r.slice(), b: g.b, m: g.m || 1 }); });
+      tkOcrLines(ln).forEach(function (g) { out.push({ r: g.r.slice(), b: g.b, m: g.m > 1 ? g.m : pageM }); });
     });
     return out;
   }
