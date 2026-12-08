@@ -864,19 +864,22 @@ html.sk-fs .aif{display:none}
 .tk-frame i{position:absolute;width:24px;height:24px;border:2.5px solid #35d07f;border-radius:3px}
 .tk-frame i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}
 .tk-frame i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}
-.tk-frame i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}
-.tk-frame i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}
+.tk-frame i:nth-child(3){bottom:98px;left:0;border-right:0;border-top:0}
+.tk-frame i:nth-child(4){bottom:98px;right:0;border-left:0;border-top:0}
 .tk-scan-tip{position:relative;z-index:1;font-size:11px;color:rgba(255,255,255,.62);letter-spacing:.4px}
 .tk-guide{margin-top:10px;font-size:11.5px;line-height:1.7;color:var(--dim);text-align:center}
 .tk-guide.sub{margin-top:3px;font-size:10px;color:var(--dim2)}
-/* 相机条：三列等宽，图标底板 54、快门 60，标签同一基线 */
-.tk-cambar{display:flex;align-items:flex-end;padding:14px 6px 6px}
+/* 相机条：压在取景框底部（框高仍是 387），三列等宽，图标底板 56、快门圆 56，标签同一基线 */
+.tk-cambar{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;align-items:flex-end;
+  padding:18px 12px 10px;background:linear-gradient(to top,rgba(6,8,12,.9),rgba(6,8,12,.46) 56%,rgba(6,8,12,0))}
 .tk-slot{flex:1 1 0;min-width:0;display:flex}
 .tk-album{display:grid;grid-template-rows:60px 12px;row-gap:7px;align-content:center;justify-items:center;
   width:100%;padding:0;border:0;background:none;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .tk-album .tk-tool{display:grid;place-items:center;width:56px;height:56px;border-radius:18px;background:#f4f5f7;color:var(--txt)}
 .tk-album .tk-tool svg{width:25px;height:25px;display:block}
 .tk-album>span{font-size:11px;line-height:12px;color:var(--dim)}
+/* 压在深色取景框上，标签要提亮；白底方块与红圆保持原样，对比够 */
+.tk-cambar .tk-album>span{color:rgba(255,255,255,.82)}
 .tk-shutter .tk-tool{width:56px;height:56px;border-radius:50%;color:#fff;
   background:linear-gradient(160deg,#ff7579,#e5484d);box-shadow:0 6px 16px rgba(229,72,77,.34),inset 0 -2px 6px rgba(0,0,0,.14)}
 .tk-shutter .tk-tool svg{width:26px;height:26px;display:block}
@@ -1028,9 +1031,9 @@ html.sk-fs .aif{display:none}
 .tk-scan.live .tk-scan-bg{display:none}
 
 /* 提示文案压到黑块底部，避开图案主体（v122） */
-.tk-scan-empty .tk-scan-tip{position:absolute;left:12px;right:12px;bottom:26px;text-align:center;
+.tk-scan-empty .tk-scan-tip{position:absolute;left:12px;right:12px;top:15px;text-align:center;
   line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.85)}
-.tk-scan-empty .tk-scan-bg{width:70%}
+.tk-scan-empty .tk-scan-bg{width:56%;margin-bottom:74px}
 
 /* 开奖直播卡（v124） */
 .lv-livebox{position:relative;margin:2px 0 10px;border-radius:12px;overflow:hidden;background:#0f1218;aspect-ratio:16/9}

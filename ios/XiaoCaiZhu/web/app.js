@@ -4862,19 +4862,8 @@
     // ① 取景 / 票面照片
     h += '<div class="card tk-card tk-cam"><div class="card-h"><h3>拍票查奖</h3>' +
       '<span class="sub">只存本机，不上传</span></div>';
-    if (state.tkPhoto) {
-      h += '<div class="tk-scan"><img class="tk-scan-img" src="' + state.tkPhoto + '" alt="票面">' +
-        tkCorners() + '</div>';
-    } else {
-      h += '<div class="tk-scan tk-scan-empty" id="tkScan">' +
-        '<video id="tkVideo" class="tk-scan-video" playsinline autoplay muted></video>' +
-        '<img class="tk-scan-bg" src="assets/ssq_mark.png" alt="">' +
-        tkCorners() + '<span class="tk-scan-tip">' +
-        (nativeOcr() ? '点下方红色按钮调起相机，把票放平拍全' : '正在打开摄像头…放平彩票对准框内') + '</span></div>';
-    }
-    h += '<div class="tk-guide">将彩票放入框内拍摄，请不要遮挡[彩种]、[期号]、[投注号码]</div>' +
-      '<div class="tk-guide sub">ⓘ 目前只支持双色球查奖</div>';
-    h += '<div class="tk-cambar">' +
+    // ② 相机条：拍票页三个入口直接压在取景框底部（v1172）
+    var camBar = '<div class="tk-cambar">' +
       '<div class="tk-slot"><button class="tk-album" onclick="TK_PICK(\'lib\')"><i class="tk-tool">' + IC.pic + '</i><span>相册</span></button></div>' +
       '<div class="tk-slot"><button class="tk-album tk-shutter" onclick="TK_SHOOT()" aria-label="拍照"><i class="tk-tool">' + IC.cam + '</i><span>拍照</span></button></div>' +
       '<div class="tk-slot"><button class="tk-album tk-manbtn" onclick="TK_MANOPEN()" aria-label="手工录入"><i class="tk-tool">' + IC.kbd + '</i><span>手工</span></button></div>' +
@@ -4882,6 +4871,18 @@
         ? '<div class="tk-slot"><button class="tk-album" onclick="TK_PHOTOCLR()"><i class="tk-tool">' + IC.trash + '</i><span>删掉</span></button></div>'
         : '') +
       '</div>';
+    if (state.tkPhoto) {
+      h += '<div class="tk-scan"><img class="tk-scan-img" src="' + state.tkPhoto + '" alt="票面">' +
+        tkCorners() + camBar + '</div>';
+    } else {
+      h += '<div class="tk-scan tk-scan-empty" id="tkScan">' +
+        '<video id="tkVideo" class="tk-scan-video" playsinline autoplay muted></video>' +
+        '<img class="tk-scan-bg" src="assets/ssq_mark.png" alt="">' +
+        tkCorners() + '<span class="tk-scan-tip">' +
+        (nativeOcr() ? '把票放平，整张拍全' : '正在打开摄像头…放平彩票对准框内') + '</span>' + camBar + '</div>';
+    }
+    h += '<div class="tk-guide">将彩票放入框内拍摄，请不要遮挡[彩种]、[期号]、[投注号码]</div>' +
+      '<div class="tk-guide sub">ⓘ 目前只支持双色球查奖</div>';
     // 进页面自动开一次相机（失败或没有安全上下文就退回系统相机）
     // v1171：壳里不走网页取景（file:// 拿不到摄像头），等用户点红色按钮调系统相机
     if (!nativeOcr() && !state.tkPhoto && !state.tkAuto) {
