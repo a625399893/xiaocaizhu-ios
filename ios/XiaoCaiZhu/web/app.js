@@ -7220,7 +7220,7 @@
     if (state.tool === 'dan') return backBar('绕胆图', '图表工具') + viewDan();
     if (state.tool === 'star') return backBar('彩迷推荐', '图表工具') + viewStar();
     if (state.tool === 'agree') return backBar('协议与条款', '我的') + viewAgree();
-    if (state.tool === 'member') return backBar(memCfg().title, false, memBarTip()) + viewMember();
+    if (state.tool === 'member') return backBar(memCfg().title, '图表工具', memBarTip()) + viewMember();
     if (state.tool === 'ticket') return backBar('拍票查奖') + viewTicket();
     if (state.tool === 'live') return backBar('开奖直播') + viewLiveList();
     if (state.tool === 'simpick') return backBar('模拟选号') + viewSimPick();
@@ -7564,7 +7564,7 @@
     if (state.tool === 'set') return viewMineSet();
     if (state.tool === 'me') return viewMineMe();
     if (window.ACC_SYNC) ACC_SYNC();
-    if (state.tool === 'member') return backBar(memCfg().title, false, memBarTip()) + viewMember();
+    if (state.tool === 'member') return backBar(memCfg().title, '图表工具', memBarTip()) + viewMember();
     if (state.tool === 'msg') return viewMineMsg();
     if (state.tool === 'fav') return viewMineFav();
     var m = D.meta, vip = vipActive(), until = '', plans = minePlans().length;
