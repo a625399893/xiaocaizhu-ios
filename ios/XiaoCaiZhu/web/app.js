@@ -12498,8 +12498,13 @@ window.SET_DOC = function () {
         SW_HEALED = 1;
       } catch (e) { }
     }
+    var tkSwCamBack = 0;                       // 这一轮滑返是不是把原生取景提前收了我们自己的
     function begin() {
       swHeal();                                  // v1094：先清上一轮的残局，再从干净状态起跑
+      // v1180：滑返一开始就把原生取景收掉。取景是盖在网页上的一层，页面滑走它不会跟着动，
+      // 要等换页后 render() 才拆 —— 停在原地那几百毫秒就是「返回后拍照窗口逗留一下」。
+      // 这里提前收，松手回弹（没滑够）再把它重新起来。
+      if (typeof tkCamLive !== 'undefined' && tkCamLive) { tkSwCamBack = 1; tkNCamStop(); }
       document.documentElement.classList.add('sw-drag');
       liveFail = false;
       // v1062：从定轴这一刻就开始量帧，并把阶段标成「拖」。
@@ -13542,6 +13547,16 @@ window.SET_DOC = function () {
         v.style.transform = 'translate3d(0,0,0)';
       }
       follow(0, 260, 'cubic-bezier(.32,.72,0,1)');
+      // v1180：没滑够、弹回原位 —— 把刚才提前收掉的取景重新起来（人还在拍票页，别让他对着黑框）
+      if (tkSwCamBack) {
+        tkSwCamBack = 0;
+        setTimeout(function () {
+          if (typeof tkCamLive !== 'undefined' && tkCamLive) return;      // 已经被别处起过了
+          if (!(state.tab === 'tools' && state.tool === 'ticket' && !state.tkPhoto)) return;
+          if (typeof nativeCam === 'function' && !nativeCam()) return;
+          tkNCamStart();
+        }, 300);
+      }
       if (snapEl) {
         snapEl.style.transition = 'transform .26s cubic-bezier(.32,.72,0,1)';
         snapEl.style.transform = 'translate3d(' + (-(W / 3)) + 'px,0,0)';

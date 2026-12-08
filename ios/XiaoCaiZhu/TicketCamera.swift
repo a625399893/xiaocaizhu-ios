@@ -53,6 +53,9 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate {
     func stop() {
         pending = nil
         capturing = false
+        // v1180：先把自己藏起来再拆层。网页换页/滑返时这一路如果晚了哪怕一帧，
+        // 屏幕上就会留一块黑色取景框（用户看到的就是「返回后拍照窗口逗留一下」）。
+        view.isHidden = true
         preview?.removeFromSuperlayer()
         preview = nil
         cornerBox?.removeFromSuperview()
