@@ -2690,7 +2690,7 @@
   function tkOcrLine(line) {
     var s = String(line);
     var dash = -1;
-    ['-', '—', '–', '~', '·'].forEach(function (ch) {
+    ['-', '—', '–', '~', '·', '+'].forEach(function (ch) {
       var p = s.lastIndexOf(ch);
       if (p > dash) dash = p;
     });
@@ -2710,7 +2710,7 @@
   // 所以先按连字符切成段、每段各自认（红球取该段末尾 6 个，上一注的蓝球会被自然挤掉）。
   function tkOcrLines(line) {
     var s = String(line), out = [], marks = [];
-    ['-', '—', '–', '~', '·'].forEach(function (ch) {
+    ['-', '—', '–', '~', '·', '+'].forEach(function (ch) {
       var p = -1;
       while ((p = s.indexOf(ch, p + 1)) >= 0) marks.push(p);
     });
@@ -2777,23 +2777,28 @@
     var useBand = bandOk.length > 0;
     return { ok: useBand ? bandOk : wholeOk, partial: useBand ? bandPart : wholePart };
   }
-  // 整页票面常见的栏目标签：红胆 / 红拖 / 红单 / 红复 / 蓝单 / 蓝复 / 蓝球 / 倍数
+  // 整页票面常见的栏目标签：红胆 / 红拖 / 红单 / 红复 / 红球 / 蓝单 / 蓝复 / 蓝球 / 倍数
   // 复式、胆拖这些票的关键信息横跨多行（红复 9 个会折到下一行），只能按整页读
   function tkOcrTagOf(line) {
     var s = String(line);
     if (/玩\s*法/.test(s)) return 'x';
     if (/红/.test(s)) {
       if (/胆/.test(s)) return 'd';
-      if (/拖|复|单/.test(s)) return 'r';
+      // 有些省份不写「红单/红复」，只写「红球:」（全复式票）
+      if (/拖|复|单|球/.test(s)) return 'r';
     }
     if (/蓝/.test(s) && /复|单|球/.test(s)) return 'b';
     if (/倍\s*数/.test(s)) return 'm';
     return '';
   }
-  // 一行里的号码（先把「倍数:1」和行尾「(2)」摘掉，免得那个 1 被当成蓝球）
+  // 一行里的号码（先把「倍数:1」行尾「(2)」「[1倍]」「×2」摘掉，免得那个数被当成蓝球）
   function tkOcrTagNums(line) {
     var s = String(line)
       .replace(/倍\s*数\s*[:：]?\s*\d{1,2}/g, ' ')
+      .replace(/[[【]\s*\d{1,2}\s*倍\s*[\]】]/g, ' ')
+      .replace(/[[【]\s*\d{1,2}\s*[\]】]/g, ' ')
+      .replace(/×\s*\d{1,2}/g, ' ')
+      .replace(/\d{1,2}\s*倍/g, ' ')
       .replace(/[（(]\s*\d{1,2}\s*[)）]/g, ' ');
     var out = [];
     (s.match(/\d+/g) || []).forEach(function (g) {
@@ -2829,6 +2834,8 @@
         if (tag === 'd') put(dan, ns, 33);
         else if (tag === 'r') put(red, ns, 33);
         else put(blue, ns, 16);
+        // 有的票把倍数直接写在号码那一行（蓝球:06 08 [1倍]），这里一并收
+        if (/倍|×|[（(]\s*\d{1,2}\s*[)）]\s*$/.test(ln)) mult = tkMult(ln);
         lastTag = tag;
         return;
       }

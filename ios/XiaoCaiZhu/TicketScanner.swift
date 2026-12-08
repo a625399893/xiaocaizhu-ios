@@ -264,7 +264,7 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
 
     /// 复式/胆拖票的栏目行（数字本身很少，但没它整张票就读不懂）
     private static func hasKeyTag(_ s: String) -> Bool {
-        for k in ["红胆", "红拖", "红复", "红单", "蓝复", "蓝单", "蓝球", "倍数", "玩法"] where s.contains(k) {
+        for k in ["红胆", "红拖", "红复", "红单", "红球", "蓝复", "蓝单", "蓝球", "倍数", "玩法"] where s.contains(k) {
             return true
         }
         return false
