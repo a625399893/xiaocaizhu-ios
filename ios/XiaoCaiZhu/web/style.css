@@ -183,6 +183,10 @@ body{
 }
 .ball.sm{width:24px;height:24px;font-size:11px}
 .ball.xs{width:20px;height:20px;font-size:9.5px}
+/* 胆拖票的红胆：红球上加一道金圈，跟拖码区分开 */
+.ball.dn{
+  box-shadow:0 0 0 2px #e8b23a,0 2px 5px rgba(184,30,36,.28),inset 0 1px 1px rgba(255,255,255,.3);
+}
 .ball.lg{width:38px;height:38px;font-size:16px}
 .balls{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .ball.ghost{

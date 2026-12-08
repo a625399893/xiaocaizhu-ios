@@ -105,6 +105,7 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
 
         let rows = analyze(cg)
         var out: [String] = []
+        var kept: [CGRect] = []
         for r in rows {
             var pick: String? = nil
             for c in r.cands where parseNote(c) != nil { pick = c; break }
@@ -114,8 +115,12 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
             }
             if pick == nil { pick = r.text }
             guard let t = pick, !t.isEmpty else { continue }
-            // 只要数字够多的行（号码行至少 6 位），标题/门店/条形码串丢掉
-            if digitCount(t) >= 4 && !out.contains(t) { out.append(t) }
+            // 号码行至少 4 位；复式/胆拖的栏目行（红胆/蓝复/倍数…）数字少也要留下
+            guard digitCount(t) >= 4 || hasKeyTag(t) else { continue }
+            // 只丢「同一物理行被念了两遍」；同一张票重复买同号注（5 张一样的票）必须留住
+            if kept.contains(where: { abs($0.midY - r.box.midY) < max(r.box.height, $0.height) * 0.55 }) { continue }
+            kept.append(r.box)
+            out.append(t)
         }
 
         let issue = findIssue(out)
@@ -131,7 +136,7 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
     private static func analyze(_ cg: CGImage) -> [Line] {
         let req = VNRecognizeTextRequest()
         req.recognitionLevel = .accurate
-        req.recognitionLanguages = ["en-US"]
+        req.recognitionLanguages = ["zh-Hans", "en-US"]   // 复式/胆拖票靠「红胆/蓝复/倍数」这些中文栏目来分段
         req.usesLanguageCorrection = false          // 号码不需要语言模型纠错
         req.minimumTextHeight = 0.004
 
@@ -255,6 +260,14 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
 
     private static func digitCount(_ s: String) -> Int {
         s.reduce(0) { $1.isNumber ? $0 + 1 : $0 }
+    }
+
+    /// 复式/胆拖票的栏目行（数字本身很少，但没它整张票就读不懂）
+    private static func hasKeyTag(_ s: String) -> Bool {
+        for k in ["红胆", "红拖", "红复", "红单", "蓝复", "蓝单", "蓝球", "倍数", "玩法"] where s.contains(k) {
+            return true
+        }
+        return false
     }
 
     /// 切成数字 token（非数字字符当分隔符）

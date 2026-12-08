@@ -2322,28 +2322,44 @@
     for (var i = 1; i <= k; i++) r = r * (n - k + i) / i;
     return Math.round(r);
   }
-  function tkBetCount(w) { return tkComb(w.r.length, 6) * tkBs(w).length; }
-  function tkIsMulti(w) { return tkBetCount(w) > 1 || w.r.length > 6 || tkBs(w).length > 1; }
-  // 展开成一注注（红 6 + 蓝 1）
+  function tkBetCount(w) {
+    var dan = tkDan(w), need = 6 - dan.length;
+    if (need <= 0) return tkBs(w).length;          // 6 个胆＝一注单式
+    return tkComb(w.r.length, need) * tkBs(w).length;
+  }
+  function tkIsMulti(w) {
+    var dan = tkDan(w);
+    return tkBetCount(w) > 1 || w.r.length + dan.length > 6 || tkBs(w).length > 1 || dan.length > 0;
+  }
+  // 红胆：每注都必含那几个红球，所以注数是 C(拖, 6-胆)，不能当复式乘
+  function tkDan(w) { return (w && Array.isArray(w.d)) ? w.d : []; }
+  // 展开成一注注（红 6 + 蓝 1）：先钉死胆，再从拖里补够 6 个
   function tkExpand(w, cb) {
-    var reds = w.r, outs = [];
+    var dan = tkDan(w), need = 6 - dan.length, reds = w.r, blues = tkBs(w);
+    if (need <= 0) { blues.forEach(function (bl) { cb(dan.slice(0, 6), bl); }); return; }
+    var outs = [];
     (function walk(start, picked) {
-      if (picked.length === 6) { outs.push(picked.slice()); return; }
+      if (picked.length === need) { outs.push(picked.slice()); return; }
       for (var i = start; i < reds.length; i++) {
         picked.push(reds[i]); walk(i + 1, picked); picked.pop();
       }
     })(0, []);
-    var blues = tkBs(w);
-    outs.forEach(function (cr) { blues.forEach(function (bl) { cb(cr, bl); }); });
+    outs.forEach(function (cr) {
+      var full = dan.concat(cr);
+      blues.forEach(function (bl) { cb(full, bl); });
+    });
   }
 
   // 一注/一复式的奖级小字
   function tkWayLabel(r) {
     var mm = (r && r.m) > 1 ? (' · ' + r.m + ' 倍') : '';
     if (!r || !r.combos) return '<i class="tk-lvt">—</i>';
-    var multi = r.combos > 1 || r.w.r.length > 6 || r.blues.length > 1;
-    if (multi) {
-      var txt = '复式 ' + r.w.r.length + '+' + r.blues.length + ' · ' + r.combos + ' 注' + mm;
+    if (tkIsMulti(r.w)) {
+      var dan = tkDan(r.w);
+      var what = dan.length
+        ? ('胆拖 ' + dan.length + '+' + r.w.r.length)
+        : ('复式 ' + r.w.r.length + '+' + r.blues.length);
+      var txt = what + ' · ' + r.combos + ' 注' + mm;
       txt += r.win ? (' · 中 ' + r.win + ' 注 ' + comma(r.money) + ' 元') : ' · 未中奖';
       return '<i class="tk-lvt' + (r.win ? ' win' : '') + '">' + txt + '</i>';
     }
@@ -2361,7 +2377,8 @@
       if (!draw) { rows.push({ i: i, w: w, blues: blues, combos: combos, m: mult, win: 0, money: 0, best: 0 }); return; }
       var wWin = 0, money = 0, best = 0, maxHitR = 0, hitB = false;
       var hitSet = [];
-      w.r.forEach(function (n) { if (draw[2].indexOf(n) >= 0) hitSet.push(n); });
+      var allReds = tkDan(w).concat(w.r);
+      allReds.forEach(function (n) { if (draw[2].indexOf(n) >= 0) hitSet.push(n); });
       blues.forEach(function (bl) { if (bl === draw[3]) hitB = true; });
       maxHitR = Math.min(hitSet.length, 6);
       tkExpand(w, function (cr, bl) {
@@ -2376,7 +2393,8 @@
       win += wWin; total += money;
       rows.push({ i: i, w: w, blues: blues, combos: combos, m: mult, win: wWin, money: money, best: best, hitSet: hitSet, hitB: hitB, maxHitR: maxHitR });
     });
-    return { code: code, draw: draw, rows: rows, total: total, win: win, n: bets, ways: state.tkWays.length, maxM: maxM };
+    return { code: code, draw: draw, rows: rows, total: total, win: win, n: bets, ways: state.tkWays.length, maxM: maxM,
+      float: rows.some(function (r) { return r.best === 1 || r.best === 2; }) };
   }
 
   function tkCompress(file, max, q, cb) {
@@ -2704,13 +2722,18 @@
     if (one) one.m = tkMult(s);
     return one ? [one] : [];
   }
-  // 行尾那个「[1倍] / 2 倍 / ×3」是投注倍数，不是号码：单独拎出来，别让它混进红蓝球
+  // 行尾那个「[1倍] / 2 倍 / ×3 / (50)」是投注倍数，不是号码：单独拎出来，别让它混进红蓝球
   function tkMult(line) {
     var s = String(line), best = 0, m;
     var re = /(\d{1,2})\s*倍|×\s*(\d{1,2})/g;
     while ((m = re.exec(s)) !== null) {
       var n = +(m[1] || m[2]);
       if (n >= 1 && n <= 99) best = n;
+    }
+    if (!best) {
+      // 福建/山东等票面：行尾圆括号写倍数，A. 01 02 10 22 24 25-03 (6)
+      var br = s.match(/[（(]\s*(\d{1,2})\s*[)）]\s*$/);
+      if (br) { var b2 = +br[1]; if (b2 >= 1 && b2 <= 99) best = b2; }
     }
     return best || 1;
   }
@@ -2744,6 +2767,105 @@
     var useBand = bandOk.length > 0;
     return { ok: useBand ? bandOk : wholeOk, partial: useBand ? bandPart : wholePart };
   }
+  // 整页票面常见的栏目标签：红胆 / 红拖 / 红单 / 红复 / 蓝单 / 蓝复 / 蓝球 / 倍数
+  // 复式、胆拖这些票的关键信息横跨多行（红复 9 个会折到下一行），只能按整页读
+  function tkOcrTagOf(line) {
+    var s = String(line);
+    if (/玩\s*法/.test(s)) return 'x';
+    if (/红/.test(s)) {
+      if (/胆/.test(s)) return 'd';
+      if (/拖|复|单/.test(s)) return 'r';
+    }
+    if (/蓝/.test(s) && /复|单|球/.test(s)) return 'b';
+    if (/倍\s*数/.test(s)) return 'm';
+    return '';
+  }
+  // 一行里的号码（先把「倍数:1」和行尾「(2)」摘掉，免得那个 1 被当成蓝球）
+  function tkOcrTagNums(line) {
+    var s = String(line)
+      .replace(/倍\s*数\s*[:：]?\s*\d{1,2}/g, ' ')
+      .replace(/[（(]\s*\d{1,2}\s*[)）]/g, ' ');
+    var out = [];
+    (s.match(/\d+/g) || []).forEach(function (g) {
+      if (g.length <= 2) { out.push(+g); return; }
+      if (g.length % 2 === 0) { for (var i = 0; i < g.length; i += 2) out.push(+g.substr(i, 2)); }
+    });
+    return out;
+  }
+  // 这些字一出现，说明不是号码续行（是期号/金额/地址/机号……）
+  var TK_OCR_STOP = /[期元号址机额售票奖池流水站时日]/;
+  function tkOcrSheet(items) {
+    var lines = [];
+    (items || []).forEach(function (it) {
+      var t = (typeof it === 'string') ? it : String((it && it.t) || '');
+      t.split(/\n/).forEach(function (ln) { if (ln && ln.trim()) lines.push(ln); });
+    });
+    var dan = [], red = [], blue = [], mult = 1, tags = 0, lastTag = '';
+    function put(arr, ns, max) {
+      ns.forEach(function (n) { if (n >= 1 && n <= max && arr.indexOf(n) < 0) arr.push(n); });
+    }
+    lines.forEach(function (ln) {
+      var tag = tkOcrTagOf(ln);
+      if (tag === 'x') { lastTag = ''; return; }
+      if (tag === 'm') {
+        var mm = String(ln).match(/倍\s*数\s*[:：]?\s*(\d{1,2})/);
+        if (mm) { var v = +mm[1]; if (v >= 1 && v <= 99) mult = v; }
+        lastTag = '';
+        return;
+      }
+      if (tag) {
+        tags++;
+        var ns = tkOcrTagNums(ln);
+        if (tag === 'd') put(dan, ns, 33);
+        else if (tag === 'r') put(red, ns, 33);
+        else put(blue, ns, 16);
+        lastTag = tag;
+        return;
+      }
+      // 无标签的续行：接在最近的红/蓝栏目后面（红复号码多会折行，蓝复 16 个也会折）
+      if (lastTag && !TK_OCR_STOP.test(ln)) {
+        var n2 = tkOcrTagNums(ln);
+        if (n2.length && n2.every(function (n) {
+          return lastTag === 'b' ? (n >= 1 && n <= 16) : (n >= 1 && n <= 33);
+        })) {
+          if (lastTag === 'd') put(dan, n2, 33);
+          else if (lastTag === 'r') put(red, n2, 33);
+          else put(blue, n2, 16);
+          return;
+        }
+      }
+      lastTag = '';
+    });
+    if (!tags || (!red.length && !dan.length) || !blue.length) return null;
+    if (dan.length > 5) return null;                    // 胆最多 5 个
+    var need = 6 - dan.length;
+    if (red.length < need || red.length > 20) return null;
+    dan.sort(function (a, b) { return a - b; });
+    red.sort(function (a, b) { return a - b; });
+    blue.sort(function (a, b) { return a - b; });
+    var w = { r: red, b: blue.length > 1 ? blue : blue[0], m: mult };
+    if (dan.length) w.d = dan;
+    return [w];
+  }
+  // 一次识别结果 → 结构化注：复式/胆拖先按栏目标签整页读，读不到再退回逐行单式
+  function tkOcrWays(items) {
+    var sheet = tkOcrSheet(items);
+    if (sheet && sheet.length) return sheet;
+    // 逐行读时只认「行级」结果：整页拼接里同一注会出现两遍，而票面本来就可能有重复注（同一注买 5 张）
+    var bands = (items || []).filter(function (it) { return !it || it.src !== 'whole'; });
+    var src = bands.length ? bands : (items || []);
+    var lines = [];
+    src.forEach(function (it) {
+      var t = (typeof it === 'string') ? it : String((it && it.t) || '');
+      t.split(/\n/).forEach(function (ln) { if (ln && ln.trim()) lines.push(ln); });
+    });
+    var out = [];
+    lines.forEach(function (ln) {
+      tkOcrLines(ln).forEach(function (g) { out.push({ r: g.r.slice(), b: g.b, m: g.m || 1 }); });
+    });
+    return out;
+  }
+
   var tkOcrMaskIv = null;
   function tkOcrMask(on) {
     var ex = document.getElementById('tkOcrMask');
@@ -2863,6 +2985,7 @@
       }
     }
     tkOcrSet({ st: 'run', msg: '正在识别，请稍后…' });
+    var allItems = null;
     tkOcrBase().then(function (s) {
       var sk = tkOcrSkew(s.bin);
       var bin = tkOcrRotate(s.bin, sk), gray = tkOcrRotate(s.gray, sk);
@@ -2874,12 +2997,14 @@
         }
         if (window.__TK_DEBUG) console.log('[ocr-boxes]', boxes.length);
         return tkOcrLineTexts(gray, boxes).then(function (lines) {
-          var m = tkOcrMerge([{ t: det.text, src: 'whole' }].concat(lines));
+          allItems = [{ t: det.text, src: 'whole' }].concat(lines);
+          var m = tkOcrMerge(allItems);
           if (m.ok.length || m.partial.length) return m;
           // 灰度逐行也不成，用二值图逐行再试一遍
           tkOcrSet({ st: 'run', msg: '正在识别，请稍后…' });
           return tkOcrLineTexts(bin, boxes).then(function (l2) {
-            return tkOcrMerge([{ t: det.text, src: 'whole' }].concat(l2));
+            allItems = [{ t: det.text, src: 'whole' }].concat(l2);
+            return tkOcrMerge(allItems);
           });
         });
       });
@@ -2887,6 +3012,14 @@
       state.tkOcrLines = res.ok;
       state.tkOcrRaw = res.partial;
       if (window.__TK_DEBUG) console.log('[ocr]', JSON.stringify(res));
+      var ways = allItems ? tkOcrWays(allItems) : [];
+      if (ways.length) {
+        var nb = ways.reduce(function (a, w) { return a + tkBetCount(w) * (w.m || 1); }, 0);
+        var isSheet = ways.some(function (w) { return w.d || (w.r && w.r.length > 6) || Array.isArray(w.b); });
+        tkOcrSet({ st: 'done', n: nb, msg: (isSheet ? '认出 1 张' + (ways[0].d ? '胆拖' : '复式') + '票 · 共 ' : '认出 ') + nb + ' 注，已自动核对（点「继续录入」可修正）' });
+        tkAutoImport(ways);
+        return;
+      }
       var msgTxt = res.ok.length
         ? ('认出 ' + res.ok.length + ' 注' + (res.partial.length ? '，另有 ' + res.partial.length + ' 行只读到部分数字（已填在下方，补齐再导入）' : '，已自动核对（点「继续录入」可修正）'))
         : (res.partial.length ? ('只读到 ' + res.partial.length + ' 行不完整的号码，已填在下方，补齐再导入') : '没读出号码，改用下方手动录入或粘贴');
@@ -2912,23 +3045,30 @@
       state.tkNative = 1;
       state.tkWinPop = 0;
     }
-    // 原生给的是「一行一条」的真实文本行，按行当 band 结果；整页拼一遍只做兜底
+    // 原生给的是「一行一条」的真实文本行；整页读一遍，复式/胆拖才认得出来
     var items = (j.lines || []).map(function (x) { return { t: (x && x.t) || '', src: 'band' }; });
     if (items.length) items.push({ t: items.map(function (x) { return x.t; }).join('\n'), src: 'whole' });
     var m = tkOcrMerge(items);
+    var ways = tkOcrWays(items);            // 复式/胆拖/倍数 → 结构化注
     state.tkOcrLines = m.ok;
     state.tkOcrRaw = m.partial;
     // 票上印着期号就直接切到那一期，省得人再去挑
     var issueHint = '';
     if (j.issue) {
       var code = String(j.issue);
-      var hit = (D.all || []).filter(function (d) { return String((d && d.code) || '') === code; })[0];
+      var hit = (D.all || []).filter(function (d) { return String(d && d[0]) === code; })[0];
       if (hit) { state.tkIssue = code; issueHint = '第 ' + code + ' 期'; }
       else issueHint = '票上是第 ' + code + ' 期，本地还没这期数据';
     }
     render();
 
-    if (m.ok.length) {
+    if (ways.length) {
+      var nb = ways.reduce(function (a, w) { return a + tkBetCount(w) * (w.m || 1); }, 0);
+      var isSheet = ways.some(function (w) { return w.d || (w.r && w.r.length > 6) || Array.isArray(w.b); });
+      tkOcrSet({ st: 'done', n: nb, msg: (isSheet ? '认出 1 张' + (ways[0].d ? '胆拖' : '复式') + '票 · 共 ' : '认出 ') + nb + ' 注，已自动核对（点「继续录入」可修正）' });
+      if (issueHint) toast(issueHint);
+      tkAutoImport(ways);         // 认全了直接入票并出结果
+    } else if (m.ok.length) {
       tkOcrSet({ st: 'done', n: m.ok.length, msg: '认出 ' + m.ok.length + ' 注' +
         (m.partial.length ? '，另有 ' + m.partial.length + ' 行只读到部分数字（已填在下方，补齐再导入）' : '，已自动核对（点「继续录入」可修正）') });
       if (issueHint) toast(issueHint);
@@ -2984,7 +3124,19 @@
   window.TK_PASTE = function () {
     var box = $('#tkPaste');
     if (!box || !box.value.trim()) return toast('先把号码粘进来');
-    var lines = box.value.split(/\n|;/), added = 0, bad = 0;
+    var lines = box.value.split(/\n|;/);
+    // 整段贴的是复式/胆拖票面（带 红胆/红拖/红复/蓝复/倍数 这类标签）→ 整页读
+    var sheet = tkOcrSheet(lines);
+    if (sheet && sheet.length) {
+      var w0 = sheet[0];
+      var o = { r: w0.r.slice(), b: Array.isArray(w0.b) ? w0.b.slice() : w0.b, m: w0.m || 1 };
+      if (w0.d && w0.d.length) o.d = w0.d.slice();
+      state.tkWays.push(o);
+      box.value = '';
+      render();
+      return toast('已导入 1 组（' + (tkBetCount(o) * (o.m || 1)) + ' 注）');
+    }
+    var added = 0, bad = 0;
     lines.forEach(function (ln) {
       var nums = (ln.match(/\d{1,2}/g) || []).map(Number);
       if (!nums.length) return;
@@ -4299,7 +4451,8 @@
       '<p class="tk-wamt">' + comma(res.total) + '<i>元</i></p>' +
       '<p class="tk-wsub">' + (win ? ('中 ' + res.win + ' 注' + (best ? ' · ' + TK_LV[best] : '')) : '别灰心，下期接着来') +
       '<br>共 ' + res.n + ' 注' + (res.maxM > 1 ? ' · ' + res.maxM + ' 倍' : '') + ' · 第 ' + code + ' 期</p>' +
-      '<p class="tk-wnote">本次识别结果仅供参考，请以官方认定为准！</p>' +
+      '<p class="tk-wnote">' + (res.float ? '一 / 二等奖是浮动奖，这里只累计固定奖；' : '') +
+      '本次识别结果仅供参考，请以官方认定为准！</p>' +
       '<button class="tk-wmore" onclick="TK_WMORE()">核对详情<i>' + (state.tkWDrop ? '▴' : '▾') + '</i></button>';
     if (state.tkWDrop) {
       h += '<div class="tk-wdrop">' +
@@ -4310,7 +4463,9 @@
         '<div class="tk-sec tk-sec-own"><span>- 您的号码 -</span>';
       res.rows.forEach(function (r) {
         h += '<div class="tk-ownrow">' +
-          '<div class="tk-nums">' + r.w.r.map(function (n) {
+          '<div class="tk-nums">' + tkDan(r.w).map(function (n) {
+            return ball(n, false, 'sm dn' + (draw[2].indexOf(n) >= 0 ? '' : ' ol'));
+          }).join('') + r.w.r.map(function (n) {
             return ball(n, false, 'sm' + (draw[2].indexOf(n) >= 0 ? '' : ' ol'));
           }).join('') + r.blues.map(function (b) {
             return ball(b, true, 'sm' + (b === draw[3] ? '' : ' ol'));
@@ -4362,9 +4517,17 @@
   }
 
   // 识别出完整注后自动入票、直接出结果（仍可点「继续录入」修正）
+  // lines 可以是字符串（"06 10 14 19 22 29 12 ×2"），也可以是结构化的 {r, b, m, d}
   function tkAutoImport(lines) {
-    lines.forEach(function (ln) {
-      var nums = (ln.match(/\d{1,2}/g) || []).map(Number);
+    (lines || []).forEach(function (ln) {
+      if (ln && typeof ln === 'object') {
+        if (!ln.r || !ln.r.length || !ln.b) return;
+        var o = { r: ln.r.slice(), b: Array.isArray(ln.b) ? ln.b.slice() : ln.b, m: ln.m || 1 };
+        if (ln.d && ln.d.length) o.d = ln.d.slice();
+        state.tkWays.push(o);
+        return;
+      }
+      var nums = (String(ln).match(/\d{1,2}/g) || []).map(Number);
       var reds = nums.slice(0, 6).filter(function (n) { return n >= 1 && n <= 33; });
       var blue = nums.length >= 7 ? nums[6] : 0, uniq = [];
       reds.forEach(function (n) { if (uniq.indexOf(n) < 0) uniq.push(n); });
@@ -4407,11 +4570,16 @@
       (multi ? ' · 含倍数' : '') +
       '</h3><span class="sub">' + (draw ? '按第 ' + code + ' 期核对' : '该期未开奖') + '</span></div><div class="tk-ways">';
     state.tkWays.forEach(function (w, i) {
-      var bs = tkBs(w), combos = tkBetCount(w), m = w.m || 1;
+      var bs = tkBs(w), combos = tkBetCount(w), m = w.m || 1, dan = tkDan(w);
+      var note = dan.length
+        ? ('胆拖 ' + dan.length + '+' + w.r.length + ' · ' + combos + ' 注')
+        : (combos > 1 ? ('复式 ' + w.r.length + '+' + bs.length + ' · ' + combos + ' 注') : '');
       h += '<div class="tk-way"><span class="tk-no">' + (i + 1) + '</span>' +
-        '<div class="tk-nums">' + w.r.map(function (n) { return ball(n, false, 'xs'); }).join('') +
+        '<div class="tk-nums">' +
+        dan.map(function (n) { return ball(n, false, 'xs dn'); }).join('') +
+        w.r.map(function (n) { return ball(n, false, 'xs'); }).join('') +
         bs.map(function (b) { return ball(b, true, 'xs'); }).join('') +
-        (combos > 1 ? '<i class="tk-way-more">复式 ' + w.r.length + '+' + bs.length + ' · ' + combos + ' 注</i>' : '') +
+        (note ? '<i class="tk-way-more">' + note + '</i>' : '') +
         (m > 1 ? '<i class="tk-way-more">' + m + ' 倍</i>' : '') +
         '</div>' +
         '<button class="tk-x" onclick="TK_DEL(' + i + ')">×</button></div>';
@@ -4482,7 +4650,8 @@
         h += '<div class="tk-banner' + (won ? ' win' : ' miss') + '">' +
           '<b>' + (won ? '中 ' + res.win + ' 注' : '未中奖') + '</b>' +
           '<small>' + (won
-            ? (res.total ? '合计 ' + comma(res.total) + ' 元' : '含浮动奖级，以官方公告为准')
+            ? (res.total ? '合计 ' + comma(res.total) + ' 元' : '含浮动奖级，以官方公告为准') +
+              (res.float ? '（不含一 / 二等奖浮动部分）' : '')
             : '别灰心，福气正在蓄力中') + '</small></div>';
         h += '<div class="tk-relhead">双色球 · 第 ' + res.code + ' 期' +
           (res.n > 1 ? ' · 共 ' + res.n + ' 注' : '') + (res.maxM > 1 ? ' · ' + res.maxM + ' 倍' : '') + '</div>';
@@ -4491,7 +4660,9 @@
         h += '<div class="tk-sec tk-sec-own"><span>- 您的号码 -</span>';
         res.rows.forEach(function (r) {
           h += '<div class="tk-ownrow">' +
-            '<div class="tk-nums">' + r.w.r.map(function (n) {
+            '<div class="tk-nums">' + tkDan(r.w).map(function (n) {
+              return ball(n, false, 'sm dn' + (draw[2].indexOf(n) >= 0 ? '' : ' ol'));
+            }).join('') + r.w.r.map(function (n) {
               return ball(n, false, 'sm' + (draw[2].indexOf(n) >= 0 ? '' : ' ol'));
             }).join('') + r.blues.map(function (b) {
               return ball(b, true, 'sm' + (b === draw[3] ? '' : ' ol'));
