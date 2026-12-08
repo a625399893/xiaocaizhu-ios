@@ -2514,7 +2514,7 @@
   // v1179：识别失败后「重拍一张」——清掉这张图直接回取景（壳里会自动重新起画面）
   window.TK_RESHOOT = function () {
     window.TK_PHOTOCLR();
-    setTimeout(function () { if (nativeCam() && !state.tkPhoto) tkNCamStart(); }, 260);
+    setTimeout(function () { if (nativeCam() && !state.tkPhoto) tkNCamBoot(0); }, 260);
   };
 
   /* ---------- 票面数字识别（Tesseract.js，脚本/核心/语言包都放在 assets/tess，离线可用） ---------- */
@@ -4646,10 +4646,67 @@
     if (q) { try { h.postMessage({ act: 'rect', rect: q }); } catch (e) { } }
   }
 
+  /* ---------- v1185：滑返时让原生画面跟着页面一起走 ---------- */
+  // 取景画面是盖在网页上的一层，页面被手指拖走它不会跟着动，而是定在原地等换页后
+  // 才被 stop 掉 —— 那几百毫秒就是「返回后拍照窗口逗留一下」。
+  // 只提前 stop 不够（消息要等主线程处理才生效），改成拖动期间把画面矩形跟手抬走：
+  // 视觉上整页（连画面一起）滑出去，这才是原生手势该有的样子。
+  var tkPanLast = 0, tkPanBase = null;
+  function tkCamPanBegin() {
+    try {
+      if (!tkCamLive || !nativeCam()) return;
+      tkPanLast = 0;
+      tkPanBase = tkCamRectNow();                // 起手这一下的原位，后面全体按它 + 位移算
+    } catch (e) {
+      tkPanBase = null;
+    }
+  }
+  function tkCamPanBy(dx) {
+    if (!tkCamLive || !nativeCam() || !tkPanBase) return;
+    if (Math.abs(dx - tkPanLast) < 6) return;    // 6px 一档，别每帧都走一次桥
+    tkPanLast = dx;
+    var h = nativeCam();
+    var q = { x: Math.round(tkPanBase.x + dx), y: tkPanBase.y,
+              w: tkPanBase.w, h: tkPanBase.h };
+    try { h.postMessage({ act: 'rect', rect: q }); } catch (e) { }
+  }
+  function tkCamPanRestore() {
+    if (!tkCamLive) { tkPanLast = 0; tkPanBase = null; return; }
+    var base = tkPanBase;
+    tkPanLast = 0;
+    tkPanBase = null;
+    if (!base) return;
+    var h = nativeCam();
+    if (h) { try { h.postMessage({ act: 'rect', rect: base }); } catch (e) { } }
+    setTimeout(function () { tkNCamRect(); }, 300);  // 回弹落位后再按真实位置校正一次
+  }
+
+  /* ---------- v1185：取景自愈 ---------- */
+  // 从图标重新打开（前后台切换回来）时，系统会把采集会话掐掉；
+  // 另外页面刚挂上时取景框可能还没量出尺寸。这两种都会表现为「框里没有画面、只剩一张底图」。
+  var tkBootTries = 0;
+  function tkNCamBoot(tries) {
+    if (tkCamLive || state.tkPhoto || !nativeCam()) return;
+    if (!(state.tab === 'tools' && state.tool === 'ticket')) return;
+    if (tkNCamStart()) { tkBootTries = 0; return; }
+    var n = (tries === undefined ? 0 : tries) + 1;
+    tkBootTries = n;
+    if (n < 7) setTimeout(function () { tkNCamBoot(n); }, 220);
+  }
+  (function () {
+    setInterval(function () {
+      if (!nativeCam() || tkCamLive || state.tkPhoto) return;
+      if (!(state.tab === 'tools' && state.tool === 'ticket')) return;
+      if (!document.getElementById('tkScan')) return;
+      tkNCamBoot(0);                                // 该有画面却没有：自己再起一次
+    }, 1400);
+  })();
+
   function tkNCamStop() {
     tkCamLive = false;
     tkCamHi = false;
     tkTorch = false;
+    tkPanLast = 0; tkPanBase = null;             // v1185：跟手位移的基准一起清掉
     var h = nativeCam();
     if (h) { try { h.postMessage({ act: 'stop' }); } catch (e) { } }
     var box = document.getElementById('tkScan');
@@ -5095,12 +5152,14 @@
     }
     h += '<div class="tk-guide">将彩票放入框内拍摄，请不要遮挡[彩种]、[期号]、[投注号码]</div>' +
       '<div class="tk-guide sub">' +
-      (nativeCam() ? 'ⓘ 点画面可对焦 · 右上角是手电筒 · 只支持双色球查奖' : 'ⓘ 目前只支持双色球查奖') + '</div>';
+      (nativeCam() ? 'ⓘ 点画面可对焦 · 快门上方是手电筒 · 只支持双色球查奖' : 'ⓘ 目前只支持双色球查奖') + '</div>';
     // 进页面自动开一次相机（失败或没有安全上下文就退回系统相机）
     // v1171：壳里不走网页取景（file:// 拿不到摄像头），等用户点红色按钮调系统相机
     // v1173：壳里有内嵌取景 → 直接把画面放进框里；权限也是在进拍票页这一步才问
     if (!state.tkPhoto && nativeCam()) {
-      setTimeout(tkNCamStart, 140);
+      // v1185：取景框可能要过几帧才量得出尺寸（页面栈复用 / 冷启动），
+      // 一次性 setTimeout 起不来就永远是黑的 —— 改成带重试的启动
+      setTimeout(function () { tkNCamBoot(0); }, 140);
     } else if (!nativeOcr() && !state.tkPhoto && !state.tkAuto) {
       state.tkAuto = 1;
       setTimeout(function () { if (!state.tkPhoto && !tkCamOn()) { tkCamStop(); tkCamAuto(); } }, 260);
@@ -5118,8 +5177,10 @@
           //        只留「重拍一张」；只有识别过程本身出错（请求没发出去 / 引擎报错）才给「再识别一次」
           h += '<button class="tk-mini big" onclick="TK_RESHOOT()">重拍一张</button>';
         } else if (ocErr) {
+          // v1185：一颗主按钮就够 ——「再识别一次」用的是同一张照片，点它不用重拍；
+          // 真要重拍就点下面那行小字。两个并排按钮看着像同一件事，用户会问「这俩重复吗」。
           h += '<button class="tk-mini big" onclick="TK_OCR()">再识别一次</button>' +
-            '<button class="tk-mini" onclick="TK_RESHOOT()">重拍一张</button>';
+            '<span class="tk-mini-link" onclick="TK_RESHOOT()">照片不清楚？重拍一张</span>';
         } else {
           h += '<button class="tk-mini" onclick="TK_OCR()">' +
             (oc && oc.st === 'done' ? '再识别一次' : '识别票面号码') + '</button>';
@@ -12503,13 +12564,11 @@ window.SET_DOC = function () {
         SW_HEALED = 1;
       } catch (e) { }
     }
-    var tkSwCamBack = 0;                       // 这一轮滑返是不是把原生取景提前收了我们自己的
     function begin() {
       swHeal();                                  // v1094：先清上一轮的残局，再从干净状态起跑
-      // v1180：滑返一开始就把原生取景收掉。取景是盖在网页上的一层，页面滑走它不会跟着动，
-      // 要等换页后 render() 才拆 —— 停在原地那几百毫秒就是「返回后拍照窗口逗留一下」。
-      // 这里提前收，松手回弹（没滑够）再把它重新起来。
-      if (typeof tkCamLive !== 'undefined' && tkCamLive) { tkSwCamBack = 1; tkNCamStop(); }
+      // v1185：滑返一开始就记下取景画面此刻的位置，之后每帧按位移把它一起抬走。
+      // （v1180 试过在这里直接 stop，但消息要等主线程处理，画面仍旧定在原地几百毫秒 —— 不够）
+      if (typeof tkCamLive !== 'undefined' && tkCamLive) { tkCamPanBegin(); }
       document.documentElement.classList.add('sw-drag');
       liveFail = false;
       // v1062：从定轴这一刻就开始量帧，并把阶段标成「拖」。
@@ -13552,16 +13611,7 @@ window.SET_DOC = function () {
         v.style.transform = 'translate3d(0,0,0)';
       }
       follow(0, 260, 'cubic-bezier(.32,.72,0,1)');
-      // v1180：没滑够、弹回原位 —— 把刚才提前收掉的取景重新起来（人还在拍票页，别让他对着黑框）
-      if (tkSwCamBack) {
-        tkSwCamBack = 0;
-        setTimeout(function () {
-          if (typeof tkCamLive !== 'undefined' && tkCamLive) return;      // 已经被别处起过了
-          if (!(state.tab === 'tools' && state.tool === 'ticket' && !state.tkPhoto)) return;
-          if (typeof nativeCam === 'function' && !nativeCam()) return;
-          tkNCamStart();
-        }, 300);
-      }
+      tkCamPanRestore();                       // v1185：回弹就把画面也拉回原位
       if (snapEl) {
         snapEl.style.transition = 'transform .26s cubic-bezier(.32,.72,0,1)';
         snapEl.style.transform = 'translate3d(' + (-(W / 3)) + 'px,0,0)';
@@ -13719,6 +13769,7 @@ window.SET_DOC = function () {
       if (dx < 0) dx = Math.max(dx, -W * 0.45);          // 反向轻推，别滑出屏幕
       if (dx > W) dx = W + (dx - W) * 0.18;              // 超一屏橡皮筋
       paint();
+      tkCamPanBy(dx);                        // v1185：原生取景跟着页面一起滑，别定在原地
       // v1024：横向位移还不到 10px 时不要 preventDefault —— 那是点按不是滑动。
       // 一 preventDefault，浏览器就不给这次抬手合成 click，卡片就「点不开」。
       if (e.cancelable && Math.abs(dx) > 14) e.preventDefault();

@@ -31,9 +31,9 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate, UIGestureReco
     private var ring: CAShapeLayer?
     private lazy var torchBtn: UIButton = {
         let b = UIButton(type: .system)
-        b.frame = CGRect(x: 0, y: 30, width: 32, height: 32)
-        b.backgroundColor = UIColor.black.withAlphaComponent(0.45)
-        b.layer.cornerRadius = 16
+        b.frame = CGRect(x: 0, y: 30, width: 40, height: 40)
+        b.backgroundColor = UIColor.black.withAlphaComponent(0.52)
+        b.layer.cornerRadius = 20
         b.tintColor = .white
         b.setImage(UIImage(systemName: "bolt.fill"), for: .normal)
         b.addTarget(self, action: #selector(toggleTorch), for: .touchUpInside)
@@ -50,6 +50,28 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate, UIGestureReco
         let tap = UITapGestureRecognizer(target: self, action: #selector(onTap(_:)))
         tap.delegate = self                       // 点了手电按钮就别再当「点画面对焦」
         view.addGestureRecognizer(tap)
+        // v1185：从后台/图标回到前台时，系统会把采集会话掐停，回来是一块黑。
+        // 页面还在（view 有父视图）就自己把会话重新拉起来。
+        NotificationCenter.default.addObserver(self, selector: #selector(onAppActive),
+                                               name: UIApplication.didBecomeActiveNotification,
+                                               object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(onSessionResumed),
+                                               name: NSNotification.Name("AVCaptureSessionInterruptionEnded"),
+                                               object: session)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func onAppActive() {
+        guard configured, view.superview != nil, !view.isHidden else { return }
+        resume()
+    }
+
+    @objc private func onSessionResumed() {
+        guard view.superview != nil, !view.isHidden else { return }
+        resume()
     }
 
     /// 手电按钮是这一层的子视图：落在它身上的点击交给按钮，不触发对焦
@@ -152,10 +174,12 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate, UIGestureReco
 
     // MARK: - 1.43：点屏对焦（自己接触摸）与手电按钮
 
-    /// 手电按钮放在取景框右上角、避开那枚绿角（角从 9px 起、12×12）
+    /// 手电按钮：移到快门按钮正上方（框内底部居中）。
+    /// 原来放在右上角，和那枚绿角挨着，用户根本没看见 —— 快门是拍照时视线自然落脚的地方。
     private func layoutTorch() {
-        let w = view.bounds.width
-        torchBtn.frame = CGRect(x: max(8, w - 32 - 11), y: 33, width: 32, height: 32)
+        let w = view.bounds.width, h = view.bounds.height
+        let s: CGFloat = 40
+        torchBtn.frame = CGRect(x: max(0, (w - s) / 2), y: max(8, h - s - 14), width: s, height: s)
     }
 
     @objc private func onTap(_ g: UITapGestureRecognizer) {
@@ -238,7 +262,7 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate, UIGestureReco
                 let on = dev.torchMode == .on
                 DispatchQueue.main.async {
                     if on { self.paintTorch(true); return }
-                    self.torchBtn.alpha = dark ? 1.0 : 0.42
+                    self.torchBtn.alpha = dark ? 1.0 : 0.58   // 亮了压暗一点，但仍看得见按钮
                 }
             }
         }
@@ -254,22 +278,26 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate, UIGestureReco
     // MARK: - 配置
 
     private func configure(failed: @escaping (String) -> Void) {
+        // v1185：stop() 会把预览层和按钮全部摘掉、只留 configured=true（采集会话的输入还在）。
+        // 以前这里只补按钮不补画面 —— 于是「关掉再打开」「重拍」「从图标重进」之后就剩一块黑，
+        // 网页上那张底图露出来，用户看到的就是「取景框里只有一个图标」。
+        // 现在统一走 mountOverlay()：缺什么补什么，画面永远在。
         if configured {
+            DispatchQueue.main.async { [weak self] in self?.mountOverlay() }
             resume()
-            // 已经配好过：stop() 会把手电按钮摘掉，这里补回去，别让同一次会话里按钮消失
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                if self.torchBtn.superview == nil {
-                    self.view.addSubview(self.torchBtn)
-                    self.layoutTorch()
-                    self.paintTorch(false)
-                    self.startLightWatch()
-                }
-            }
             return
         }
         queue.async { [weak self] in
             guard let self = self else { return }
+            // 两路 start 撞在一起时（进页面 + 自愈重试），后一路别再配一遍输入
+            if !self.session.inputs.isEmpty {
+                DispatchQueue.main.async {
+                    self.configured = true
+                    self.mountOverlay()
+                }
+                self.resume()
+                return
+            }
             self.session.beginConfiguration()
             self.session.sessionPreset = .photo
 
@@ -292,32 +320,46 @@ final class TicketCamera: NSObject, AVCapturePhotoCaptureDelegate, UIGestureReco
             self.session.commitConfiguration()
 
             DispatchQueue.main.async {
-                guard self.preview == nil else { return }
-                let l = AVCaptureVideoPreviewLayer(session: self.session)
-                l.videoGravity = .resizeAspectFill
-                l.frame = self.view.bounds
-                self.view.layer.addSublayer(l)
-                self.preview = l
-                let box = CornerBox(frame: self.view.bounds)
-                box.isUserInteractionEnabled = false
-                self.view.addSubview(box)
-                self.cornerBox = box
-                // v1182：手电按钮加在预览层之上（加在网页里会被画面盖住，看不见也点不到）
-                self.view.addSubview(self.torchBtn)
-                self.layoutTorch()
-                self.paintTorch(false)
-                self.startLightWatch()
                 self.configured = true
+                self.mountOverlay()
                 self.resume()
             }
         }
+    }
+
+    /// 把「画面 + 绿角 + 手电按钮」这套覆盖层补齐（缺哪样补哪样），只在主线程调用
+    private func mountOverlay() {
+        guard view.bounds.width > 1, view.bounds.height > 1 else { return }
+        if preview == nil {
+            let l = AVCaptureVideoPreviewLayer(session: session)
+            l.videoGravity = .resizeAspectFill
+            l.frame = view.bounds
+            // 垫到最底：绿角与手电按钮是子视图，后加的图层会压在上面，得让画面先下去
+            view.layer.insertSublayer(l, at: 0)
+            preview = l
+        }
+        if cornerBox == nil || cornerBox?.superview == nil {
+            let box = CornerBox(frame: view.bounds)
+            box.isUserInteractionEnabled = false
+            view.addSubview(box)
+            cornerBox = box
+        }
+        if torchBtn.superview == nil {
+            view.addSubview(torchBtn)
+        }
+        layoutTorch()
+        if !torchOn { paintTorch(false) }
+        startLightWatch()
     }
 
     private func resume() {
         queue.async { [weak self] in
             guard let self = self else { return }
             if !self.session.isRunning { self.session.startRunning() }
-            DispatchQueue.main.async { self.isRunning = true }
+            DispatchQueue.main.async {
+                self.isRunning = true
+                if self.preview == nil { self.mountOverlay() }   // v1185：会话起来了但画面层丢了，补回来
+            }
         }
     }
 

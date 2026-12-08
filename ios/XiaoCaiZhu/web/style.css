@@ -981,6 +981,8 @@ html.sk-fs .aif{display:none}
 }
 /* 识别失败时的主按钮做大一点，手指好按 */
 .tk-mini.big{padding:10px 16px;font-size:13px;font-weight:600}
+/* v1185：识别出错时只留一颗主按钮，「重拍」退成一行小字，别摆成两个看着一样的按钮 */
+.tk-mini-link{display:inline-block;margin-left:12px;font-size:12px;color:#8b98a9;text-decoration:underline;vertical-align:middle}
 
 .tk-scan-empty .tk-frame{z-index:2}
 
