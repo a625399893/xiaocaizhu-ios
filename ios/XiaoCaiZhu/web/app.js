@@ -2383,7 +2383,7 @@
 
   function tkRows() {
     var code = tkIssueCode(), draw = tkPickDraw(code);
-    var rows = [], total = 0, win = 0, bets = 0, maxM = 1;
+    var rows = [], total = 0, win = 0, bets = 0, maxM = 1, lvN = {};
     state.tkWays.forEach(function (w, i) {
       var blues = tkBs(w), combos = tkBetCount(w), mult = w.m || 1;
       if (mult > maxM) maxM = mult;
@@ -2400,6 +2400,7 @@
         var lv = tkPrize(hitR, bl === draw[3]);
         if (lv) {
           wWin += mult;                                  // 倍投：中几注就按几倍计
+          lvN[lv] = (lvN[lv] || 0) + mult;               // 各奖级各中多少注（倍投按倍算）
           money += tkMoneyNum(code, lv) * mult;          // 单注奖金 × 倍数
           if (!best || lv < best) best = lv;
         }
@@ -2407,7 +2408,7 @@
       win += wWin; total += money;
       rows.push({ i: i, w: w, blues: blues, combos: combos, m: mult, win: wWin, money: money, best: best, hitSet: hitSet, hitB: hitB, maxHitR: maxHitR });
     });
-    return { code: code, draw: draw, rows: rows, total: total, win: win, n: bets, ways: state.tkWays.length, maxM: maxM,
+    return { code: code, draw: draw, rows: rows, total: total, win: win, n: bets, ways: state.tkWays.length, maxM: maxM, lvN: lvN,
       float: rows.some(function (r) { return r.best === 1 || r.best === 2; }) };
   }
 
@@ -4582,12 +4583,15 @@
     var best = 0;
     res.rows.forEach(function (r) { if (r.best && (!best || r.best < best)) best = r.best; });
     var win = res.win > 0, code = res.code, draw = res.draw;
+    // 中了多少注、最高奖级是哪一档、那一档占几注 —— 不分开写的话「一等奖」后面跟着总注数，看着像整票都是一等奖
+    var bN = best ? (res.lvN && res.lvN[best] || 0) : 0;
+    var lvTx = best ? (bN >= res.win ? ' · ' + TK_LV[best] : ' · 含' + TK_LV[best] + ' ' + bN + ' 注') : '';
     var h = '<div class="tk-wbox' + (win ? ' win' : '') + '">' +
       '<button class="tk-wx" onclick="TK_WCLOSE()" aria-label="关闭">×</button>' +
       '<span class="tk-wico">' + (win ? IC.crown : IC.doc) + '</span>' +
       '<h2>' + (win ? '恭喜中奖！' : '这次没中奖') + '</h2>' +
       '<p class="tk-wamt">' + comma(res.total) + '<i>元</i></p>' +
-      '<p class="tk-wsub">' + (win ? ('中 ' + res.win + ' 注' + (best ? ' · ' + TK_LV[best] : '')) : '别灰心，下期接着来') +
+      '<p class="tk-wsub">' + (win ? ('中 ' + res.win + ' 注' + lvTx) : '别灰心，下期接着来') +
       '<br>共 ' + res.n + ' 注' + (res.maxM > 1 ? ' · ' + res.maxM + ' 倍' : '') + ' · 第 ' + code + ' 期</p>' +
       '<p class="tk-wnote">' + (res.float ? '一 / 二等奖是浮动奖，这里只累计固定奖；' : '') +
       '本次识别结果仅供参考，请以官方认定为准！</p>' +
