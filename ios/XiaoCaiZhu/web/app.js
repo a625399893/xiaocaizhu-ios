@@ -2278,9 +2278,13 @@
   // 一行期数选择（放在号码卡内部，紧贴号码上方）
   function tkIssueBar() {
     var code = tkIssueCode();
+    var recent = D.all.slice(-30).reverse();
+    var inList = recent.some(function (d) { return d[0] === code; });
     var h = '<div class="tk-issuebar"><span>请选择期数</span>' +
       '<select onchange="TK_ISSUE(this.value)">';
-    D.all.slice(-30).reverse().forEach(function (d) {
+    // 票上是还没开出的期：单列一项，否则下拉框会显示成上一期，看着像换错了期
+    if (!inList) h += '<option value="' + code + '" selected>' + code + '（暂未开出）</option>';
+    recent.forEach(function (d) {
       h += '<option value="' + d[0] + '"' + (d[0] === code ? ' selected' : '') + '>' +
         d[0] + '（' + d[1].slice(5).replace('-', '/') + '）</option>';
     });
@@ -3144,8 +3148,12 @@
     if (j.issue) {
       var code = String(j.issue);
       var hit = (D.all || []).filter(function (d) { return String(d && d[0]) === code; })[0];
-      if (hit) { state.tkIssue = code; issueHint = '第 ' + code + ' 期'; }
-      else issueHint = '票上是第 ' + code + ' 期，本地还没这期数据';
+      // 不管本地有没有这期数据都要切过去：没切的话会拿上一期去核对，给出错的「没中奖」
+      if (/^20\d{5}$/.test(code)) {
+        state.tkIssue = code;
+        if (hit) issueHint = '第 ' + code + ' 期';
+        else issueHint = '票上是第 ' + code + ' 期，暂未开出';
+      } else if (hit) { state.tkIssue = code; issueHint = '第 ' + code + ' 期'; }
     }
     render();
 
@@ -3228,12 +3236,21 @@
     if (!state.tkWays.length) return toast('先把票上的注加进来');
     if (!tkPickDraw(tkIssueCode())) {
       state.tkShow = 'result'; state.tkWinPop = 0; render();
-      return toast('这期还没开奖，等开奖后再核对');
+      return toast('当前期暂未开出，您可以设置提醒哦');
     }
     state.tkShow = 'result';
     state.tkWinPop = 1;       // 核对结果统一用弹窗
     render();
     tkWinPop();
+  };
+  // 未开奖的票：把提醒设给这张票的期号（提醒本身只认「待开奖期」）
+  window.TK_ALERT_OPEN = function (code) {
+    var m = D && D.meta;
+    if (!m) return;
+    if (String(code) !== String(m.next)) {
+      return toast('第 ' + code + ' 期不在待开奖名单里，现在只能设第 ' + m.next + ' 期的提醒');
+    }
+    TOGGLE_REMIND();
   };
   // 继续录入：回到录入态并直接打开手工录入弹窗
   window.TK_EDIT = function () {
@@ -4657,7 +4674,16 @@
       render();
       tkWinPop();
     } else {
+      // 票上的期还没开出：进结果态，页面里给「当前期暂未开出 + 设置提醒」
+      state.tkShow = 'result';
+      state.tkWinPop = 0;
       render();
+      toast('当前期暂未开出，您可以设置提醒哦');
+      requestAnimationFrame(function () {
+        var el = document.querySelector('.tk-nopen');
+        var card = el && el.closest ? el.closest('.tk-card') : null;
+        if (card) window.scrollTo({ top: card.offsetTop - 58, behavior: 'smooth' });
+      });
       return;
     }
     requestAnimationFrame(function () {
@@ -4838,9 +4864,14 @@
       // ③ 结果（对齐「未中奖 / 中奖」大横幅 + 开奖号码 vs 您的号码）
       var res = tkRows();
       if (!draw) {
+        var meNext = !!(D && D.meta && String(code) === String(D.meta.next));
+        var hasAl = meNext && remindOn();
         h += '<div class="card tk-card">' + tkIssueBar() + '<div class="card-h"><h3>第 ' + code + ' 期</h3>' +
           '<button class="tk-mini" onclick="TK_EDIT()">继续录入</button></div>' +
-          '<div class="tk-empty">这期还没开奖，等开奖后再来核对。</div></div>';
+          '<div class="tk-empty tk-nopen"><b>当前期暂未开出</b>' +
+          '<span>您可以设置提醒哦，开奖后回来看这张票的结果</span>' +
+          '<button class="btn ' + (hasAl ? '' : 'primary') + '" onclick="TK_ALERT_OPEN(\'' + code + '\')">' +
+          (hasAl ? '✓ 已设置提醒，点击取消' : '设置开奖提醒') + '</button></div></div>';
       } else if (!state.tkWinPop) {
         var won = res.win > 0;
         h += '<div class="card tk-card tk-result">' + tkIssueBar();

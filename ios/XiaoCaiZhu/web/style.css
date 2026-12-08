@@ -806,6 +806,10 @@ html.sk-fs .aif{display:none}
 .tk-sum b{font-size:12px;color:var(--txt)}
 .tk-sum span{font-size:12.5px;color:var(--red);font-weight:700;font-variant-numeric:tabular-nums}
 .tk-empty{padding:14px 0;font-size:11.5px;line-height:1.7;color:var(--dim);text-align:center}
+.tk-empty.tk-nopen{display:flex;flex-direction:column;align-items:center;gap:5px;padding:20px 14px 18px}
+.tk-nopen b{font-size:14.5px;color:var(--txt);letter-spacing:.02em}
+.tk-nopen span{font-size:11.5px;color:var(--dim);line-height:1.7}
+.tk-nopen .btn{margin-top:9px;min-width:150px}
 .tk-tip{margin-top:8px;font-size:10px;line-height:1.65;color:var(--dim2)}
 .tk-rec{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid rgba(17,24,39,.05)}
 .tk-rec:last-of-type{border-bottom:0}
