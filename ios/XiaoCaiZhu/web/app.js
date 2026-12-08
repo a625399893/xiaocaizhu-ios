@@ -3134,7 +3134,7 @@
       var h = nativeOcr();
       if (h) {
         tkOcrSet({ st: 'run', msg: '正在识别，请稍后…' });
-        try { h.postMessage({ act: 'redo' }); } catch (e) { tkOcrSet({ st: 'fail', msg: '识别请求没发出去，改成手动录入' }); }
+        try { h.postMessage({ act: 'redo' }); } catch (e) { tkOcrSet({ st: 'err', msg: '识别请求没发出去，点「再识别一次」重试' }); }
         return;
       }
     }
@@ -3180,7 +3180,7 @@
       tkOcrSet({ st: (res.ok.length || res.partial.length) ? 'done' : 'fail', n: res.ok.length, msg: msgTxt });
       if (res.ok.length) tkAutoImport(res.ok);   // 认全了就自动入票并出结果
     }).catch(function (e) {
-      tkOcrSet({ st: 'fail', msg: (e && e.message) ? e.message : '识别失败，改成手动录入' });
+      tkOcrSet({ st: 'err', msg: (e && e.message) ? e.message : '识别出错了，点「再识别一次」重试' });
     });
   };
 
@@ -4686,8 +4686,11 @@
     if (!ok) toast('这台设备用不了手电');
   };
   // 点取景框 → 让相机在那个点对焦，画一个圈给个反馈
+  // v1182：壳里这一路彻底交给原生（网页画的圈会被原生画面盖住，压根看不见；
+  //        而点框边缘的按钮区又能点到网页，圈就画在奇怪的位置）。这里留一条纯网页的兜底。
   window.TK_FOCUS = function (e) {
-    if (!nativeCam() || !tkCamLive || state.tkPhoto) return;
+    if (nativeCam()) return;
+    if (!tkCamLive || state.tkPhoto) return;
     var el = document.getElementById('tkScan');
     if (!el) return;
     var r = el.getBoundingClientRect();
@@ -5087,15 +5090,12 @@
         '<video id="tkVideo" class="tk-scan-video" playsinline autoplay muted></video>' +
         '<img class="tk-scan-bg" src="assets/ssq_mark.png" alt="">' +
         tkCorners() +
-        (nativeCam() ? '<button class="tk-flash" id="tkFlash" onclick="event.stopPropagation();TK_FLASH()" aria-label="手电筒">' +
-          '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-          '<path d="M9 2.5h6v4.2l-1.3 1.9v6.9a1.4 1.4 0 0 1-1.4 1.4h-2.6a1.4 1.4 0 0 1-1.4-1.4V8.6L9 6.7z"/>' +
-          '<path d="M8.3 17.6h7.4v2.4a1.5 1.5 0 0 1-1.5 1.5h-4.4A1.5 1.5 0 0 1 8.3 20z"/></svg></button>' : '') +
         '<span class="tk-scan-tip">' +
         (nativeCam() ? '把票放平，整张拍全 · 点画面可对焦' : '正在打开摄像头…放平彩票对准框内') + '</span>' + camBar + '</div>';
     }
     h += '<div class="tk-guide">将彩票放入框内拍摄，请不要遮挡[彩种]、[期号]、[投注号码]</div>' +
-      '<div class="tk-guide sub">ⓘ 目前只支持双色球查奖</div>';
+      '<div class="tk-guide sub">' +
+      (nativeCam() ? 'ⓘ 点画面可对焦 · 右上角是手电筒 · 只支持双色球查奖' : 'ⓘ 目前只支持双色球查奖') + '</div>';
     // 进页面自动开一次相机（失败或没有安全上下文就退回系统相机）
     // v1171：壳里不走网页取景（file:// 拿不到摄像头），等用户点红色按钮调系统相机
     // v1173：壳里有内嵌取景 → 直接把画面放进框里；权限也是在进拍票页这一步才问
@@ -5110,11 +5110,16 @@
       var oc = state.tkOcr;
       if (!(oc && oc.st === 'run')) {
         var ocFail = !!(oc && oc.st === 'fail');
+        var ocErr = !!(oc && oc.st === 'err');
         h += '<div class="tk-ocr">';
         if (ocFail) {
           // v1179：没读出来时别只让人点「再识别一次」——先给一句怎么拍的提示，主按钮改成重拍
-          h += '<button class="tk-mini big" onclick="TK_RESHOOT()">重拍一张</button>' +
-            '<button class="tk-mini" onclick="TK_OCR()">再识别一次</button>';
+          // v1182：同一张图再识别一次基本还是同样的结果（图里就是没字），所以这里不再摆那颗按钮，
+          //        只留「重拍一张」；只有识别过程本身出错（请求没发出去 / 引擎报错）才给「再识别一次」
+          h += '<button class="tk-mini big" onclick="TK_RESHOOT()">重拍一张</button>';
+        } else if (ocErr) {
+          h += '<button class="tk-mini big" onclick="TK_OCR()">再识别一次</button>' +
+            '<button class="tk-mini" onclick="TK_RESHOOT()">重拍一张</button>';
         } else {
           h += '<button class="tk-mini" onclick="TK_OCR()">' +
             (oc && oc.st === 'done' ? '再识别一次' : '识别票面号码') + '</button>';
