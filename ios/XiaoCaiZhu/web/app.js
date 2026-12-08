@@ -3651,7 +3651,7 @@
     h += '<div class="tk-tip">「偏热 / 偏冷」只是按最近 30 期出现次数加权，让号码看起来更\"跟手\"，<b>不是预测</b>，也不改变中奖概率。</div>';
     h += '</div>';
 
-    h += '<div class="card"><div class="card-h"><h3>本次结果</h3><span class="sub">第 ' + D.meta.last + ' 期之后可用</span></div>';
+    h += '<div class="card"><div class="card-h"><h3>本次结果</h3><span class="sub">只作号码参考，不参与兑奖</span></div>';
     if (!state.simRes.length) {
       h += '<div class="tk-empty">点上面「机选 N 注」生成一批号码</div>';
     } else {
