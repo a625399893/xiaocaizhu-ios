@@ -35,11 +35,37 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         NotificationCenter.default.addObserver(self, selector: #selector(becameActive),
                                               name: UIApplication.didBecomeActiveNotification, object: nil)
 
-        if savedBase != nil {
-            loadLocalPage()
+        // v1172：先探一下「存的那个数据地址还通不通」再决定进页面还是让人改地址。
+        // 电脑换了网段/IP 之后，地址就失效了，网页会一直卡在加载中 —— 这不是页面坏了。
+        if let b = savedBase {
+            probe(b) { [weak self] ok in
+                guard let self = self else { return }
+                if ok {
+                    self.hideSetup()
+                    self.loadLocalPage()
+                } else {
+                    self.showSetup(animated: true, reason: "数据服务没连上（\(b)）。电脑重启或换网段后 IP 会变，填新的再进。")
+                }
+            }
         } else {
             showSetup(animated: false)
         }
+    }
+
+    /// 探活：拿得到 app_data.json 就算通（4 秒超时，失败再给一次机会）
+    private func probe(_ base: String, tries: Int = 2, done: @escaping (Bool) -> Void) {
+        guard let u = URL(string: base + "/data/app_data.json") else { done(false); return }
+        var req = URLRequest(url: u)
+        req.timeoutInterval = 4
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let ok = code == 200 && (data?.count ?? 0) > 0
+            DispatchQueue.main.async {
+                if ok || tries <= 1 { done(ok) }
+                else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.probe(base, tries: tries - 1, done: done) } }
+            }
+        }.resume()
     }
 
     @objc private func becameActive() {
@@ -51,6 +77,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         NotificationCenter.default.removeObserver(self)
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "xczalert")
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "xczocr")
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "xczserver")
     }
 
     // MARK: - WebView
@@ -73,6 +100,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         conf.userContentController.add(self, name: "xczalert")
         // v1171：拍票查奖改走系统相机 + Vision 文字识别（网页那边的 Tesseract 只做兜底）
         conf.userContentController.add(self, name: "xczocr")
+        // v1172：网页「我的 → 数据服务地址」可以调起壳里的地址设置页，IP 变了不用重装
+        conf.userContentController.add(self, name: "xczserver")
 
         webView = WKWebView(frame: view.bounds, configuration: conf)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -152,8 +181,15 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         switch message.name {
         case "xczalert": handleAlert(body)
         case "xczocr": handleOcr(body)
+        case "xczserver": handleServer(body)
         default: break
         }
+    }
+
+    /// v1172：网页要求改数据地址 → 顶出设置页（预填当前值）
+    private func handleServer(_ body: [String: Any]) {
+        guard (body["act"] as? String) ?? "" == "open" else { return }
+        showSetup(animated: true, reason: "改完点「进入小彩主」就会用新地址重新拉数据。", canCancel: true)
     }
 
     private func handleAlert(_ body: [String: Any]) {
@@ -190,23 +226,24 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         switch (body["act"] as? String) ?? "" {
         case "scan":
             let mode = (body["mode"] as? String) ?? "camera"
-            TicketScanner.shared.scan(from: self, mode: mode) { [weak self] lines, photo, err in
-                self?.pushOcr(lines: lines, photo: photo, error: err)
+            TicketScanner.shared.scan(from: self, mode: mode) { [weak self] lines, photo, issue, err in
+                self?.pushOcr(lines: lines, photo: photo, issue: issue, error: err)
             }
         case "redo":
-            TicketScanner.shared.redo { [weak self] lines, photo, err in
-                self?.pushOcr(lines: lines, photo: photo, error: err)
+            TicketScanner.shared.redo { [weak self] lines, photo, issue, err in
+                self?.pushOcr(lines: lines, photo: photo, issue: issue, error: err)
             }
         default:
             break
         }
     }
 
-    /// 把识别结果写成一次 JS 调用：window.XCZ_OCR_RESULT({lines:[{t:...}], photo:"data:...", err:"..."})
-    private func pushOcr(lines: [String]?, photo: String?, error: String?) {
+    /// 把识别结果写成一次 JS 调用：window.XCZ_OCR_RESULT({lines:[{t:...}], photo:"data:...", issue:"...", err:"..."})
+    private func pushOcr(lines: [String]?, photo: String?, issue: String?, error: String?) {
         var payload: [String: Any] = [:]
         if let lines = lines { payload["lines"] = lines.map { ["t": $0] } }
         if let photo = photo, !photo.isEmpty { payload["photo"] = photo }
+        if let issue = issue, !issue.isEmpty { payload["issue"] = issue }
         if let error = error { payload["err"] = error }
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -225,29 +262,37 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         webView.loadFileURL(idx, allowingReadAccessTo: idx.deletingLastPathComponent())
     }
 
-    // MARK: - 首次填地址
+    // MARK: - 填地址（首次 / 地址失效后重填）
 
-    private func showSetup(animated: Bool = true) {
+    private func showSetup(animated: Bool = true, reason: String? = nil, canCancel: Bool = false) {
         errorView?.removeFromSuperview(); errorView = nil
-        if setupView != nil { return }
+        if setupView != nil { hideSetup() }
 
         let box = UIView(frame: view.bounds)
         box.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         box.backgroundColor = .white
 
         let title = UILabel()
-        title.text = "填数据服务地址"
+        title.text = reason == nil ? "填数据服务地址" : "数据服务连不上"
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         title.textAlignment = .center
         title.translatesAutoresizingMaskIntoConstraints = false
 
         let tip = UILabel()
-        tip.text = "页面已经在 App 里，这里只填拿数据用的服务地址（和电脑上的一致即可）。\n例：http://192.168.0.238:8899"
+        tip.text = reason ?? "页面已经在 App 里，这里只填拿数据用的服务地址（和电脑上的一致即可）。"
         tip.font = .systemFont(ofSize: 13)
         tip.textColor = .secondaryLabel
         tip.numberOfLines = 0
         tip.textAlignment = .center
         tip.translatesAutoresizingMaskIntoConstraints = false
+
+        let hint = UILabel()
+        hint.text = "在电脑上跑 push_server.py 的那个窗口里能看到当前地址，形如 http://192.168.x.x:8899（手机和电脑要在同一个 Wi-Fi）"
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .tertiaryLabel
+        hint.numberOfLines = 0
+        hint.textAlignment = .center
+        hint.translatesAutoresizingMaskIntoConstraints = false
 
         let field = UITextField()
         field.placeholder = Self.defaultURL
@@ -271,7 +316,16 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         btn.heightAnchor.constraint(equalToConstant: 50).isActive = true
         btn.addTarget(self, action: #selector(commitSetup), for: .touchUpInside)
 
-        [title, tip, field, btn].forEach { box.addSubview($0) }
+        // 从网页「我的」调出来的，要有路退回去（首次进来时下面没有页面，就不给）
+        let back = UIButton(type: .system)
+        back.setTitle("先不换，退出", for: .normal)
+        back.titleLabel?.font = .systemFont(ofSize: 15)
+        back.translatesAutoresizingMaskIntoConstraints = false
+        back.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        back.addTarget(self, action: #selector(closeSetup), for: .touchUpInside)
+        back.isHidden = !canCancel
+
+        [title, tip, field, btn, hint, back].forEach { box.addSubview($0) }
         view.addSubview(box)
 
         NSLayoutConstraint.activate([
@@ -290,13 +344,27 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
 
             btn.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 16),
             btn.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
-            btn.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24)
+            btn.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24),
+
+            hint.topAnchor.constraint(equalTo: btn.bottomAnchor, constant: 14),
+            hint.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 32),
+            hint.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -32),
+
+            back.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 10),
+            back.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 24),
+            back.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -24)
         ])
 
         self.setupField = field
         self.setupButton = btn
         setupView = box
         if animated { box.alpha = 0; UIView.animate(withDuration: 0.2) { box.alpha = 1 } }
+    }
+
+    /// 从「我的」调出来的设置页，退出就把下面已经打开的页面露出来
+    @objc private func closeSetup() {
+        hideSetup()
+        if errorView != nil { errorView?.removeFromSuperview(); errorView = nil }
     }
 
     private var setupField: UITextField?
@@ -317,7 +385,16 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         }
         UserDefaults.standard.set(base, forKey: Self.serverKey)
         hideSetup()
-        loadLocalPage()
+        // 改完先验一遍：地址填错（比如填了上个月那个 IP）就别让人白等一次加载
+        probe(base) { [weak self] ok in
+            guard let self = self else { return }
+            self.loadLocalPage()
+            if !ok {
+                self.showSetup(animated: true,
+                               reason: "这个地址还是连不上（\(base)）。确认电脑上 push_server.py 在跑，并且手机和电脑连的是同一个 Wi-Fi。",
+                               canCancel: true)
+            }
+        }
     }
 
     private func hideSetup() {

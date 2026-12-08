@@ -92,7 +92,8 @@
     ddMore: false,         // 奖金明细是否展开全部奖项
     tkIssue: '',           // 拍票查奖：核对期号（空=最新一期）
     tkR: [], tkB: [],      // 当前正在录入的一注
-    tkWays: [],            // 票内已录入的注
+    tkMultPick: 1,         // 手工录入时的倍数（票面每注后面的「1 倍/2 倍」）
+    tkWays: [],            // 票内已录入的注（每注带 m 倍数）
     tkPhoto: '',           // 票面照片（压缩后的 dataURL，只存本机）
     tkPhotoHi: '',         // 同图的高清版，只给 OCR 用
     tkShow: 'pick',        // pick 录入 | result 结果
@@ -313,10 +314,15 @@
       })
       .then(function () { applyOverrides(); })
       .catch(function (e) {
+        var srv = nativeSrv() ? ('<div style="margin-top:14px;text-align:center">' +
+          '<button class="btn primary" onclick="XCZ_SERVER()">修改数据服务地址</button>' +
+          '<div class="hint" style="margin-top:8px">手机连着电脑的 Wi-Fi，地址要和电脑上的一致。' +
+          '当前：' + (srvAddr() || '（未设置）') + '</div></div>') : '';
         $('#view').innerHTML =
           '<div class="loading"><div><div class="skel"></div>' +
           '<div>数据加载失败：' + e.message + '</div>' +
           '<div style="margin-top:12px;text-align:center"><button class="btn primary" onclick="location.reload()">重试一下</button></div>' +
+          srv +
           '<div class="hint" style="margin-top:12px;text-align:center">请用本地服务器打开（详见 README）<br>直接双击 file:// 打开会被浏览器拦截</div></div></div>';
         throw e;
       });
@@ -2231,6 +2237,21 @@
       return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.xczocr) || null;
     } catch (e) { return null; }
   }
+  // v1172：壳里的「数据服务地址」可以在 App 内改（电脑换 IP 后不用重装）
+  function nativeSrv() {
+    try {
+      return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.xczserver) || null;
+    } catch (e) { return null; }
+  }
+  function srvAddr() {
+    var b = String(window.__XCZ_BASE || '');
+    return b ? b.replace(/^http:\/\//, '') : '';
+  }
+  window.XCZ_SERVER = function () {
+    var h = nativeSrv();
+    if (!h) { toast('网页版不用改地址，服务就在当前这个地址上'); return; }
+    try { h.postMessage({ act: 'open' }); } catch (e) { }
+  };
   var TK_RECS = null;
   var TK_LV = ['', '一等奖', '二等奖', '三等奖', '四等奖', '五等奖', '六等奖'];
   var TK_STD = { 3: 3000, 4: 200, 5: 10, 6: 5 };
@@ -2318,24 +2339,26 @@
 
   // 一注/一复式的奖级小字
   function tkWayLabel(r) {
+    var mm = (r && r.m) > 1 ? (' · ' + r.m + ' 倍') : '';
     if (!r || !r.combos) return '<i class="tk-lvt">—</i>';
     var multi = r.combos > 1 || r.w.r.length > 6 || r.blues.length > 1;
     if (multi) {
-      var txt = '复式 ' + r.w.r.length + '+' + r.blues.length + ' · ' + r.combos + ' 注';
+      var txt = '复式 ' + r.w.r.length + '+' + r.blues.length + ' · ' + r.combos + ' 注' + mm;
       txt += r.win ? (' · 中 ' + r.win + ' 注 ' + comma(r.money) + ' 元') : ' · 未中奖';
       return '<i class="tk-lvt' + (r.win ? ' win' : '') + '">' + txt + '</i>';
     }
-    if (r.win) return '<i class="tk-lvt win">' + TK_LV[r.best] + ' · ' + comma(r.money) + ' 元</i>';
-    return '<i class="tk-lvt">未中奖</i>';
+    if (r.win) return '<i class="tk-lvt win">' + TK_LV[r.best] + (r.m > 1 ? ' ×' + r.m + ' 倍' : '') + ' · ' + comma(r.money) + ' 元</i>';
+    return '<i class="tk-lvt">未中奖' + mm + '</i>';
   }
 
   function tkRows() {
     var code = tkIssueCode(), draw = tkPickDraw(code);
-    var rows = [], total = 0, win = 0, bets = 0;
+    var rows = [], total = 0, win = 0, bets = 0, maxM = 1;
     state.tkWays.forEach(function (w, i) {
-      var blues = tkBs(w), combos = tkBetCount(w);
-      bets += combos;
-      if (!draw) { rows.push({ i: i, w: w, blues: blues, combos: combos, win: 0, money: 0, best: 0 }); return; }
+      var blues = tkBs(w), combos = tkBetCount(w), mult = w.m || 1;
+      if (mult > maxM) maxM = mult;
+      bets += combos * mult;
+      if (!draw) { rows.push({ i: i, w: w, blues: blues, combos: combos, m: mult, win: 0, money: 0, best: 0 }); return; }
       var wWin = 0, money = 0, best = 0, maxHitR = 0, hitB = false;
       var hitSet = [];
       w.r.forEach(function (n) { if (draw[2].indexOf(n) >= 0) hitSet.push(n); });
@@ -2344,12 +2367,16 @@
       tkExpand(w, function (cr, bl) {
         var hitR = cr.filter(function (n) { return draw[2].indexOf(n) >= 0; }).length;
         var lv = tkPrize(hitR, bl === draw[3]);
-        if (lv) { wWin++; money += tkMoneyNum(code, lv); if (!best || lv < best) best = lv; }
+        if (lv) {
+          wWin += mult;                                  // 倍投：中几注就按几倍计
+          money += tkMoneyNum(code, lv) * mult;          // 单注奖金 × 倍数
+          if (!best || lv < best) best = lv;
+        }
       });
       win += wWin; total += money;
-      rows.push({ i: i, w: w, blues: blues, combos: combos, win: wWin, money: money, best: best, hitSet: hitSet, hitB: hitB, maxHitR: maxHitR });
+      rows.push({ i: i, w: w, blues: blues, combos: combos, m: mult, win: wWin, money: money, best: best, hitSet: hitSet, hitB: hitB, maxHitR: maxHitR });
     });
-    return { code: code, draw: draw, rows: rows, total: total, win: win, n: bets, ways: state.tkWays.length };
+    return { code: code, draw: draw, rows: rows, total: total, win: win, n: bets, ways: state.tkWays.length, maxM: maxM };
   }
 
   function tkCompress(file, max, q, cb) {
@@ -2548,30 +2575,144 @@
     return cv;
   }
 
-  // 一行文本 → 数字数组（连在一起的长串按两位一组拆）
-  function tkOcrNums(line) {
-    var nums = [];
-    (String(line).match(/\d+/g) || []).forEach(function (sg) {
-      if (sg.length >= 4 && sg.length % 2 === 0) {
-        for (var i = 0; i < sg.length; i += 2) nums.push(+sg.substr(i, 2));
-      } else nums.push(+sg);
-    });
-    return nums;
+  // 红球严格升序 + 全部 1-33 + 不重复；票面就是这么印的，用这条挡住读错一位的「假注」
+  function tkAsc(a) {
+    if (!a || !a.length) return false;
+    var seen = [];
+    for (var i = 0; i < a.length; i++) {
+      var n = a[i];
+      if (!(n >= 1 && n <= 33) || seen.indexOf(n) >= 0) return false;
+      if (i && n <= a[i - 1]) return false;
+      seen.push(n);
+    }
+    return true;
   }
-  // 在一条数字流里找 6 红 + 1 蓝的窗口
-  function tkOcrGroup(nums) {
-    for (var i = 0; i + 6 < nums.length; i++) {
-      var reds = nums.slice(i, i + 6), blue = nums[i + 6], uq = [], ok = true;
-      for (var j = 0; j < reds.length; j++) {
-        var x = reds[j];
-        if (x < 1 || x > 33 || uq.indexOf(x) >= 0) { ok = false; break; }
-        uq.push(x);
+  function tkNoteOK(reds, blue) {
+    return !!reds && reds.length === 6 && blue >= 1 && blue <= 16 && tkAsc(reds);
+  }
+  // 一串数字切成 need 个数（每段 1-2 位、必须升序）——号码挤成一片时靠它还原
+  function tkOcrSplitN(sg, need) {
+    if (!need || sg.length < need || sg.length > need * 2) return null;
+    var pick = null;
+    (function walk(pos, acc) {
+      if (pick) return;
+      if (acc.length === need) { if (pos === sg.length) pick = acc.slice(); return; }
+      var rest = sg.length - pos, left = need - acc.length;
+      if (rest < left || rest > left * 2) return;
+      for (var len = 1; len <= 2; len++) {
+        if (pos + len > sg.length) continue;
+        var n = +sg.substr(pos, len);
+        if (n < 1 || n > 33) continue;
+        if (acc.length && n <= acc[acc.length - 1]) continue;
+        acc.push(n);
+        walk(pos + len, acc);
+        acc.pop();
+        if (pick) return;
       }
-      if (ok && blue >= 1 && blue <= 16) {
-        return { r: uq.sort(function (a, b) { return a - b; }), b: blue };
+    })(0, []);
+    return pick;
+  }
+  // 连字符左边那一段 → 6 个红球。行首的圈序号（①被读成 1）会在取「末尾 6 个」时自然被挤掉
+  function tkOcrReds6(seg) {
+    var toks = String(seg).match(/\d+/g) || [];
+    var flat = [];
+    toks.forEach(function (t) {
+      if (t.length <= 2) { flat.push(+t); return; }
+      if (t.length % 2 === 0) {
+        for (var i = 0; i < t.length; i += 2) flat.push(+t.substr(i, 2));
+      }
+    });
+    if (flat.length >= 6) {
+      var tail = flat.slice(flat.length - 6);
+      if (tkAsc(tail)) return tail;
+    }
+    // 号码连成一片：先剥掉行首那 0-2 位圈序号，再按 6 个数还原
+    var str = String(seg).replace(/\D/g, '');
+    if (str) {
+      for (var cut = 0; cut <= 2; cut++) {
+        var got = tkOcrSplitN(str.slice(cut), 6);
+        if (got) return got;
       }
     }
     return null;
+  }
+  // 一行文本 → 数字数组（只给「残缺行」提示用）
+  function tkOcrNums(line) {
+    var nums = [];
+    (String(line).match(/\d+/g) || []).forEach(function (sg) {
+      if (sg.length <= 2) { nums.push(+sg); return; }
+      if (sg.length % 2 === 0) {
+        for (var i = 0; i < sg.length; i += 2) nums.push(+sg.substr(i, 2));
+        return;
+      }
+      nums.push(+sg);
+    });
+    return nums;
+  }
+  // 数字流里找 6 红 + 1 蓝的窗口（只认红球升序的那个）
+  function tkOcrGroup(nums) {
+    for (var i = 0; i + 6 < nums.length; i++) {
+      var reds = nums.slice(i, i + 6);
+      if (tkNoteOK(reds, nums[i + 6])) return { r: reds, b: nums[i + 6] };
+    }
+    return null;
+  }
+  // 一行 → 一注。票面原格式「①06 10 14 19 22 29-12 [1倍]」：
+  // 连字符右边固定是蓝球，左边固定 6 个红球，所以先定蓝球、红球取末尾 6 个。
+  function tkOcrLine(line) {
+    var s = String(line);
+    var dash = -1;
+    ['-', '—', '–', '~', '·'].forEach(function (ch) {
+      var p = s.lastIndexOf(ch);
+      if (p > dash) dash = p;
+    });
+    if (dash > 0) {
+      var rb = String(s.slice(dash + 1)).match(/\d{1,2}/);
+      var blue = rb ? +rb[0] : 0;
+      if (blue >= 1 && blue <= 16) {
+        var reds = tkOcrReds6(s.slice(0, dash));
+        if (reds) return { r: reds, b: blue };
+      }
+    }
+    var nums = tkOcrNums(s);
+    if (!nums.length) return null;
+    return tkOcrGroup(nums);
+  }
+  // 一行 → 0～N 注。相机斜拍时 Vision 常把相邻两注并成一行，
+  // 所以先按连字符切成段、每段各自认（红球取该段末尾 6 个，上一注的蓝球会被自然挤掉）。
+  function tkOcrLines(line) {
+    var s = String(line), out = [], marks = [];
+    ['-', '—', '–', '~', '·'].forEach(function (ch) {
+      var p = -1;
+      while ((p = s.indexOf(ch, p + 1)) >= 0) marks.push(p);
+    });
+    marks.sort(function (a, b) { return a - b; });
+    if (marks.length > 1) {
+      var from = 0;
+      for (var i = 0; i < marks.length; i++) {
+        var seg = s.slice(from, marks[i]);
+        var rb = String(s.slice(marks[i] + 1)).match(/\d{1,2}/);
+        var blue = rb ? +rb[0] : 0;
+        from = marks[i] + 1;
+        if (blue < 1 || blue > 16) continue;
+        var reds = tkOcrReds6(seg);
+        if (reds) out.push({ r: reds, b: blue, m: tkMult(s) });
+      }
+      if (out.length) return out;
+    }
+    var one = tkOcrLine(s);
+    if (one) one.m = tkMult(s);
+    return one ? [one] : [];
+  }
+  // 行尾那个「[1倍] / 2 倍 / ×3」是投注倍数，不是号码：单独拎出来，别让它混进红蓝球
+  function tkMult(line) {
+    var s = String(line), best = 0, m;
+    var re = /(\d{1,2})\s*倍|×\s*(\d{1,2})/g;
+    while ((m = re.exec(s)) !== null) {
+      var n = +(m[1] || m[2]);
+      if (n >= 1 && n <= 99) best = n;
+    }
+    return best || 1;
   }
   // 多段识别结果 → 完整注 + 残缺行；逐行结果优先，整张结果只做兜底（避免混行拼出错注）
   function tkOcrMerge(items) {
@@ -2579,15 +2720,19 @@
     items.forEach(function (it) {
       var isBand = it.src === 'band';
       String(it.t || '').split(/\n/).forEach(function (line) {
-        var nums = tkOcrNums(line);
-        if (!nums.length) return;
-        var gp = tkOcrGroup(nums);
-        if (gp) {
-          var s = gp.r.map(pad).join(' ') + ' ' + pad(gp.b);
+        var hits = tkOcrLines(line);
+        if (hits.length) {
           var bucket = isBand ? bandOk : wholeOk;
-          if (bucket.indexOf(s) < 0) bucket.push(s);
+          hits.forEach(function (gp) {
+            var s = gp.r.map(pad).join(' ') + ' ' + pad(gp.b);
+            var mm = gp.m || 1;
+            if (mm > 1) s += ' ×' + mm;          // 倍数跟着这一注走，交给导入时拆
+            if (bucket.indexOf(s) < 0) bucket.push(s);
+          });
           return;
         }
+        var nums = tkOcrNums(line);
+        if (!nums.length) return;
         // 残缺行：只留全部数字都落在 1-33 的（挡住把日期/噪声当号码）
         var bad = nums.some(function (n) { return n < 1 || n > 33; });
         if (bad || nums.length < 5) return;
@@ -2773,14 +2918,24 @@
     var m = tkOcrMerge(items);
     state.tkOcrLines = m.ok;
     state.tkOcrRaw = m.partial;
+    // 票上印着期号就直接切到那一期，省得人再去挑
+    var issueHint = '';
+    if (j.issue) {
+      var code = String(j.issue);
+      var hit = (D.all || []).filter(function (d) { return String((d && d.code) || '') === code; })[0];
+      if (hit) { state.tkIssue = code; issueHint = '第 ' + code + ' 期'; }
+      else issueHint = '票上是第 ' + code + ' 期，本地还没这期数据';
+    }
     render();
 
     if (m.ok.length) {
       tkOcrSet({ st: 'done', n: m.ok.length, msg: '认出 ' + m.ok.length + ' 注' +
         (m.partial.length ? '，另有 ' + m.partial.length + ' 行只读到部分数字（已填在下方，补齐再导入）' : '，已自动核对（点「继续录入」可修正）') });
+      if (issueHint) toast(issueHint);
       tkAutoImport(m.ok);          // 认全了直接入票并出结果
     } else if (m.partial.length) {
       tkOcrSet({ st: 'done', n: 0, msg: '只读到 ' + m.partial.length + ' 行不完整的号码，已填在下方，补齐再导入' });
+      if (issueHint) toast(issueHint);
     } else {
       tkOcrSet({ st: 'fail', msg: '没读出号码，改用下方手动录入或粘贴' });
     }
@@ -2800,12 +2955,14 @@
     render();
   };
   window.TK_CLR = function () { state.tkR = []; state.tkB = []; render(); };
+  window.TK_MULT = function (n) { state.tkMultPick = Math.max(1, Math.min(99, +n || 1)); render(); };
   window.TK_ADD = function () {
     if (state.tkR.length < 6) return toast('红球至少选 6 个（多选就是复式）');
     if (!state.tkB.length) return toast('蓝球至少选 1 个');
     state.tkWays.push({
       r: state.tkR.slice().sort(function (a, b) { return a - b; }),
-      b: state.tkB.slice().sort(function (a, b) { return a - b; })
+      b: state.tkB.slice().sort(function (a, b) { return a - b; }),
+      m: state.tkMultPick || 1
     });
     state.tkR = []; state.tkB = [];
     render();
@@ -2836,7 +2993,7 @@
       var uniq = [];
       reds.forEach(function (n) { if (uniq.indexOf(n) < 0) uniq.push(n); });
       if (uniq.length !== 6 || !(blue >= 1 && blue <= 16)) { bad++; return; }
-      state.tkWays.push({ r: uniq.sort(function (a, b) { return a - b; }), b: blue });
+      state.tkWays.push({ r: uniq.sort(function (a, b) { return a - b; }), b: blue, m: tkMult(ln) });
       added++;
     });
     box.value = '';
@@ -3814,7 +3971,7 @@
     if (!draw) return toast('这期还没开奖');
     var lines = (state.calcText || '').split(/\n|;/).map(function (s) { return s.trim(); }).filter(Boolean);
     if (!lines.length) return toast('先把号码填进来，每行一注');
-    var rows = [], total = 0, win = 0, bad = 0;
+    var rows = [], total = 0, win = 0, bad = 0, nbets = 0, maxM = 1;
     lines.forEach(function (ln) {
       var nums = (ln.match(/\d{1,2}/g) || []).map(Number);
       var reds = nums.slice(0, 6), blue = nums.length >= 7 ? nums[6] : 0;
@@ -3824,11 +3981,14 @@
       var hitR = uq.filter(function (n) { return draw[2].indexOf(n) >= 0; }).length;
       var hitB = blue === draw[3];
       var lv = tkPrize(hitR, hitB);
-      var money = lv ? tkMoneyNum(code, lv) : 0;
-      if (lv) { win++; total += money; }
-      rows.push({ r: uq.sort(function (a, b) { return a - b; }), b: blue, hitR: hitR, hitB: hitB, lv: lv, money: money });
+      var mult = tkMult(ln);
+      var money = lv ? tkMoneyNum(code, lv) * mult : 0;
+      if (lv) { win += mult; total += money; }
+      nbets += mult;
+      if (mult > maxM) maxM = mult;
+      rows.push({ r: uq.sort(function (a, b) { return a - b; }), b: blue, m: mult, hitR: hitR, hitB: hitB, lv: lv, money: money });
     });
-    state.calcRes = { code: code, draw: draw, rows: rows, total: total, win: win, bad: bad };
+    state.calcRes = { code: code, draw: draw, rows: rows, total: total, win: win, bad: bad, nbets: nbets, maxM: maxM };
     render();
   };
   window.CALC_CLR = function () { state.calcText = ''; state.calcRes = null; render(); };
@@ -3840,11 +4000,11 @@
       h += '<button class="chip' + (d[0] === code ? ' on' : '') + '" onclick="CALC_ISSUE(\'' + d[0] + '\')">' + d[0].slice(2) + '</button>';
     });
     h += '</div></div>';
-    h += '<textarea id="calcBox" class="calc-box" rows="4" placeholder="每行一注，例如：09 11 22 27 30 33 05">' +
+    h += '<textarea id="calcBox" class="calc-box" rows="4" placeholder="每行一注，例如：09 11 22 27 30 33 05 2倍（倍数可省略）">' +
       (state.calcText || '') + '</textarea>';
     h += '<div class="tk-act"><button class="btn primary" onclick="CALC_GO()">算奖金</button>' +
       '<button class="btn" onclick="CALC_CLR()">清空</button></div>';
-    h += '<div class="tk-tip">只支持单式（6 红 + 1 蓝）逐行填写；一 / 二等奖金额取该期官方公告单注金额，没抓到显示「浮动」。</div>';
+    h += '<div class="tk-tip">只支持单式（6 红 + 1 蓝）逐行填写；行尾写「2倍」或「×2」就按倍数算奖金。一 / 二等奖金额取该期官方公告单注金额，没抓到显示「浮动」。</div>';
     h += '</div>';
 
     if (res) {
@@ -3856,9 +4016,10 @@
         h += '<div class="tk-resrow' + (r.lv ? ' win' : '') + '"><span class="tk-no">第 ' + (i + 1) + ' 注</span>' +
           '<div class="tk-nums">' + r.r.map(function (n) { return ball(n, false, 'xs'); }).join('') + ball(r.b, true, 'xs') + '</div>' +
           '<span class="tk-hit">' + r.hitR + ' 红' + (r.hitB ? ' + 蓝' : '') + '</span>' +
-          '<span class="tk-lv">' + (r.lv ? (TK_LV[r.lv] + ' · ' + (r.money ? comma(r.money) + ' 元' : '浮动')) : '未中奖') + '</span></div>';
+          '<span class="tk-lv">' + (r.lv ? (TK_LV[r.lv] + (r.m > 1 ? ' ×' + r.m + ' 倍' : '') + ' · ' + (r.money ? comma(r.money) + ' 元' : '浮动')) : '未中奖') + '</span></div>';
       });
-      h += '<div class="tk-sum"><b>' + res.rows.length + ' 注 · 中 ' + res.win + ' 注</b>' +
+      h += '<div class="tk-sum"><b>' + (res.nbets || res.rows.length) + ' 注 · 中 ' + res.win + ' 注' +
+        (res.maxM > 1 ? ' · ' + res.maxM + ' 倍' : '') + '</b>' +
         '<span>合计 ' + (res.total ? comma(res.total) + ' 元' : '0 元') + '</span></div>';
       if (res.bad) h += '<div class="tk-tip">有 ' + res.bad + ' 行格式不对（要 6 个红球 1-33 + 1 个蓝球 1-16），已跳过。</div>';
       h += '<div class="tk-tip">计算结果只作参考，实际兑奖以彩票机构公告为准。</div></div>';
@@ -4137,12 +4298,13 @@
       '<h2>' + (win ? '恭喜中奖！' : '这次没中奖') + '</h2>' +
       '<p class="tk-wamt">' + comma(res.total) + '<i>元</i></p>' +
       '<p class="tk-wsub">' + (win ? ('中 ' + res.win + ' 注' + (best ? ' · ' + TK_LV[best] : '')) : '别灰心，下期接着来') +
-      '<br>共 ' + res.n + ' 注 · 第 ' + code + ' 期</p>' +
+      '<br>共 ' + res.n + ' 注' + (res.maxM > 1 ? ' · ' + res.maxM + ' 倍' : '') + ' · 第 ' + code + ' 期</p>' +
       '<p class="tk-wnote">本次识别结果仅供参考，请以官方认定为准！</p>' +
       '<button class="tk-wmore" onclick="TK_WMORE()">核对详情<i>' + (state.tkWDrop ? '▴' : '▾') + '</i></button>';
     if (state.tkWDrop) {
       h += '<div class="tk-wdrop">' +
-        '<div class="tk-relhead">双色球 · 第 ' + code + ' 期 · 共 ' + res.n + ' 注</div>' +
+        '<div class="tk-relhead">双色球 · 第 ' + code + ' 期 · 共 ' + res.n + ' 注' +
+        (res.maxM > 1 ? ' · ' + res.maxM + ' 倍' : '') + '</div>' +
         '<div class="tk-sec"><span>- 开奖号码 -</span><div class="balls">' +
         draw[2].map(function (n) { return ball(n, false, 'sm'); }).join('') + ball(draw[3], true, 'sm') + '</div></div>' +
         '<div class="tk-sec tk-sec-own"><span>- 您的号码 -</span>';
@@ -4207,7 +4369,7 @@
       var blue = nums.length >= 7 ? nums[6] : 0, uniq = [];
       reds.forEach(function (n) { if (uniq.indexOf(n) < 0) uniq.push(n); });
       if (uniq.length === 6 && blue >= 1 && blue <= 16) {
-        state.tkWays.push({ r: uniq.sort(function (a, b) { return a - b; }), b: blue });
+        state.tkWays.push({ r: uniq.sort(function (a, b) { return a - b; }), b: blue, m: tkMult(ln) });
       }
     });
     if (!state.tkWays.length) { render(); return; }
@@ -4238,16 +4400,19 @@
   // 本票卡（录入态）：号码列表 → 请选择期数 → 开始核对 / 存进票夹
   function tkWaysCard(code, draw) {
     if (!state.tkWays.length) return '';
-    var totalBets = state.tkWays.reduce(function (a, w) { return a + tkBetCount(w); }, 0);
+    var totalBets = state.tkWays.reduce(function (a, w) { return a + tkBetCount(w) * (w.m || 1); }, 0);
+    var multi = state.tkWays.some(function (w) { return (w.m || 1) > 1; });
     var h = '<div class="card tk-card"><div class="card-h"><h3>本票 ' +
       (totalBets > state.tkWays.length ? (state.tkWays.length + ' 组 · 共 ' + totalBets + ' 注') : (state.tkWays.length + ' 注')) +
+      (multi ? ' · 含倍数' : '') +
       '</h3><span class="sub">' + (draw ? '按第 ' + code + ' 期核对' : '该期未开奖') + '</span></div><div class="tk-ways">';
     state.tkWays.forEach(function (w, i) {
-      var bs = tkBs(w), combos = tkBetCount(w);
+      var bs = tkBs(w), combos = tkBetCount(w), m = w.m || 1;
       h += '<div class="tk-way"><span class="tk-no">' + (i + 1) + '</span>' +
         '<div class="tk-nums">' + w.r.map(function (n) { return ball(n, false, 'xs'); }).join('') +
         bs.map(function (b) { return ball(b, true, 'xs'); }).join('') +
         (combos > 1 ? '<i class="tk-way-more">复式 ' + w.r.length + '+' + bs.length + ' · ' + combos + ' 注</i>' : '') +
+        (m > 1 ? '<i class="tk-way-more">' + m + ' 倍</i>' : '') +
         '</div>' +
         '<button class="tk-x" onclick="TK_DEL(' + i + ')">×</button></div>';
     });
@@ -4320,7 +4485,7 @@
             ? (res.total ? '合计 ' + comma(res.total) + ' 元' : '含浮动奖级，以官方公告为准')
             : '别灰心，福气正在蓄力中') + '</small></div>';
         h += '<div class="tk-relhead">双色球 · 第 ' + res.code + ' 期' +
-          (res.n > 1 ? ' · 共 ' + res.n + ' 注' : '') + '</div>';
+          (res.n > 1 ? ' · 共 ' + res.n + ' 注' : '') + (res.maxM > 1 ? ' · ' + res.maxM + ' 倍' : '') + '</div>';
         h += '<div class="tk-sec"><span>- 开奖号码 -</span><div class="balls">' +
           draw[2].map(function (n) { return ball(n, false, 'sm'); }).join('') + ball(draw[3], true, 'sm') + '</div></div>';
         h += '<div class="tk-sec tk-sec-own"><span>- 您的号码 -</span>';
@@ -4365,6 +4530,14 @@
       for (var j = 1; j <= 16; j++) {
         h += '<button class="pt' + (state.tkB.indexOf(j) >= 0 ? ' bsel' : '') + '" onclick="TKB(' + j + ')">' + pad(j) + '</button>';
       }
+      h += '</div></div>';
+
+      // 倍数：票面上每注后面都会跟一个「[1倍]」，倍数变了奖金也跟着变
+      var mp = state.tkMultPick || 1;
+      h += '<div class="picker"><div class="ph"><b>倍数</b><span>票上每注后面的「1 倍 / 2 倍」，按倍数算奖金</span></div><div class="pgrid">';
+      [1, 2, 3, 5, 10].forEach(function (n) {
+        h += '<button class="pt' + (mp === n ? ' sel' : '') + '" onclick="TK_MULT(' + n + ')">' + n + '</button>';
+      });
       h += '</div></div>';
 
       h += '<div class="tk-act">' +
@@ -6981,6 +7154,11 @@
     h += setRow('切换主题', '普通 / VIP / 擂台皮肤', '<button class="btn sm gray" onclick="THEME_PICK()">去切换</button>');
     h += setRow('数据与说明', '开奖数据期数、更新方法、装到手机', '<button class="btn sm gray" onclick="SET_DATA()">查看</button>');
     h += setRow('清理本机缓存', '只清浏览和弹窗记录，不动账号、会员、注单、发帖', '<button class="btn sm gray" onclick="SET_CLEAN()">清理</button>');
+    // v1172：壳里能改数据地址 —— 电脑换 IP / 换网段后，只改这一行就行，不用重装
+    if (nativeSrv()) {
+      h += setRow('数据服务地址', srvAddr() ? ('当前 ' + srvAddr()) : '还没设置，点右边填电脑上的地址',
+        '<button class="btn sm gray" onclick="XCZ_SERVER()">修改</button>');
+    }
     h += setRow('关于', '数据 ' + esc2(D.meta.total) + ' 期 · 截至 ' + esc2(D.meta.lastDate), '<span class="srow-v">' + appVer() + '</span>');
     h += '</div>';
     h += '<div class="mine-foot">设置只作用于这台设备；登录后的昵称、手机号和通知偏好会跟着账号走。</div></div>';
@@ -13396,10 +13574,18 @@ window.SET_DOC = function () {
   /* ================= 分享（右上角按钮 + 链接推导） ================= */
   // 从 127.0.0.1 / localhost 打开时，换成手机能访问的局域网地址，分享出去的链接才打得开
   var SHARE_LAN = '192.168.0.238:8899';
+  // v1172：壳里优先用「当前的数据服务地址」，电脑换 IP 后分享出去的链接不会还是旧地址
+  function shareHost() {
+    try {
+      var b = String(window.__XCZ_BASE || '');
+      if (b) return new URL(b).host;
+    } catch (e) { }
+    return SHARE_LAN;
+  }
 
   function shareURL() {
     var host = location.host;
-    if (!host || /^(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:|$)/.test(host)) host = SHARE_LAN;
+    if (!host || /^(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:|$)/.test(host)) host = shareHost();
     var path = location.pathname.replace(/index\.html$/, '');
     return location.protocol + '//' + host + path;
   }
