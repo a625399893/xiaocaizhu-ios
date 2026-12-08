@@ -1734,8 +1734,7 @@
       var show = state.ddMore ? rows : rows.slice(0, 3);
       if (!det) {
         h += '<div style="padding:12px 0;font-size:11.5px;color:var(--dim);line-height:1.7">' +
-          '这一期还没有抓取官方奖金明细（详情缓存最近 ' + (DETAIL.count || 0) + ' 期）。<br>' +
-          '运行 <b>python tools\\fetch_detail.py</b> 可补齐。</div>';
+          '这一期奖金明细官方还没发布，通常开奖后几小时内补齐，稍后再看。</div>';
       } else {
         h += '<table class="dd-tbl"><thead><tr><th>奖项</th><th>中奖条件</th><th>注数</th><th>每注金额</th></tr></thead><tbody>';
         show.forEach(function (r) {
