@@ -13776,6 +13776,18 @@ window.SET_DOC = function () {
         // v1027：回到「容器还有得滚才让位」这条（v1025 我给一级页签加了无条件让位，
         // 结果在球卡条上一滑就再也不返回，成了新的「偶尔失效」）。
         // iOS 的语义也是这样：列表滚到最左，继续右拖才开始返回手势。
+        // v1187：走势图 / 宽表这一类是「必须能双向横滚」的，一屏只放得下一半号码
+        //（33 个红球在 393 宽里只看得见 16 个）。原来按上面那条让位规则：
+        // 往左滑（要看后面的号）被滑返接管、preventDefault 把容器滚动掐死；
+        // 往右滑又因为 scrollLeft 还是 0 被判成返回，直接退出了图表页。
+        // 这里单独拎出来：起手落在图里就直接交给浏览器滚，只有最左 12px 仍归返回。
+        var hardScroll = hsHold && hsHold.classList &&
+          (hsHold.classList.contains('gridwrap') || hsHold.classList.contains('tbl-wrap'));
+        if (hardScroll && x0 > 12) {
+          swLog('  ✗ 让位：走势图/宽表，横向交给容器滚（' + (hsHold.className.split(' ')[0] || '?') +
+            ' 左' + Math.round(hsHold.scrollLeft) + 'px）');
+          on = false; hsHold = null; return;
+        }
         if (hsHold && mx > 0 && x0 > 12 && hsHold.scrollLeft > 2) {
           swLog('  ✗ 让位：横向列表还能滚（' + (hsHold.className.split(' ')[0] || '?') +
             ' 左' + Math.round(hsHold.scrollLeft) + 'px）');
