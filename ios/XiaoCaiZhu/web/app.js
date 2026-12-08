@@ -81,8 +81,13 @@
     ptsF: 'all', ptsN: 24,                             // v949 明细页：筛选档 / 已展开条数
     nickIn: '', kfMsg: '', kfCat: '会员与订单', kfNo: '',   // v700 昵称 / 客服
     tkRows: null,   // v704 互动记录
-    shrinkKind: 'hot',     // last | hot | miss
-    shrinkF: { sum: 'any', odd: 'any', big: 'any', seq: 'any' },
+    shrinkR: [], shrinkB: [], shrinkDan: [],   // 缩水过滤：自选红球 / 蓝球 / 胆码
+    shrinkSel: {},                             // 缩水过滤：16 项条件的选择（空 = 不限）
+    shrinkTolLo: '', shrinkTolHi: '',          // 容错个数区间
+    shrinkDanOn: 0,                            // 自选号码弹窗里是否在「设胆」模式
+    shrinkSheet: '', shrinkTmp: null,          // 条件底部面板的临时选择
+    shrinkExpanded: 0,                         // 结果列表是否展开
+    shrinkMissKind: 'red', shrinkMissWin: 100, // 遗漏统计：红/蓝、窗口期数
     followIdx: -1,         // 历史跟随选中的期（索引）
     wheelN: 10,            // 旋转矩阵号码池大小
     wheelRes: null,        // 旋转矩阵结果缓存
@@ -9392,17 +9397,312 @@ window.SET_DOC = function () {
   }
 
   // ------------------------------------------------ 路由
-  // ============================================ 助选工具：缩水过滤
-  function kCombs(a, k) {
-    var res = [];
-    (function rec(start, cur) {
-      if (cur.length === k) { res.push(cur.slice()); return; }
-      for (var i = start; i <= a.length - (k - cur.length); i++) { cur.push(a[i]); rec(i + 1, cur); cur.pop(); }
-    })(0, []);
+  // ============================================ 助选工具：缩水过滤（16 项条件 + 自选号码 + 结果解析）
+
+  var SH_PRIME = { 2: 1, 3: 1, 5: 1, 7: 1, 11: 1, 13: 1, 17: 1, 19: 1, 23: 1, 29: 1, 31: 1 };
+  var SH_LEVEL = ['', '一等奖', '二等奖', '三等奖', '四等奖', '五等奖', '六等奖'];
+  var shCache = { sig: '', res: null };
+  var shDrawCache = null;
+  var shPcTab = (function () {
+    var t = new Int8Array(65536);
+    for (var i = 0; i < 65536; i++) t[i] = (i & 1) + t[i >> 1];
+    return t;
+  })();
+
+  function shComb(n, k) {
+    if (k < 0 || k > n) return 0;
+    var v = 1;
+    for (var i = 0; i < k; i++) v = v * (n - i) / (i + 1);
+    return Math.round(v);
+  }
+  function shSum(r) { var s = 0; for (var i = 0; i < r.length; i++) s += r[i]; return s; }
+  function shOddN(r) { var c = 0; for (var i = 0; i < r.length; i++) if (r[i] % 2) c++; return c; }
+  function shBigN(r) { var c = 0; for (var i = 0; i < r.length; i++) if (r[i] > 16) c++; return c; }
+  function shPrimeN(r) { var c = 0; for (var i = 0; i < r.length; i++) if (SH_PRIME[r[i]]) c++; return c; }
+  function shSeqN(r) { var c = 0; for (var i = 0; i < r.length - 1; i++) if (r[i + 1] - r[i] === 1) c++; return c; }
+  function shAc(r) {
+    var dif = {}, n = 0, i, j, d;
+    for (i = 0; i < r.length; i++) for (j = i + 1; j < r.length; j++) {
+      d = r[j] - r[i];
+      if (!dif[d]) { dif[d] = 1; n++; }
+    }
+    return Math.max(0, n - (r.length - 1));
+  }
+  function shRunN(r, odd) {
+    var best = 0, cur = 0;
+    for (var i = 0; i < r.length; i++) {
+      if ((r[i] % 2) === (odd ? 1 : 0)) { cur++; if (cur > best) best = cur; } else cur = 0;
+    }
+    return best;
+  }
+  function shR012(r) {
+    var a = 0, b = 0, c = 0;
+    for (var i = 0; i < r.length; i++) { var m = r[i] % 3; if (m === 0) a++; else if (m === 1) b++; else c++; }
+    return a + ':' + b + ':' + c;
+  }
+  function shZone(r) {
+    var a = 0, b = 0, c = 0;
+    for (var i = 0; i < r.length; i++) { var n = r[i]; if (n <= 11) a++; else if (n <= 22) b++; else c++; }
+    return a + ':' + b + ':' + c;
+  }
+  function shTails(r) { var m = {}, c = 0; for (var i = 0; i < r.length; i++) { var t = r[i] % 10; if (!m[t]) { m[t] = 1; c++; } } return c; }
+
+  function shRangeOpts(a, b, step) {
+    var o = [], s, e;
+    for (s = a; s <= b; s += step) { e = Math.min(s + step - 1, b); o.push(s + '~' + e); }
+    return o;
+  }
+  function shEqOpts(a, b) { var o = []; for (var i = a; i <= b; i++) o.push(String(i)); return o; }
+  function shRatio2(n) { var o = []; for (var a = 0; a <= n; a++) o.push(a + ':' + (n - a)); return o; }
+  function shRatio3(n) {
+    var o = [];
+    for (var a = 0; a <= n; a++) for (var b = 0; b <= n - a; b++) o.push(a + ':' + b + ':' + (n - a - b));
+    return o;
+  }
+
+  var SH_C = [
+    { k: 'sum', t: '和值', d: '和值为所选红球的和，可选范围 21-183', mode: 'range', opts: shRangeOpts(21, 183, 5), get: shSum },
+    { k: 'tail', t: '和尾', d: '和值的尾号，可选范围 0-9', mode: 'eq', opts: shEqOpts(0, 9), get: function (r) { return shSum(r) % 10; } },
+    { k: 'max', t: '最大号码', d: '选号号码中最大的号码，可选范围 6-33', mode: 'eq', opts: shEqOpts(6, 33), get: function (r) { return r[r.length - 1]; } },
+    { k: 'min', t: '最小号码', d: '选号号码中最小的号码，可选范围 1-28', mode: 'eq', opts: shEqOpts(1, 28), get: function (r) { return r[0]; } },
+    { k: 'seq', t: '连号个数', d: '相邻两个号码差 1 算一组连号', mode: 'eq', opts: shEqOpts(0, 5), get: shSeqN },
+    { k: 'prime', t: '质号个数', d: '质数号码（2 3 5 7 11 13 17 19 23 29 31）的个数', mode: 'eq', opts: shEqOpts(0, 6), get: shPrimeN },
+    { k: 'ac', t: 'AC值', d: 'AC 值 = 两两差值种类数 − 5', mode: 'eq', opts: shEqOpts(0, 10), get: shAc },
+    { k: 'oddrun', t: '奇号连续', d: '按号码顺序，连续出现奇数的最长个数', mode: 'eq', opts: shEqOpts(0, 6), get: function (r) { return shRunN(r, 1); } },
+    { k: 'evenrun', t: '偶号连续', d: '按号码顺序，连续出现偶数的最长个数', mode: 'eq', opts: shEqOpts(0, 6), get: function (r) { return shRunN(r, 0); } },
+    { k: 'r012', t: '012路比', d: '选号中单个号码除 3 的余数即为 012 的值', mode: 'eq', opts: shRatio3(6), get: shR012 },
+    { k: 'big', t: '大小比', d: '大于 16 的算大号，大小个数之比', mode: 'eq', opts: shRatio2(6), get: function (r) { var b = shBigN(r); return b + ':' + (6 - b); } },
+    { k: 'odd', t: '奇偶比', d: '奇数与偶数个数之比', mode: 'eq', opts: shRatio2(6), get: function (r) { var o = shOddN(r); return o + ':' + (6 - o); } },
+    { k: 'zone', t: '三区比', d: '一区 01-11 / 二区 12-22 / 三区 23-33 的个数比', mode: 'eq', opts: shRatio3(6), get: shZone },
+    { k: 'primecomp', t: '质合比', d: '质数与合数个数之比', mode: 'eq', opts: shRatio2(6), get: function (r) { var p = shPrimeN(r); return p + ':' + (6 - p); } },
+    { k: 'tails', t: '不同尾数个数', d: '个位数字不同的个数', mode: 'eq', opts: shEqOpts(1, 6), get: shTails },
+    { k: 'span', t: '跨度', d: '选号中最大号与最小号的差', mode: 'eq', opts: shEqOpts(5, 32), get: function (r) { return r[r.length - 1] - r[0]; } }
+  ];
+
+  function shCond(k) { for (var i = 0; i < SH_C.length; i++) if (SH_C[i].k === k) return SH_C[i]; return null; }
+
+  function shInitPool() {
+    var last = D.all[D.all.length - 1], r = last[2].slice();
+    (D.txt.top10 || []).forEach(function (o) {
+      if (r.length < 12 && r.indexOf(o.num) < 0) r.push(o.num);
+    });
+    state.shrinkR = r.sort(function (a, b) { return a - b; });
+    state.shrinkB = [last[3]];
+    state.shrinkDan = [];
+    state.shrinkSel = {};
+    state.shrinkTolLo = '';
+    state.shrinkTolHi = '';
+  }
+
+  function shTolRange() {
+    var lo = state.shrinkTolLo, hi = state.shrinkTolHi;
+    var a = (lo === '' || lo == null) ? 0 : +lo;
+    var b = (hi === '' || hi == null) ? 0 : +hi;
+    if (state.shrinkTolLo === '' && state.shrinkTolHi === '') return [0, 0];
+    if (state.shrinkTolLo === '' && b) return [0, b];
+    if (a && state.shrinkTolHi === '') return [a, 6];
+    return [Math.min(a, b), Math.max(a, b)];
+  }
+
+  function shRedCount() {
+    var R = state.shrinkR.length, Dn = (state.shrinkDan || []).length;
+    return shComb(R - Dn, 6 - Dn);
+  }
+  function shTicketCount() { return shRedCount() * ((state.shrinkB || []).length); }
+
+  function shRedCombos() {
+    var R = state.shrinkR, dan = state.shrinkDan || [];
+    if (dan.length) {
+      var need = 6 - dan.length;
+      var drag = R.filter(function (n) { return dan.indexOf(n) < 0; });
+      return kCombs(drag, need).map(function (c) { return dan.concat(c).sort(function (a, b) { return a - b; }); });
+    }
+    return kCombs(R, 6);
+  }
+
+  function shCalc() {
+    if (!D || !state.shrinkR || state.shrinkR.length < 6 || !(state.shrinkB || []).length) return null;
+    var sig;
+    try { sig = JSON.stringify([state.shrinkR, state.shrinkDan, state.shrinkB, state.shrinkSel, state.shrinkTolLo, state.shrinkTolHi]); } catch (e) { sig = ''; }
+    if (shCache.sig === sig && shCache.res) return shCache.res;
+
+    var reds = shRedCombos(), B = state.shrinkB, sel = state.shrinkSel || {}, tol = shTolRange();
+    var keep = [], i, j, q, c, s, m, hit, seg;
+    for (i = 0; i < reds.length; i++) {
+      var r = reds[i], fails = 0;
+      for (j = 0; j < SH_C.length; j++) {
+        c = SH_C[j]; s = sel[c.k];
+        if (!s || !s.length) continue;
+        m = c.get(r); hit = false;
+        for (q = 0; q < s.length; q++) {
+          if (c.mode === 'range') { seg = s[q].split('~'); if (m >= +seg[0] && m <= +seg[1]) { hit = true; break; } }
+          else if (String(m) === s[q]) { hit = true; break; }
+        }
+        if (!hit) fails++;
+      }
+      if (fails >= tol[0] && fails <= tol[1]) keep.push(r);
+    }
+    var list = [], cap = 300;
+    for (i = 0; i < keep.length && list.length < cap; i++) {
+      for (j = 0; j < B.length && list.length < cap; j++) list.push([keep[i], B[j]]);
+    }
+    var res = {
+      reds: keep, blue: B, total: reds.length * B.length, keptN: keep.length * B.length,
+      redAll: reds.length, list: list, prize: null
+    };
+    shCache = { sig: sig, res: res };
     return res;
   }
 
-  function shrinkPoolList(kind) {
+  function shMaskOf(r) {
+    var lo = 0, hi = 0, v;
+    for (var i = 0; i < r.length; i++) { v = r[i]; if (v <= 16) lo |= 1 << (v - 1); else hi |= 1 << (v - 17); }
+    return [lo, hi];
+  }
+  function shLevel(rh, bh) {
+    if (rh === 6) return bh ? 1 : 2;
+    if (rh === 5) return bh ? 3 : 4;
+    if (rh === 4) return bh ? 4 : 5;
+    if (rh === 3) return bh ? 5 : 0;
+    if (rh === 2 && bh) return 6;
+    if (rh === 1 && bh) return 6;
+    if (rh === 0 && bh) return 6;
+    return 0;
+  }
+  function shDrawIndex() {
+    if (shDrawCache) return shDrawCache;
+    var o = [];
+    for (var i = 0; i < D.all.length; i++) {
+      var d = D.all[i], m = shMaskOf(d[2]);
+      o.push({ i: d[0], lo: m[0], hi: m[1], b: d[3], nums: d[2].map(pad).join(' ') + ' + ' + pad(d[3]) });
+    }
+    shDrawCache = o;
+    return o;
+  }
+
+  // 历史中奖概况：过滤后的注（最多取 800 注）逐期对历史开奖
+  function shPrize(res) {
+    if (res.prize) return res.prize;
+    var list = res.list, LIM = 800, i, j, t, d, dw, tk;
+    var cand = [];
+    for (i = 0; i < res.reds.length && cand.length < LIM; i++) {
+      for (j = 0; j < res.blue.length && cand.length < LIM; j++) cand.push([res.reds[i], res.blue[j]]);
+    }
+    var idx = shDrawIndex(), cnt = [0, 0, 0, 0, 0, 0, 0], last = [null, null, null, null, null, null, null];
+    var total = 0;
+    for (t = 0; t < cand.length; t++) {
+      tk = cand[t];
+      var mk = shMaskOf(tk[0]);
+      for (d = idx.length - 1; d >= 0; d--) {
+        dw = idx[d];
+        var hits = shPcTab[mk[0] & dw.lo] + shPcTab[mk[1] & dw.hi];
+        var lv = shLevel(hits, tk[1] === dw.b ? 1 : 0);
+        if (lv) {
+          cnt[lv]++; total++;
+          if (!last[lv] || dw.i > last[lv].i) last[lv] = dw;
+        }
+      }
+    }
+    res.prize = { cnt: cnt, last: last, total: total, n: cand.length, capped: res.keptN > cand.length, draws: idx.length };
+    return res.prize;
+  }
+
+  // 遗漏统计（近 win 期）
+  function shMissRows(kind, win) {
+    var pool = kind === 'blue' ? state.shrinkB : state.shrinkR;
+    var all = D.all, rows = [], start = Math.max(0, all.length - win);
+    for (var p = 0; p < pool.length; p++) {
+      var n = pool[p], gaps = [], g = 0;
+      for (var k = start; k < all.length; k++) {
+        var hit = kind === 'blue' ? (all[k][3] === n) : (all[k][2].indexOf(n) >= 0);
+        if (hit) { gaps.push(0); g = 0; } else { g++; gaps.push(g); }
+      }
+      var cur = gaps.length ? gaps[gaps.length - 1] : 0;
+      var prev = gaps.length > 1 ? gaps[gaps.length - 2] : 0;
+      var hits = 0, mx = 0;
+      for (var z = 0; z < gaps.length; z++) { if (gaps[z] === 0) hits++; if (gaps[z] > mx) mx = gaps[z]; }
+      var avg = hits ? (gaps.length - hits) / hits : win;
+      rows.push({ n: n, cur: cur, prev: prev, avg: avg, max: mx, gaps: gaps.slice(-20) });
+    }
+    rows.sort(function (a, b) { return b.cur - a.cur; });
+    return rows.slice(0, 6);
+  }
+
+  function shSpark(gaps) {
+    var h = '<span class="sh-spk">', mx = 1;
+    for (var i = 0; i < gaps.length; i++) if (gaps[i] > mx) mx = gaps[i];
+    for (var j = 0; j < gaps.length; j++) {
+      if (!gaps[j]) h += '<i class="hit"></i>';
+      else h += '<i style="height:' + (3 + Math.round(gaps[j] / mx * 9)) + 'px"></i>';
+    }
+    return h + '</span>';
+  }
+
+  // ===== 条件底部面板 =====
+  function shSheetOpen(k) {
+    var c = shCond(k);
+    if (!c) return;
+    SHS_CLOSE();
+    state.shrinkSheet = k;
+    state.shrinkTmp = ((state.shrinkSel || {})[k] || []).slice();
+    var m = document.createElement('div');
+    m.id = 'shSheetMask';
+    m.className = 'sh-mask sh-mask-sheet';
+    m.innerHTML = '<div class="sh-sheet sh-condsheet">' +
+      '<div class="sh-sh-h"><b>' + c.t + '</b><div class="sh-sh-btns">' +
+      '<button class="sh-inv" onclick="SHS_INV()">反选</button>' +
+      '<button class="sh-x" onclick="SHS_CLOSE()">×</button></div></div>' +
+      '<div class="sh-sh-d">' + c.d + '</div>' +
+      '<div class="sh-optgrid" id="shOptGrid">' +
+      c.opts.map(function (v) {
+        return '<button class="sh-opt' + (state.shrinkTmp.indexOf(v) >= 0 ? ' on' : '') + '" data-v="' + v + '" onclick="SHS_TGL(this)">' + v + '</button>';
+      }).join('') +
+      '</div>' +
+      '<div class="sh-sh-f"><button onclick="SHS_CLR()">清空</button><i></i><button class="ok" onclick="SHS_OK()">确定</button></div>' +
+      '</div>';
+    m.addEventListener('click', function (e) { if (e.target === m) SHS_CLOSE(); });
+    document.body.appendChild(m);
+  }
+  window.SHS_OPEN = function (k) { shSheetOpen(k); };
+  window.SHS_CLOSE = function () {
+    var m = document.getElementById('shSheetMask');
+    if (m) m.remove();
+    state.shrinkSheet = '';
+    state.shrinkTmp = null;
+  };
+  window.SHS_TGL = function (el) {
+    var v = el.getAttribute('data-v'), t = state.shrinkTmp || [], i = t.indexOf(v);
+    if (i >= 0) { t.splice(i, 1); el.classList.remove('on'); }
+    else { t.push(v); el.classList.add('on'); }
+    state.shrinkTmp = t;
+  };
+  window.SHS_CLR = function () {
+    state.shrinkTmp = [];
+    var g = document.getElementById('shOptGrid');
+    if (g) g.querySelectorAll('.sh-opt').forEach(function (b) { b.classList.remove('on'); });
+  };
+  window.SHS_INV = function () {
+    var c = shCond(state.shrinkSheet);
+    if (!c) return;
+    var t = state.shrinkTmp || [];
+    var nt = c.opts.filter(function (v) { return t.indexOf(v) < 0; });
+    state.shrinkTmp = nt;
+    var g = document.getElementById('shOptGrid');
+    if (g) g.querySelectorAll('.sh-opt').forEach(function (b) {
+      b.classList.toggle('on', nt.indexOf(b.getAttribute('data-v')) >= 0);
+    });
+  };
+  window.SHS_OK = function () {
+    var k = state.shrinkSheet;
+    if (!k) return;
+    state.shrinkSel = state.shrinkSel || {};
+    state.shrinkSel[k] = (state.shrinkTmp || []).slice();
+    SHS_CLOSE();
+    render();
+  };
+
+  // 原来的三个快捷号码池：保留下来，放进自选弹窗当一键填充
+  function shPoolList(kind) {
     var arr;
     if (kind === 'miss') {
       var cur = D.stats.miss.cur, list = [];
@@ -9422,84 +9722,358 @@ window.SET_DOC = function () {
     }
     return arr.sort(function (a, b) { return a - b; });
   }
+  window.SHN_QUICK = function (k) {
+    state.shrinkR = shPoolList(k);
+    state.shrinkDan = [];
+    state.shrinkDanOn = 0;
+    if (!(state.shrinkB || []).length) state.shrinkB = [D.all[D.all.length - 1][3]];
+    shNumSync();
+  };
 
-  function seqPairs(r) {
-    var c = 0;
-    for (var i = 0; i < 5; i++) if (r[i + 1] - r[i] === 1) c++;
-    return c;
-  }
-
-  function shrinkMatch(r) {
-    var f = state.shrinkF, sum = 0, odd = 0, big = 0;
-    for (var i = 0; i < 6; i++) {
-      sum += r[i];
-      if (r[i] % 2) odd++;
-      if (r[i] > 16) big++;
-    }
-    if (f.sum === '90-119' && !(sum >= 90 && sum <= 119)) return false;
-    if (f.sum === '100-109' && !(sum >= 100 && sum <= 109)) return false;
-    if (f.odd === '3:3' && odd !== 3) return false;
-    if (f.odd === '42' && odd !== 4 && odd !== 2) return false;
-    if (f.big === '3:3' && big !== 3) return false;
-    if (f.big === '42' && big !== 4 && big !== 2) return false;
-    var s = seqPairs(r);
-    if (f.seq === '0' && s > 0) return false;
-    if (f.seq === '1' && s < 1) return false;
-    return true;
-  }
-
-  function fRow(key, label, opts) {
-    var h = '<div class="frow"><span class="flab">' + label + '</span><div class="chips">';
-    opts.forEach(function (o) {
-      var on = (state.shrinkF[key] || 'any') === o[0];
-      h += '<button class="chip fchip' + (on ? ' on' : '') + '" onclick="FILT(\'' + key + '\',\'' + o[0] + '\')">' + o[1] + '</button>';
-    });
-    return h + '</div></div>';
-  }
-
-  function viewShrink() {
-    var pool = shrinkPoolList(state.shrinkKind);
-    var all = kCombs(pool, 6);
-    var keep = [];
-    for (var i = 0; i < all.length; i++) if (shrinkMatch(all[i])) keep.push(all[i]);
-
-    var h = '<div class="card"><div class="card-h"><h3>号码池</h3><span class="sub">' + pool.length +
-      ' 个 · 全组合 C(' + pool.length + ',6)= ' + comma(all.length) + ' 注</span></div>' +
-      '<div class="pool">' + pool.map(function (n) { return ball(n, false, 'xs'); }).join('') + '</div>' +
-      '<div class="chips" style="margin-top:9px">' +
-      '<button class="chip' + (state.shrinkKind === 'last' ? ' on' : '') + '" onclick="SKIND(\'last\')">上期 6 红 + AI 前 6</button>' +
-      '<button class="chip' + (state.shrinkKind === 'hot' ? ' on' : '') + '" onclick="SKIND(\'hot\')">历史最热 12</button>' +
-      '<button class="chip' + (state.shrinkKind === 'miss' ? ' on' : '') + '" onclick="SKIND(\'miss\')">遗漏最久 12</button>' +
-      '</div></div>';
-
-    h += '<div class="card"><div class="card-h"><h3>过滤条件</h3><span class="sub">条件越严，注数越少</span></div>';
-    h += fRow('sum', '和值', [['any', '不限'], ['90-119', '90-119（最密）'], ['100-109', '100-109']]);
-    h += fRow('odd', '奇偶比', [['any', '不限'], ['3:3', '3:3'], ['42', '4:2 或 2:4']]);
-    h += fRow('big', '大小比', [['any', '不限'], ['3:3', '3:3'], ['42', '4:2 或 2:4']]);
-    h += fRow('seq', '连号', [['any', '不限'], ['1', '至少 1 组'], ['0', '不要连号']]);
-    h += '</div>';
-
-    h += '<div class="stats" style="margin-bottom:10px">' +
-      '<div class="stat"><i class="red">' + comma(keep.length) + '</i><s>过滤后保留注数</s></div>' +
-      '<div class="stat"><i>' + pct(all.length ? keep.length / all.length : 0, 1) + '</i><s>占全组合</s></div>' +
-      '<div class="stat"><i>' + comma((all.length - keep.length)) + '</i><s>被滤掉</s></div>' +
+  // ===== 自选号码弹窗 =====
+  function shNumHTML() {
+    var R = state.shrinkR || [], B = state.shrinkB || [], Dn = state.shrinkDan || [];
+    var h = '<div class="sh-sheet sh-numsheet">' +
+      '<div class="sh-sh-h"><b>自选号码</b><button class="sh-x" onclick="SHN_CLOSE()">×</button></div>' +
+      '<div class="sh-quick"><button onclick="SHN_QUICK(\'last\')">上期 6 红 + AI 前 6</button>' +
+      '<button onclick="SHN_QUICK(\'hot\')">历史最热 12</button>' +
+      '<button onclick="SHN_QUICK(\'miss\')">遗漏最久 12</button></div>' +
+      '<div class="sh-num-sec"><div class="sh-numh"><b class="red">红球区</b><span>请至少选择 6 个号码</span>' +
+      '<button class="sh-danb' + (state.shrinkDanOn ? ' on' : '') + '" onclick="SHN_DAN()">' + (state.shrinkDanOn ? '标胆中' : '设胆') + '</button>' +
+      '<div class="sh-mini2"><button onclick="SHN_INV(\'r\')">反选</button><button onclick="SHN_ALL(\'r\')">全选</button></div></div>' +
+      '<div class="sh-ngrid" id="shGridR">';
+    for (var i = 1; i <= 33; i++) h += '<button class="pt" data-n="' + i + '" onclick="SHN_TOG(\'r\',this)">' + pad(i) + '</button>';
+    h += '</div></div>';
+    h += '<div class="sh-num-sec"><div class="sh-numh"><b class="blue">蓝球区</b><span>请至少选择 1 个号码</span>' +
+      '<div class="sh-mini2"><button onclick="SHN_INV(\'b\')">反选</button><button onclick="SHN_ALL(\'b\')">全选</button></div></div>' +
+      '<div class="sh-ngrid" id="shGridB">';
+    for (var j = 1; j <= 16; j++) h += '<button class="pt" data-n="' + j + '" onclick="SHN_TOG(\'b\',this)">' + pad(j) + '</button>';
+    h += '</div></div>';
+    h += '<div class="sh-num-f"><button class="sh-clr" onclick="SHN_CLR()">清空</button>' +
+      '<div class="sh-num-sum" id="shNumSum"></div>' +
+      '<button class="sh-num-ok" onclick="SHN_OK()">添加过滤</button></div>' +
       '</div>';
+    return h;
+  }
+  function shNumSync() {
+    var m = document.getElementById('shNumMask');
+    if (!m) return;
+    var R = state.shrinkR || [], B = state.shrinkB || [], Dn = state.shrinkDan || [];
+    m.querySelectorAll('#shGridR .pt').forEach(function (b) {
+      var n = +b.getAttribute('data-n'), inR = R.indexOf(n) >= 0, inD = Dn.indexOf(n) >= 0;
+      b.className = 'pt' + (inD ? ' sel dn' : (inR ? ' sel' : ''));
+    });
+    m.querySelectorAll('#shGridB .pt').forEach(function (b) {
+      var n = +b.getAttribute('data-n');
+      b.className = 'pt' + (B.indexOf(n) >= 0 ? ' bsel' : '');
+    });
+    var nb = shTicketCount();
+    var sum = document.getElementById('shNumSum');
+    if (sum) sum.innerHTML = '已选 <b>' + nb + '</b> 注 共 <b>' + comma(nb * 2) + '</b> 元' +
+      '<s>红 ' + R.length + (Dn.length ? '（胆 ' + Dn.length + '）' : '') + ' × 蓝 ' + B.length + '</s>';
+    var danb = m.querySelector('.sh-danb');
+    if (danb) { danb.className = 'sh-danb' + (state.shrinkDanOn ? ' on' : ''); danb.textContent = state.shrinkDanOn ? '标胆中' : '设胆'; }
+  }
+  window.SHN_OPEN = function () {
+    SHN_CLOSE();
+    if (!state.shrinkR || !state.shrinkR.length) shInitPool();
+    var m = document.createElement('div');
+    m.id = 'shNumMask';
+    m.className = 'sh-mask sh-mask-num';
+    m.innerHTML = shNumHTML();
+    m.addEventListener('click', function (e) { if (e.target === m) SHN_CLOSE(); });
+    document.body.appendChild(m);
+    shNumSync();
+  };
+  window.SHN_CLOSE = function () {
+    var m = document.getElementById('shNumMask');
+    if (m) m.remove();
+    state.shrinkDanOn = 0;
+  };
+  window.SHN_TOG = function (k, el) {
+    var n = +el.getAttribute('data-n');
+    if (k === 'r') {
+      var dan = state.shrinkDan || [];
+      if (state.shrinkDanOn) {
+        var di = dan.indexOf(n);
+        if (di >= 0) dan.splice(di, 1);
+        else if (dan.length >= 5) { toast('胆码最多 5 个'); return; }
+        else if (state.shrinkR.indexOf(n) < 0) { dan.push(n); state.shrinkR.push(n); }
+        else dan.push(n);
+        state.shrinkDan = dan.sort(function (a, b) { return a - b; });
+        state.shrinkR = state.shrinkR.slice().sort(function (a, b) { return a - b; });
+      } else {
+        var ri = state.shrinkR.indexOf(n);
+        if (ri >= 0) { state.shrinkR.splice(ri, 1); var x = state.shrinkDan.indexOf(n); if (x >= 0) state.shrinkDan.splice(x, 1); }
+        else if (state.shrinkR.length >= 22) { toast('红球最多选 22 个，多了算不动'); return; }
+        else state.shrinkR.push(n);
+        state.shrinkR = state.shrinkR.sort(function (a, b) { return a - b; });
+      }
+    } else {
+      var bi = state.shrinkB.indexOf(n);
+      if (bi >= 0) state.shrinkB.splice(bi, 1);
+      else if (state.shrinkB.length >= 4) { toast('蓝球最多选 4 个'); return; }
+      else state.shrinkB.push(n);
+      state.shrinkB = state.shrinkB.sort(function (a, b) { return a - b; });
+    }
+    shNumSync();
+  };
+  window.SHN_DAN = function () { state.shrinkDanOn = state.shrinkDanOn ? 0 : 1; shNumSync(); };
+  window.SHN_ALL = function (k) {
+    if (k === 'r') { state.shrinkR = []; for (var i = 1; i <= 22; i++) state.shrinkR.push(i); }
+    else { state.shrinkB = []; for (var j = 1; j <= 4; j++) state.shrinkB.push(j); }
+    shNumSync();
+  };
+  window.SHN_INV = function (k) {
+    if (k === 'r') {
+      var nr = [];
+      for (var i = 1; i <= 33; i++) if (state.shrinkR.indexOf(i) < 0 && nr.length < 22) nr.push(i);
+      state.shrinkR = nr; state.shrinkDan = [];
+    } else {
+      var nb = [];
+      for (var j = 1; j <= 16; j++) if (state.shrinkB.indexOf(j) < 0 && nb.length < 4) nb.push(j);
+      state.shrinkB = nb;
+    }
+    shNumSync();
+  };
+  window.SHN_CLR = function () { state.shrinkR = []; state.shrinkB = []; state.shrinkDan = []; shNumSync(); };
+  window.SHN_OK = function () {
+    var R = state.shrinkR.length, Dn = state.shrinkDan.length, B = state.shrinkB.length;
+    if (R - Dn < 6 - Dn || R < 6) { toast('红球至少选 6 个'); return; }
+    if (!B) { toast('蓝球至少选 1 个'); return; }
+    if (shTicketCount() > 200000) { toast('注数太多，红球控制在 22 个以内'); return; }
+    state.shrinkDanOn = 0;
+    SHN_CLOSE();
+    render();
+  };
 
-    if (!keep.length) {
-      h += '<div class="card" style="text-align:center;color:var(--dim);padding:26px 14px">条件太严，一条都不剩——放宽一项再试</div></div>';
+  window.SH_TOL = function (k, v) { if (k === 'lo') state.shrinkTolLo = v; else state.shrinkTolHi = v; render(); };
+  window.SH_GO = function () {
+    shCache = { sig: '', res: null };
+    render();
+    try {
+      var el = document.getElementById('shRes');
+      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } catch (e) { }
+  };
+  window.SH_EXP = function () {
+    state.shrinkExpanded = !state.shrinkExpanded;
+    render();
+    if (state.shrinkExpanded) {
+      try {
+        var el = document.getElementById('shRes');
+        if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      } catch (e) { }
+    }
+  };
+  window.SH_MK = function (k) { state.shrinkMissKind = k; render(); };
+  window.SH_MW = function (w) { state.shrinkMissWin = +w; render(); };
+  window.SH_PRESET = function () {
+    var g = null;
+    try { g = JSON.parse(localStorage.getItem('ssq_sh_grp') || 'null'); } catch (e) { }
+    if (g && g.sel && Object.keys(g.sel).length) {
+      state.shrinkSel = g.sel;
+      state.shrinkTolLo = g.tolLo;
+      state.shrinkTolHi = g.tolHi;
+      render();
+      toast('已套用存下的常用条件组');
+      return;
+    }
+    var sum = shRangeOpts(90, 119, 5);
+    state.shrinkSel = {
+      sum: sum,
+      odd: ['3:3', '4:2', '2:4'],
+      big: ['3:3', '4:2', '2:4'],
+      seq: ['1']
+    };
+    state.shrinkTolLo = 0; state.shrinkTolHi = 0;
+    render();
+    toast('已套用常用条件');
+  };
+  window.SH_SAVEGRP = function () {
+    var g = { sel: state.shrinkSel, tolLo: state.shrinkTolLo, tolHi: state.shrinkTolHi, t: Date.now() };
+    try { localStorage.setItem('ssq_sh_grp', JSON.stringify(g)); } catch (e) { }
+    toast('已存为常用条件组');
+  };
+  window.SH_COPY = function () {
+    var res = shCache.res;
+    if (!res) return;
+    var lines = [], i, j, n = 0;
+    for (i = 0; i < res.reds.length && n < 500; i++) for (j = 0; j < res.blue.length && n < 500; j++) {
+      n++;
+      lines.push('第' + n + '组 ' + res.reds[i].map(pad).join(' ') + ' + ' + pad(res.blue[j]));
+    }
+    var txt = lines.join('\n');
+    var done = function () { toast('已复制 ' + n + ' 组号码'); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(done, function () { shCopyOld(txt, done); }); }
+      else shCopyOld(txt, done);
+    } catch (e) { shCopyOld(txt, done); }
+  };
+  window.SH_CPG = function (i) {
+    var res = shCache.res, t = res && res.list[i];
+    if (!t) return;
+    var txt = '第' + (i + 1) + '组 ' + t[0].map(pad).join(' ') + ' + ' + pad(t[1]);
+    var done = function () { toast('已复制第' + (i + 1) + '组'); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(done, function () { shCopyOld(txt, done); }); }
+      else shCopyOld(txt, done);
+    } catch (e) { shCopyOld(txt, done); }
+  };
+  function shCopyOld(txt, done) {
+    var ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) { }
+    ta.remove(); done && done();
+  }
+  window.SH_SAVE = function () {
+    var res = shCache.res;
+    if (!res || !res.keptN) { toast('还没有可保存的号码'); return; }
+    var list = [], cap = 5000, i, j;
+    for (i = 0; i < res.reds.length && list.length < cap; i++) {
+      for (j = 0; j < res.blue.length && list.length < cap; j++) list.push({ r: res.reds[i], b: res.blue[j] });
+    }
+    var obj = { t: Date.now(), issue: D.meta.next, n: res.keptN, list: list };
+    try {
+      var old = JSON.parse(localStorage.getItem('ssq_shrink_saved') || '[]') || [];
+      old.unshift(obj);
+      localStorage.setItem('ssq_shrink_saved', JSON.stringify(old.slice(0, 10)));
+    } catch (e) { }
+    toast('已保存 ' + comma(list.length) + ' 注（本机）' +
+      (res.keptN > list.length ? '，共 ' + comma(res.keptN) + ' 注，先存前 5000' : ''));
+  };
+  function shKillPops() {
+    var a = document.getElementById('shNumMask'); if (a) a.remove();
+    var b = document.getElementById('shSheetMask'); if (b) b.remove();
+  }
+
+  // ===== 页面 =====
+  function viewShrink() {
+    if (!state.shrinkR || !state.shrinkR.length) shInitPool();
+    if (!state.shrinkSel) state.shrinkSel = {};
+    var R = state.shrinkR, B = state.shrinkB || [], dan = state.shrinkDan || [];
+    var total = shTicketCount(), over = total > 200000;
+
+    var h = '<div class="card"><div class="card-h"><h3>已选号码</h3>' +
+      '<button class="sh-mini" onclick="SHN_OPEN()">修改号码 ›</button></div>' +
+      '<div class="pool">' +
+      R.filter(function (n) { return dan.indexOf(n) < 0; }).map(function (n) { return ball(n, false, 'sm'); }).join('') +
+      dan.map(function (n) { return ball(n, false, 'sm dn'); }).join('') +
+      B.map(function (n) { return ball(n, true, 'sm'); }).join('') +
+      '</div>' +
+      '<div class="sh-pooltip">红 ' + R.length + ' 个' + (dan.length ? '（胆 ' + dan.length + '）' : '') + ' × 蓝 ' + B.length +
+      ' 个 · 全组合 ' + comma(total) + ' 注 · ' + comma(total * 2) + ' 元</div></div>';
+
+    h += '<div class="card"><div class="card-h"><h3>过滤条件</h3>' +
+      '<button class="sh-mini" onclick="SH_PRESET()">使用常用条件</button></div><div class="sh-condgrid">';
+    SH_C.forEach(function (c) {
+      var sel = state.shrinkSel[c.k] || [];
+      h += '<button class="sh-conbtn' + (sel.length ? ' on' : '') + '" onclick="SHS_OPEN(\'' + c.k + '\')">' + c.t +
+        (sel.length ? '<i class="sh-badge">' + sel.length + '</i>' : '') + '</button>';
+    });
+    h += '</div><button class="sh-addcomm" onclick="SH_SAVEGRP()">+ 添加为常用条件组</button></div>';
+
+    h += '<div class="card"><div class="card-h"><h3>容错个数</h3><span class="sub">允许多条条件不满足</span></div>' +
+      '<div class="sh-tol"><select onchange="SH_TOL(\'lo\',this.value)">' + shTolOpts(state.shrinkTolLo) + '</select>' +
+      '<span>≤ 容错个数 ≤</span><select onchange="SH_TOL(\'hi\',this.value)">' + shTolOpts(state.shrinkTolHi) + '</select></div>' +
+      '<div class="sh-pooltip">填 0 表示条条都要满足；放宽后按「错几条还能留」来算</div></div>';
+
+    h += '<button class="sh-go" onclick="SH_GO()">立即过滤</button>';
+
+    if (over) {
+      h += '<div class="card" style="text-align:center;color:var(--dim);padding:22px 14px">号码池太大（' + comma(total) +
+        ' 注），先把红球减到 22 个以内再算，免得手机卡住</div>';
       return h;
     }
 
-    h += '<div class="sec-title">保留的前 ' + Math.min(12, keep.length) + ' 注</div><div class="card" style="padding:8px 10px">';
-    keep.slice(0, 12).forEach(function (r, i) {
-      var sum = r.reduce(function (a, b) { return a + b; }, 0);
-      h += '<div class="note"><div class="idx">' + pad(i + 1) + '</div>' +
-        '<div class="bwrap">' + r.map(function (n) { return ball(n, false, 'xs'); }).join('') + '</div>' +
-        '<div class="mono" style="font-size:9.5px;color:var(--dim2);flex:0 0 62px;text-align:right">和 ' + sum + ' · 跨 ' + (r[5] - r[0]) + '</div></div>';
+    var res = shCalc();
+    if (!res) {
+      h += '<div class="card" style="text-align:center;color:var(--dim);padding:22px 14px">先选够 6 个红球、1 个蓝球</div>';
+      return h;
+    }
+
+    h += '<div class="stats" style="margin:10px 0"><div class="stat"><i class="red">' + comma(res.keptN) + '</i><s>过滤后保留注数</s></div>' +
+      '<div class="stat"><i>' + pct(res.total ? res.keptN / res.total : 0, 1) + '</i><s>占全组合</s></div>' +
+      '<div class="stat"><i>' + comma(res.total - res.keptN) + '</i><s>被滤掉</s></div></div>';
+
+    if (!res.keptN) {
+      h += '<div class="card" style="text-align:center;color:var(--dim);padding:26px 14px">条件太严，一条都不剩——放宽一项或加容错再试</div>';
+      return h;
+    }
+
+    var cut = res.total - res.keptN;
+    h += '<div id="shRes"><div class="sh-res-banner"><i class="sh-ok">✓</i><span>本次服务过滤前 <b>' + comma(res.total) +
+      '</b> 注，过滤后 <b>' + comma(res.keptN) + '</b> 注，过滤 <b>' + comma(cut) + '</b> 注，为您节约 <b>' + comma(cut * 2) + ' 元</b>。</span></div>';
+
+    // 分组票据卡
+    var showN = state.shrinkExpanded ? Math.min(res.list.length, 200) : Math.min(3, res.list.length);
+    h += '<div class="sh-ticket"><div class="sh-tk-top"></div>';
+    for (var i = 0; i < showN; i++) {
+      var t = res.list[i];
+      h += '<div class="sh-grow"><span class="sh-gno">第' + (i + 1) + '组</span>' +
+        '<div class="sh-gballs">' + t[0].map(function (n) { return ball(n, false, 'xs'); }).join('') + ball(t[1], true, 'xs') + '</div>' +
+        '<button class="sh-dots" onclick="SH_CPG(' + i + ')">···</button></div>';
+    }
+    if (res.keptN > showN) {
+      h += '<button class="sh-more" onclick="SH_EXP()">' + (state.shrinkExpanded ? '收起号码 ⌃' : '查看剩余 ' + comma(res.keptN - 3) + ' 组号码 ⌄') + '</button>';
+    }
+    if (state.shrinkExpanded && res.keptN > 200) {
+      h += '<div class="sh-pooltip" style="text-align:center;padding:8px 0 2px">列表里最多展开 200 组，一共 ' + comma(res.keptN) + ' 组</div>';
+    }
+    h += '<div class="sh-tk-btm"></div></div>';
+
+    // 号码解析 / 历史中奖概况
+    var pz = shPrize(res);
+    h += '<div class="sh-parse-h"><b>号码解析</b><button onclick="SH_COPY()">复制全部</button></div>';
+    h += '<div class="card sh-pycard"><div class="sh-h3">历史中奖概况</div>' +
+      '<div class="sh-pysub">此号码在最近的 <b class="or">' + pz.draws + '</b> 次开奖中，共中过 <b class="or">' + comma(pz.total) + '</b> 次' +
+      (pz.capped ? '（按前 ' + pz.n + ' 注统计）' : '') + '</div>' +
+      '<table class="sh-tbl sh-tblp"><colgroup><col style="width:22%"><col style="width:15%"><col style="width:20%"><col style="width:43%"></colgroup>' +
+      '<thead><tr><th>奖级</th><th>次数</th><th>最近开奖</th><th>当期开奖号码</th></tr></thead><tbody>';
+    for (var lv = 1; lv <= 6; lv++) {
+      var lastd = pz.last[lv];
+      h += '<tr><td>' + SH_LEVEL[lv] + '</td><td class="num">' + comma(pz.cnt[lv]) + '</td>' +
+        '<td class="num">' + (lastd ? lastd.i : '-') + '</td>' +
+        '<td class="sh-nums">' + (lastd ? lastd.nums : '-') + '</td></tr>';
+    }
+    h += '</tbody></table></div>';
+
+    // 遗漏统计
+    var mk = state.shrinkMissKind === 'blue' ? 'blue' : 'red';
+    var win = state.shrinkMissWin || 100;
+    var rows = shMissRows(mk, win);
+    h += '<div class="card sh-pycard"><div class="sh-mshead"><div class="sh-h3">遗漏统计</div>' +
+      '<select class="sh-msel" onchange="SH_MW(this.value)">' +
+      [100, 200, 300, 500].map(function (w) { return '<option value="' + w + '"' + (w === win ? ' selected' : '') + '>' + w + '期</option>'; }).join('') +
+      '</select><div class="sh-mtabs"><button class="' + (mk === 'red' ? 'on' : '') + '" onclick="SH_MK(\'red\')">红球</button>' +
+      '<button class="' + (mk === 'blue' ? 'on' : '') + '" onclick="SH_MK(\'blue\')">蓝球</button></div></div>' +
+      '<table class="sh-tbl sh-tbl2"><thead><tr><th>指标号码</th><th>当前遗漏</th><th>上期遗漏</th><th>平均遗漏</th><th>最大遗漏</th><th>遗漏走势</th></tr></thead><tbody>';
+    rows.forEach(function (o) {
+      h += '<tr><td>' + ball(o.n, mk === 'blue', 'xs') + '</td><td class="num">' + o.cur + '</td><td class="num">' + o.prev + '</td>' +
+        '<td class="num">' + o.avg.toFixed(2) + '</td><td class="num">' + o.max + '</td><td>' + shSpark(o.gaps) + '</td></tr>';
     });
+    h += '</tbody></table></div>';
+
+    h += '<button class="sh-save" onclick="SH_SAVE()">一键保存</button>';
+    h += '<div class="hint" style="padding:10px 4px 0">缩水只是按形态把注数压下来，被滤掉的并非不会开，留下的也不是更可能中。每注仍是 1772 万分之一的头奖概率。</div>';
     h += '</div>';
-    h += '<div class="hint" style="padding:0 4px">缩水只是按历史形态把注数压下来，被滤掉的那些并非不会开，留下的也不是更可能中。每注仍是 1772 万分之一的头奖概率。</div>';
     return h;
+  }
+
+  function shTolOpts(v) {
+    var h = '<option value=""' + (v === '' || v == null ? ' selected' : '') + '>不限</option>';
+    for (var i = 0; i <= 6; i++) h += '<option value="' + i + '"' + (String(v) === String(i) ? ' selected' : '') + '>' + i + '</option>';
+    return h;
+  }
+
+  function kCombs(a, k) {
+    var res = [];
+    (function rec(start, cur) {
+      if (cur.length === k) { res.push(cur.slice()); return; }
+      for (var i = start; i <= a.length - (k - cur.length); i++) { cur.push(a[i]); rec(i + 1, cur); cur.pop(); }
+    })(0, []);
+    return res;
   }
 
   // ============================================ 助选工具：历史跟随
@@ -11201,8 +11775,6 @@ window.SET_DOC = function () {
     window.open(pl.payUrl, '_blank');
   };
 
-  window.FILT = function (k, v) { state.shrinkF[k] = v; render(); };
-  window.SKIND = function (k) { state.shrinkKind = k; render(); };
   window.FOLLOW = function (i) { state.followIdx = i; render(); };
   window.WPOOL = function (n) { state.wheelN = n; state.wheelRes = null; render(); };
 
@@ -14044,6 +14616,7 @@ window.SET_DOC = function () {
     // v866：底部导航按级别统一——级别标记常驻，二级页/工具页也适用
     document.documentElement.setAttribute('data-tier', skinNow);
     if (state.tool !== 'ticket') { tkOcrMask(false); tkWinClose(); }
+    if (state.tool !== 'shrink') { try { shKillPops(); } catch (eK) { } }
     if (state.tool !== 'ticket' || state.tkPhoto) tkCamStop();
     if (state.tool !== 'live') lvStop();
     if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
