@@ -80,6 +80,17 @@ final class TicketScanner: NSObject, UIImagePickerControllerDelegate, UINavigati
 
     func hasImage() -> Bool { lastImage != nil }
 
+    /// 1.38：取景框里内嵌拍下的那张图，走同一套 Vision 识别与回填
+    func process(_ img: UIImage, done: @escaping Done) {
+        lastImage = img
+        onDone = done
+        busy = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let r = TicketScanner.recognize(img)
+            DispatchQueue.main.async { self?.finish(r.0, r.1, r.2, r.3) }
+        }
+    }
+
     // MARK: - UIImagePickerControllerDelegate
 
     func imagePickerController(_ picker: UIImagePickerController,

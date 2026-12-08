@@ -13,6 +13,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     private var webView: WKWebView!
     private var setupView: UIView?
     private var errorView: UIView?
+    /// 1.38：拍票页取景框里的实时预览（叠在 WKWebView 之上）
+    private var ticketCam: TicketCamera?
 
     /// App 包里的页面入口
     private var webIndexURL: URL? {
@@ -102,6 +104,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         conf.userContentController.add(self, name: "xczocr")
         // v1172：网页「我的 → 数据服务地址」可以调起壳里的地址设置页，IP 变了不用重装
         conf.userContentController.add(self, name: "xczserver")
+        // 1.38：拍票页的取景框里放实时画面（start / rect / shoot / stop 四条动作）
+        conf.userContentController.add(self, name: "xczcam")
 
         webView = WKWebView(frame: view.bounds, configuration: conf)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -182,6 +186,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         case "xczalert": handleAlert(body)
         case "xczocr": handleOcr(body)
         case "xczserver": handleServer(body)
+        case "xczcam": handleCam(body)
         default: break
         }
     }
@@ -219,6 +224,65 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         default:
             break
         }
+    }
+
+    // MARK: - 1.38：拍票页取景框里的实时画面
+
+    private func handleCam(_ body: [String: Any]) {
+        switch (body["act"] as? String) ?? "" {
+        case "start":
+            guard let q = body["rect"] as? [String: Any] else { return }
+            var f = CGRect(x: num(q, "x"), y: num(q, "y"),
+                           width: num(q, "w"), height: num(q, "h"))
+            f.origin.x += webView.frame.minX
+            f.origin.y += webView.frame.minY
+            let c = ticketCam ?? TicketCamera()
+            ticketCam = c
+            if c.view.superview == nil { view.addSubview(c.view) }
+            c.setFrame(f)
+            c.start(denied: { [weak self] in
+                self?.webView.evaluateJavaScript(
+                    "try{window.XCZ_CAM_STATE&&window.XCZ_CAM_STATE('denied')}catch(e){}",
+                    completionHandler: nil)
+            }, failed: { [weak self] msg in
+                let q = msg.replacingOccurrences(of: "\\", with: "\\\\")
+                           .replacingOccurrences(of: "'", with: "\\'")
+                self?.webView.evaluateJavaScript(
+                    "try{window.XCZ_CAM_STATE&&window.XCZ_CAM_STATE('\(q)')}catch(e){}",
+                    completionHandler: nil)
+            })
+        case "rect":
+            guard let c = ticketCam, let q = body["rect"] as? [String: Any] else { return }
+            var f = CGRect(x: num(q, "x"), y: num(q, "y"),
+                           width: num(q, "w"), height: num(q, "h"))
+            f.origin.x += webView.frame.minX
+            f.origin.y += webView.frame.minY
+            c.setFrame(f)
+        case "shoot":
+            guard let c = ticketCam else { return }
+            c.shoot { [weak self] img in
+                guard let self = self else { return }
+                guard let img = img else {
+                    self.webView.evaluateJavaScript(
+                        "try{window.XCZ_CAM_STATE&&window.XCZ_CAM_STATE('这一下没拍成，再点一次')}catch(e){}",
+                        completionHandler: nil)
+                    return
+                }
+                TicketScanner.shared.process(img) { lines, photo, issue, err in
+                    self.pushOcr(lines: lines, photo: photo, issue: issue, error: err)
+                }
+            }
+        case "stop":
+            ticketCam?.stop()
+            ticketCam?.view.removeFromSuperview()
+            ticketCam = nil
+        default:
+            break
+        }
+    }
+
+    private func num(_ q: [String: Any], _ k: String) -> CGFloat {
+        CGFloat((q[k] as? NSNumber)?.doubleValue ?? 0)
     }
 
     /// v1171：网页要求拍照/选图 → 系统相机 → Vision 识别 → 结果回填网页

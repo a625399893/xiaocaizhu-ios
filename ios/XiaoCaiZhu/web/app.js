@@ -4583,7 +4583,96 @@
     return true;
   }
 
+  /* ---------- v1173：壳里把实时画面放进取景框（原生 AVCapture，不再弹全屏系统相机） ---------- */
+  function nativeCam() {
+    try {
+      return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.xczcam) || null;
+    } catch (e) { return null; }
+  }
+  var tkCamLive = false;
+
+  // 取景框的可视位置（视口坐标，扣掉底部三按钮那条的高度）
+  function tkCamRectNow() {
+    var el = document.getElementById('tkScan');
+    if (!el) return null;
+    var r = el.getBoundingClientRect();
+    var bar = document.querySelector('.tk-cambar');
+    var bh = bar ? bar.offsetHeight : 107;
+    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height - bh) };
+  }
+
+  function tkNCamStart() {
+    var h = nativeCam();
+    if (!h || state.tkPhoto) return false;
+    var q = tkCamRectNow();
+    if (!q || q.w < 40 || q.h < 40) return false;
+    try { h.postMessage({ act: 'start', rect: q }); } catch (e) { return false; }
+    tkCamLive = true;
+    var box = document.getElementById('tkScan');
+    if (box) box.classList.add('live');
+    return true;
+  }
+
+  function tkNCamRect() {
+    var h = nativeCam();
+    if (!h || !tkCamLive) return;
+    var q = tkCamRectNow();
+    if (q) { try { h.postMessage({ act: 'rect', rect: q }); } catch (e) { } }
+  }
+
+  function tkNCamStop() {
+    tkCamLive = false;
+    var h = nativeCam();
+    if (h) { try { h.postMessage({ act: 'stop' }); } catch (e) { } }
+    var box = document.getElementById('tkScan');
+    if (box) box.classList.remove('live');
+  }
+
+  function tkNCamShoot() {
+    var h = nativeCam();
+    if (!h) return false;
+    try { h.postMessage({ act: 'shoot' }); } catch (e) { return false; }
+    return true;
+  }
+
+  // 取景框会跟着页面滚动/回弹走，滚动时节流把新位置报给原生
+  (function () {
+    var last = 0;
+    function onScroll() {
+      if (!tkCamLive) return;
+      var now = Date.now();
+      if (now - last < 80) return;
+      last = now;
+      tkNCamRect();
+    }
+    window.addEventListener('scroll', onScroll, true);
+  })();
+
+  // 壳那边取景失败 / 权限被拒的回话
+  window.XCZ_CAM_STATE = function (t) {
+    tkCamLive = false;
+    var box = document.getElementById('tkScan');
+    if (box) box.classList.remove('live');
+    tkNCamStop();
+    if (t === 'denied') {
+      tkCamTip('相机权限没开：到「设置 → 小彩主 → 相机」允许后这里会直接出画面，也可以点「相册」选票面');
+    } else {
+      toast(t || '取景没开起来，点「相册」选一张票面');
+    }
+  };
+
   window.TK_SHOOT = function () {
+    // v1173：壳里有内嵌取景 → 直接用框里的画面拍，不再弹全屏相机
+    if (nativeCam()) {
+      if (!tkCamLive) {
+        if (!tkNCamStart()) { toast('取景框还没准备好，稍等一下再点'); return; }
+        setTimeout(tkNCamShoot, 500);
+        return;
+      }
+      tkNCamShoot();
+      return;
+    }
+    // 老壳（只有 xczocr、没有内嵌取景）：仍旧调系统相机
     // v1171：壳里直接调系统相机 —— 网页取景在 file:// 下拿不到摄像头，而且系统相机画质更好
     var h = nativeOcr();
     if (h) {
@@ -4885,7 +4974,10 @@
       '<div class="tk-guide sub">ⓘ 目前只支持双色球查奖</div>';
     // 进页面自动开一次相机（失败或没有安全上下文就退回系统相机）
     // v1171：壳里不走网页取景（file:// 拿不到摄像头），等用户点红色按钮调系统相机
-    if (!nativeOcr() && !state.tkPhoto && !state.tkAuto) {
+    // v1173：壳里有内嵌取景 → 直接把画面放进框里；权限也是在进拍票页这一步才问
+    if (!state.tkPhoto && nativeCam()) {
+      setTimeout(tkNCamStart, 140);
+    } else if (!nativeOcr() && !state.tkPhoto && !state.tkAuto) {
       state.tkAuto = 1;
       setTimeout(function () { if (!state.tkPhoto && !tkCamOn()) { tkCamStop(); tkCamAuto(); } }, 260);
     }
@@ -13663,6 +13755,10 @@ window.SET_DOC = function () {
 
   function render() {
     if (!D) return;
+    // v1173：内嵌取景只属于「拍票页 + 还没照片」这一种状态；离开这一页或拍到了照片就立刻关相机
+    if (typeof tkCamLive !== 'undefined' && tkCamLive) {
+      if (!(state.tab === 'tools' && state.tool === 'ticket' && !state.tkPhoto)) tkNCamStop();
+    }
     var _rd0 = (window.performance && performance.now) ? performance.now() : 0;
     trackRoute();
     popEngine();
@@ -13756,6 +13852,16 @@ window.SET_DOC = function () {
     setTimeout(syncBackLabels, 60);
     setTimeout(syncBackLabels, 180);
     setTimeout(syncBackLabels, 420);
+    // v1173：内嵌取景框跟着页面走 —— 还在拍票页就按新位置对齐，离开就立刻关掉（别把相机留在背后空转）
+    if (typeof tkCamLive !== 'undefined' && tkCamLive) {
+      var __c1 = function () {
+        if (!tkCamLive) return;
+        var has = document.getElementById('tkScan');
+        if (has && tkCamRectNow()) tkNCamStart(); else tkNCamStop();
+      };
+      if (window.requestAnimationFrame) requestAnimationFrame(__c1);
+      setTimeout(__c1, 80);
+    }
     paintNav();     // 底栏名字按后台配置刷一遍（静态 HTML 里的旧文案不残留）
     // 底部导航上方的浮动广告条（每次渲染重挂一次，配置关掉就不显示）
     floatAdMount();

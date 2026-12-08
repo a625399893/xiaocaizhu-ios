@@ -12,8 +12,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         w.rootViewController = WebViewController()
         w.makeKeyAndVisible()
         self.window = w
-        // 1.37：相机 / 相册授权在启动时就问完，拍票页点按钮不再等授权框
-        PermissionWarmup.start()
         return true
     }
 }
