@@ -1641,7 +1641,7 @@
     // 从底部导航进来时，返回条指向「近 20 期」列表；从列表/首页点进来时退回上一页
     var backBar = state.ddNav
       ? '<button class="backbtn" onclick="GO(\'drawlist\')">&lt; 近 20 期</button>'
-      : '<button class="backbtn" onclick="BACK()">&lt; 开奖</button>';
+      : '<button class="backbtn" data-bk="开奖" onclick="BACK()">&lt; ' + backName('开奖') + '</button>';
     var d = null, i;
     for (i = D.all.length - 1; i >= 0; i--) if (D.all[i][0] === code) { d = D.all[i]; break; }
     var det = detailOf(code);
@@ -1773,10 +1773,48 @@
   }
 
   // ------------------------------------------------ 图表工具页
+  // v1171：返回胶囊上的页名跟「真实来路」走。BACK() 是退回上一页，写死「图表工具」会骗人
+  //         —— 从首页点图标进来时，写「图表工具」但实际退回首页。
+  var TOOL_LABEL = {
+    ticket: '拍票查奖', trend: '走势图', quick: '快速查奖', pts: '我的积分', ptsd: '积分明细',
+    nick: '修改昵称', kf: '专属客服', coupon: '免单券包', dan: '绕胆图', star: '彩迷推荐',
+    agree: '协议与条款', member: '会员', live: '开奖直播', simpick: '模拟选号', calc: '奖金计算',
+    news: '情报资讯', halo: '幻圆九转连环图', msq: '四阶完美幻方图', tips: '经验技巧',
+    diag: '号码诊断', shrink: '缩水过滤', follow: '历史跟随', distsel: '选号分布',
+    wheel: '旋转矩阵', tklist: '互动记录', chart: '图表', digit: '数字选号', shake: '模拟摇奖'
+  };
+  function backName(def) {
+    var p = (NAV && NAV.length) ? NAV[NAV.length - 1] : null;
+    if (!p) return def;
+    if (p.tab === 'home') return '首页';
+    if (p.tab === 'draw') return p.detail ? '开奖详情' : '开奖';
+    if (p.tab === 'rec') return '推荐';
+    if (p.tab === 'mine') return '我的';
+    if (p.tab === 'tools') {
+      if (p.comm) return '社区互动';
+      if (!p.tool) return '图表工具';
+      if (p.shakeList) return '选号单';
+      if (p.tool === 'chart') return (CHARTS[p.chart] || '图表工具');
+      return TOOL_LABEL[p.tool] || def;
+    }
+    return def;
+  }
+  // v1171：页面栈复用旧 DOM 时返回文字会过期，每帧渲染后按真实来路刷一遍
+  function syncBackLabels() {
+    var v = document.getElementById('view');
+    if (!v) return;
+    var bs = v.querySelectorAll('.backbtn[data-bk], .skc-back[data-bk]');
+    for (var i = 0; i < bs.length; i++) {
+      var b = bs[i], d = b.getAttribute('data-bk') || '';
+      if (!d) continue;
+      var t = '< ' + backName(d);
+      if (b.textContent.replace(/\s+/g, ' ').trim() !== t.replace(/\s+/g, ' ').trim()) b.textContent = t;
+    }
+  }
   function backBar(title, from, right) {
     // v982：from 传 false 时不出返回按钮，只留标题（会员页用；左滑与底部页签仍可离开）
     var btn = (from === false) ? '' :
-      '<button class="backbtn" onclick="BACK()">&lt; ' + (from || '图表工具') + '</button>';
+      '<button class="backbtn" data-bk="' + (from || '图表工具') + '" onclick="BACK()">&lt; ' + backName(from || '图表工具') + '</button>';
     return '<div class="backbar' + (from === false ? ' nobtn' : '') + '">' + btn + '<span>' + title + '</span>' + (right || '') + '</div>';
   }
 
@@ -4168,7 +4206,7 @@
     // ① 顶栏
     var bstate = state.skRun ? '摇奖中' : (res ? '已出号' : '待摇');
     var bcls = state.skRun ? ' run' : (res ? ' done' : '');
-    h += '<div class="skc-head"><button class="skc-back" onclick="BACK()" aria-label="返回">&lt; 首页</button>' +
+    h += '<div class="skc-head"><button class="skc-back" data-bk="首页" onclick="BACK()" aria-label="返回">&lt; ' + backName('首页') + '</button>' +
       '<b class="skc-title">模拟摇奖</b><span class="skc-tag">第 ' + D.meta.next + ' 期</span></div>';
     h += '<div class="skc-sub"><i class="skc-dot"></i><b>双色球 · 6+1</b>' +
       '<span class="skc-bstate">' + bstate + '</span><span class="skc-bmeta">模拟模式</span></div>';
@@ -6877,7 +6915,7 @@
 
     var tab = state.toolTab || 'chart';
     // 560：左侧补「‹ 首页」返回胶囊，与二级页顶栏同款
-    var h = '<div class="pghead"><button class="backbtn" onclick="BACK()">&lt; 首页</button><b>图表工具</b><span>双色球 · ' + D.meta.total + ' 期</span></div>';
+    var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>图表工具</b><span>双色球 · ' + D.meta.total + ' 期</span></div>';
     h += '<div class="seg">' +
       '<button class="seg-b' + (tab === 'chart' ? ' on' : '') + '" onclick="TT(\'chart\')">图表</button>' +
       '<button class="seg-b' + (tab === 'tool' ? ' on' : '') + '" onclick="TT(\'tool\')">工具</button></div>';
@@ -13710,6 +13748,13 @@ window.SET_DOC = function () {
     } else {
       $('#view').innerHTML = html;
     }
+    // v1171：页面栈复用会把返回胶囊的文字留在旧来路上，挂完 DOM 按真实来路对一遍
+    //        预换页的 DOM 有时在 render 返回后才挂上去，所以几帧内再补几刀
+    syncBackLabels();
+    if (window.requestAnimationFrame) requestAnimationFrame(syncBackLabels);
+    setTimeout(syncBackLabels, 60);
+    setTimeout(syncBackLabels, 180);
+    setTimeout(syncBackLabels, 420);
     paintNav();     // 底栏名字按后台配置刷一遍（静态 HTML 里的旧文案不残留）
     // 底部导航上方的浮动广告条（每次渲染重挂一次，配置关掉就不显示）
     floatAdMount();
