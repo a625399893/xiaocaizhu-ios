@@ -791,22 +791,22 @@
     if (!t && vipActive()) t = 1;
     return t;
   }
-  // v1174：图表工具首页右上角的会员标
-  //   两档条件分开看：VIP = 服务端判 VIP 或本地到期日还在；SVIP = 服务端判 SVIP
-  //   两个都命中时只标 VIP（不叠两个标，也不把月度 VIP 的人显示成 SVIP）
-  function tierTag() {
-    var g = (window.GROW_INFO ? window.GROW_INFO() : null) || {};
-    var lv = Number(g.vip || 0) || 0;
-    var isVip = (lv === 1) || vipActive();
-    var isSvip = lv >= 2;
+  // v1178：会员专属工具 / 图表的门槛 —— 给图标右上角的小标用
+  //   VIP = 后台标了会员（图表 chartVip、工具 vipToolSet）
+  //   SVIP = 黑金独享（绕胆图 dan / 彩迷推荐 star，与 GO() 的拦截口径一致）
+  //   两者都命中时只标 VIP（门槛取低的那个，不让同一个图标冒两个标）
+  function toolTier(k) {
+    k = String(k || '');
+    if (!k) return '';
+    var isVip = !!(vipToolSet()[k] || chartVip(k));
+    var isSvip = (k === 'dan' || k === 'star');
     if (isVip) return 'VIP';
     if (isSvip) return 'SVIP';
     return '';
   }
-  function tierTagHtml() {
-    var t = tierTag();
-    if (!t) return '';
-    return '<em class="tier-tag' + (t === 'SVIP' ? ' svip' : '') + '">' + t + '</em>';
+  function tierTagOfAct(act) {
+    var m = /(?:ACT|CH|GO)\('([^']+)'\)/.exec(String(act || ''));
+    return m ? toolTier(m[1]) : '';
   }
 
   // 点 × 的记录：改成「本次打开不再显示」（会话级），重开页面就回来
@@ -7028,8 +7028,11 @@
       (TGI[k] || TGI.grid4) + '</svg>';
   }
   function tgItem(t, act, ic, tone, meta, wide) {
+    var tier = tierTagOfAct(act);
     return '<button class="tg-item' + (wide ? ' wide' : '') + '" onclick="' + act + '">' +
-      '<span class="tg-ic ' + (tone || '') + '">' + tgIcon(ic) + '</span>' +
+      '<span class="tg-ic ' + (tone || '') + '">' + tgIcon(ic) +
+      (tier ? '<em class="tg-tier' + (tier === 'SVIP' ? ' svip' : '') + '">' + tier + '</em>' : '') +
+      '</span>' +
       '<span class="tg-tx"><b>' + t + '</b>' + (meta ? '<i>' + meta + '</i>' : '') + '</span>' +
       '<span class="tg-go">›</span></button>';
   }
@@ -7077,8 +7080,7 @@
 
     var tab = state.toolTab || 'chart';
     // 560：左侧补「‹ 首页」返回胶囊，与二级页顶栏同款
-    var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>图表工具</b>' +
-      '<div class="pgh-r"><span>双色球 · ' + D.meta.total + ' 期</span>' + tierTagHtml() + '</div></div>';
+    var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>图表工具</b><span>双色球 · ' + D.meta.total + ' 期</span></div>';
     h += '<div class="seg">' +
       '<button class="seg-b' + (tab === 'chart' ? ' on' : '') + '" onclick="TT(\'chart\')">图表</button>' +
       '<button class="seg-b' + (tab === 'tool' ? ' on' : '') + '" onclick="TT(\'tool\')">工具</button></div>';
