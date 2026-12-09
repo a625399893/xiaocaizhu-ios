@@ -444,12 +444,15 @@
     if (skin === 'kt' && mineTop) return src;
     if (skin !== 'kt' && skin !== 'ob') return src;
     var dir = skin === 'ob' ? 'ob' : 'gold';
-    var ver = skin === 'ob' ? '1224' : '1209';
+    // v1298：gold 图标重新抠底，版本号抬到 1298 让浏览器/壳丢掉旧的棕底缓存图
+    var ver = skin === 'ob' ? '1224' : '1330';
     var p = String(src).split('?')[0];
     var m = /^assets\/gi\/([a-z0-9_]+)\.(png|webp|jpe?g)$/i.exec(p);
     if (m) {
       var n = m[1].toLowerCase();
       if (GI_GOLD.indexOf(n) < 0) return src;
+      // v1311：gold 改为矢量 SVG（任意尺寸都不糊），ob 仍用位图
+      if (dir === 'gold') return 'assets/gi/gold_svg/' + n + '.svg?v=' + ver;
       return 'assets/gi/' + dir + '/' + n + '.png?v=' + ver;
     }
     // v1211：助选工具箱的红色描边线稿同步出暗金版

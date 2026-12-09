@@ -8657,3 +8657,97 @@ html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
   width:64px !important;
   height:64px !important
 }
+
+/* v1296：底座填充去掉棕金 —— 内底改中性石墨，只留一道金边，图标周围不再有棕色块 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic{
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 60%),
+    linear-gradient(160deg, rgba(255,255,255,.07) 0%, rgba(255,255,255,.024) 55%, rgba(0,0,0,.10) 100%) !important;
+  border:1px solid rgba(227,195,136,.30) !important;
+  border-top-color: rgba(247,224,180,.46) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.10),
+    0 1px 4px rgba(0,0,0,.36) !important;
+}
+/* v1297：底座填充彻底去掉 —— 不再垫任何底色，只留一圈 1px 金边，里面直接透出卡面 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic{
+  background:none !important;
+  border:1px solid rgba(227,195,136,.32) !important;
+  border-top-color: rgba(247,224,180,.44) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,.28) !important;
+}
+/* v1302：助选工具箱那排线稿图标跟宫格对齐 —— 宫格里图形是 64px 底座的 75%（48px），
+   这排原来只有 36px，视觉上小一号，统一放大到 48px */
+html.mgold-kt.mgold-kt.mgold-kt .astb-ic{
+  width:48px !important;
+  height:48px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .astb-ic img{
+  width:48px !important;
+  height:48px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .astb-grid{
+  gap:6px 0 !important
+}
+/* v1303：按用户的数走 —— 助选工具箱回到 32px（上一版 48 是我放大过头了），
+   宫格底座仍是 64px，但图形不要 48、要 42：png 里图形只占画布 75%，
+   所以 img 显示尺寸取 56（56 x 75% ≈ 42） */
+html.mgold-kt.mgold-kt.mgold-kt .astb-ic{
+  width:32px !important;
+  height:32px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .astb-ic img{
+  width:32px !important;
+  height:32px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .astb-grid{
+  gap:5px 0 !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
+  width:56px !important;
+  height:56px !important
+}
+/* v1304：宫格底座加渐变（中性石墨，不带棕黄），图形按图标单独微调：
+   图表工具 42 -> 38，会员专区那颗钻石加大一档到 48 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic{
+  background:
+    radial-gradient(124% 92% at 50% 0%, rgba(255,255,255,.075) 0%, rgba(255,255,255,0) 62%),
+    linear-gradient(160deg,#33333a 0%,#26262c 55%,#1e1e24 100%) !important;
+  border:1px solid rgba(227,195,136,.30) !important;
+  border-top-color: rgba(247,224,180,.44) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.10),
+    0 1px 4px rgba(0,0,0,.34) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi[src*="chart_or"]{
+  width:51px !important;
+  height:51px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi[src*="vip"]{
+  width:64px !important;
+  height:64px !important
+}
+/* v1305：会员专区那颗钻偏右下 1px —— img 64 比底座内径 62 大，grid 居中落在 border 外，
+   被顶掉 1px；用 transform 把它拉回中线 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi[src*="vip"]{
+  transform:translate(-1px,-1px) !important
+}
+/* v1306：底座边框改成 inset 阴影 —— border 会占掉 1px 内径，64 的图形塞进 62 就没法真居中；
+   换成不占布局的 inset 线后，内容盒回到 64，图形按 64 精确居中 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic{
+  border:0 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(227,195,136,.30),
+    inset 0 1px 0 rgba(247,224,180,.44),
+    0 1px 4px rgba(0,0,0,.34) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi[src*="vip"]{
+  transform:none !important;
+  width:64px !important;
+  height:64px !important
+}
+/* v1308：会员专区不再单独加大，与其余宫格统一 56px（字形 75% → 可见 42） */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi[src*="vip"]{
+  width:56px !important;
+  height:56px !important
+}
