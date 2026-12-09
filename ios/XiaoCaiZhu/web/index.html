@@ -1,6 +1,30 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<script>
+/* v1277 启动自愈：发现本地记的版本号与本次不同（说明页面来自旧缓存），
+   就地注销离线服务、清空全部缓存，带 fresh 参数重载一次，保证新 CSS 与
+   新 JS 是同一版，不出现"新样式配旧脚本"的混搭。 */
+(function(){try{
+  var V='1277', K='ssq_boot_v', F='ssq_selfheal';
+  var old=localStorage.getItem(K); localStorage.setItem(K,V);
+  if(old===null||old===V||sessionStorage.getItem(F)==='1'||!('caches' in window)) return;
+  sessionStorage.setItem(F,'1');
+  var jobs=[];
+  if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){
+    jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){
+      return Promise.all(rs.map(function(r){return r.unregister();}));
+    }));
+  }
+  jobs.push(caches.keys().then(function(ks){
+    return Promise.all(ks.map(function(k){return caches.delete(k);}));
+  }));
+  Promise.all(jobs).then(function(){
+    var u=location.pathname+'?fresh='+Date.now();
+    location.replace(u);
+  });
+}catch(e){}})();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#f0f5fe">
@@ -51,7 +75,7 @@
 .sp-poster.on::after{opacity:1}
 </style>
 <link rel="preload" as="image" href="assets/splash_bg.jpg?v=1796491575" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=1189">
+<link rel="stylesheet" href="style.css?v=1277">
 <!-- xcz-web-bundle --></head>
 <body>
   <div class="splash" id="splash" role="dialog" aria-label="开屏广告">
@@ -305,7 +329,7 @@
 <div class="toast" id="toast"></div>
 <script src="assets/sm3.js"></script>
 <script src="assetmap.js"></script>
-<script src="app.js?v=1189"></script>
+<script src="app.js?v=1277"></script>
 <script>/* dbg576 */
 (function(){try{
  if(!/[?&]dbg=1(&|$)/.test(location.search))return;
@@ -343,6 +367,7 @@
 </script>
 </body>
 </html>
+
 
 
 

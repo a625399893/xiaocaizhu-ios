@@ -426,6 +426,44 @@
     { go: 'member', t: '会员专区', c: 'th', img: 'assets/gi/vip.webp?v=848', b: '免广告' }
   ];
 
+  // v1209：SVIP 暗金皮肤改用重绘的暗金浮雕图标（形状不变，只换配色）；其它皮肤仍走原彩色图
+  var GI_GOLD = ['ai', 'calc', 'chart', 'chart_or', 'live', 'news', 'pick', 'shake', 'ticket', 'tips', 'vip'];
+  var ASST_GOLD = ['diag', 'shrink', 'follow', 'dist', 'wheel', 'lab'];
+  // v1224：曜石金极简（ob）走第三套图标目录；暗金浮雕（kt）沿用 gold 目录
+  function giSrc(src) {
+    if (!src) return src;
+    var skin = '';
+    try {
+      if (document.documentElement.classList.contains('mblack-ob')) skin = 'ob';
+      else if (document.documentElement.classList.contains('mgold-kt')) skin = 'kt';
+      else if (typeof themeSkin === 'function') skin = themeSkin();
+    } catch (eG) { }
+    var mineTop = false;
+    try { mineTop = state.tab === 'mine' && !state.tool; } catch (eM) { }
+    if (skin === 'ob' && mineTop) return src;
+    if (skin === 'kt' && mineTop) return src;
+    if (skin !== 'kt' && skin !== 'ob') return src;
+    var dir = skin === 'ob' ? 'ob' : 'gold';
+    var ver = skin === 'ob' ? '1224' : '1209';
+    var p = String(src).split('?')[0];
+    var m = /^assets\/gi\/([a-z0-9_]+)\.(png|webp|jpe?g)$/i.exec(p);
+    if (m) {
+      var n = m[1].toLowerCase();
+      if (GI_GOLD.indexOf(n) < 0) return src;
+      return 'assets/gi/' + dir + '/' + n + '.png?v=' + ver;
+    }
+    // v1211：助选工具箱的红色描边线稿同步出暗金版
+    var m2 = /^assets\/asst2\/([a-z0-9_]+)\.(png|webp|jpe?g)$/i.exec(p);
+    if (m2) {
+      var n2 = m2[1].toLowerCase();
+      if (ASST_GOLD.indexOf(n2) < 0) return src;
+      // v1226：服务端只放行 /assets/gi/ 下的新目录，ob 版工具箱线稿放在 gi/ob/ 里用 a_ 前缀
+      if (skin === 'ob') return 'assets/gi/ob/a_' + n2 + '.png?v=1226';
+      return 'assets/asst2/' + dir + '/' + n2 + '.png?v=' + ver;
+    }
+    return src;
+  }
+
   // 首页宫格：名称 / 顺序 / 显隐 都读后台 config.nav.tiles，缺项或异常时回落默认表
   function tilesCfg() {
     var a = (CFG && CFG.nav && Array.isArray(CFG.nav.tiles)) ? CFG.nav.tiles : null;
@@ -657,7 +695,7 @@
       var bd = tileBadge(x.go, x.b);
       h += '<button class="ftile" onclick="GO(\'' + x.go + '\')">' +
         (bd ? '<span class="fnew">' + bd + '</span>' : '') +
-        '<span class="tic ' + x.c + '">' + (x.img ? '<img class="gi" src="' + x.img + '" alt="">' : IC[x.ic]) + '</span>' +
+        '<span class="tic ' + x.c + '">' + (x.img ? '<img class="gi" src="' + giSrc(x.img) + '" alt="">' : IC[x.ic]) + '</span>' +
         '<span>' + x.t + '</span></button>';
     });
     h += '</div>';
@@ -701,11 +739,11 @@
     // 助选工具箱：黄丝带标题 + 五列图标网格
     h += '<div class="astb">' +
       '<div class="astb-hd">' +
-      '<span class="astb-tt"><img class="astb-lgo" src="assets/asst2/lab.png?v=853" alt=""><b>助</b><i>选</i>工具箱</span>' +
+      '<span class="astb-tt"><img class="astb-lgo" src="' + giSrc('assets/asst2/lab.png?v=853') + '" alt=""><b>助</b><i>选</i>工具箱</span>' +
       '<button class="astb-more" onclick="GO(\'tools\')">全部工具 ›</button></div>' +
       '<div class="astb-grid">' + ASST.map(function (x) {
         return '<button class="astb-it" onclick="GO(\'' + x.go + '\')"><span class="astb-ic">' +
-          (x.img ? '<img src="' + x.img + '" alt="">' : IC[x.ic]) + '</span>' +
+          (x.img ? '<img src="' + giSrc(x.img) + '" alt="">' : IC[x.ic]) + '</span>' +
           '<span class="astb-tx">' + x.t + '</span></button>';
       }).join('') + '</div></div>';
 
@@ -1673,7 +1711,7 @@
     var det = detailOf(code);
     if (!d && !det) {
       return '<div class="backbar">' + backBar + '<span>开奖详情</span></div>' +
-        '<div class="card" style="padding:14px;font-size:12px">没有找到第 ' + code + ' 期的数据。</div>';
+        '<div class="card" style="padding:14px;font-size:calc(12px * var(--fss))">没有找到第 ' + code + ' 期的数据。</div>';
     }
     var reds = d ? d[2] : String(det.red || '').split(',').map(Number);
     var blue = d ? d[3] : parseInt(det.blue, 10);
@@ -1738,7 +1776,7 @@
     if (state.ddTab === 'prize') {
       var show = state.ddMore ? rows : rows.slice(0, 3);
       if (!det) {
-        h += '<div style="padding:12px 0;font-size:11.5px;color:var(--dim);line-height:1.7">' +
+        h += '<div style="padding:12px 0;font-size:calc(11px * var(--fss));color:var(--dim);line-height:1.7">' +
           '这一期奖金明细官方还没发布，通常开奖后几小时内补齐，稍后再看。</div>';
       } else {
         h += '<table class="dd-tbl"><thead><tr><th>奖项</th><th>中奖条件</th><th>注数</th><th>每注金额</th></tr></thead><tbody>';
@@ -7502,7 +7540,7 @@
       h += '<div class="card" style="padding:20px 16px;text-align:center">' +
         '<div class="mfav-empty">' +
         '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l2.7 5.5 6 .9-4.4 4.2 1 5.9-5.3-2.8-5.3 2.8 1-5.9-4.4-4.2 6-.9z"/></svg></div>' +
-        '<b style="display:block;font-size:13px;margin:10px 0 4px">还没有关注的资讯</b>' +
+        '<b style="display:block;font-size:calc(13px * var(--fss));margin:10px 0 4px">还没有关注的资讯</b>' +
         '<div class="hint" style="line-height:1.8">在情报资讯的正文右上角点「关注」，收藏后就会出现在这里。</div>' +
         '<button class="btn primary" style="margin-top:12px;padding:8px 16px" onclick="GO(\'news\')">去情报资讯逛逛</button>' +
         '</div>';
@@ -8038,7 +8076,7 @@
     h += backBar('设置与数据', '我的');
 
     h += '<div class="card"><div class="card-h"><h3>数据状态</h3>' +
-      '<button class="chip" style="padding:2px 9px;font-size:10.5px" onclick="REFRESH(this)">⟳ 刷新数据</button></div>' +
+      '<button class="chip" style="padding:2px 9px;font-size:calc(10px * var(--fss))" onclick="REFRESH(this)">⟳ 刷新数据</button></div>' +
       '<div class="stats" style="margin-bottom:10px">' +
       '<div class="stat"><i>' + m.total + '</i><s>历史期数</s></div>' +
       '<div class="stat"><i class="red">' + m.last + '</i><s>最新一期</s></div>' +
@@ -8172,7 +8210,7 @@
       accEsc(tip) + '</div>' +
       '<button class="btn primary" style="width:100%;margin-top:12px;height:44px" onclick="' +
       (m === 'sms' ? 'ACC_SMS_DO()' : 'ACC_DO()') + '">' + btnTx + '</button>' +
-      (m === 'sms' ? '<div class="hint" style="margin-top:9px;font-size:11.5px;line-height:1.7;opacity:.82">验证码 5 分钟内有效；收不到可改用密码登录，或联系客服。</div>' : '') +
+      (m === 'sms' ? '<div class="hint" style="margin-top:9px;font-size:calc(11px * var(--fss));line-height:1.7;opacity:.82">验证码 5 分钟内有效；收不到可改用密码登录，或联系客服。</div>' : '') +
       '</div></div>';
     cmSheet(h);
     setTimeout(function () {
@@ -8202,7 +8240,7 @@
           ? '绑定后可以用这个手机号收验证码登录，也是换设备找回账号的唯一凭据。'
           : '绑定手机号后，换手机用验证码就能登录，忘记密码也不用找客服。') + '</div>' +
         '<div class="hint" style="line-height:1.8;margin-top:8px">换新手机时，在这台设备登录同一账号，会员、等级成长、注单记录和社区身份都会跟过来；没注册时攒的成长值也会并进账号。</div>' +
-        '<button class="acc-unbind" style="font-size:12.5px;margin-top:8px" onclick="ACC_MERGE_OPEN()">合并另一个账号</button>' +
+        '<button class="acc-unbind" style="font-size:calc(12px * var(--fss));margin-top:8px" onclick="ACC_MERGE_OPEN()">合并另一个账号</button>' +
         '<button class="btn" style="width:100%;margin-top:10px;height:44px" onclick="ACC_OUT()">退出账号</button>' +
         '</div></div>';
       cmSheet(h);
@@ -8232,7 +8270,7 @@
       '<div class="hint" id="accMsg" style="margin-top:10px;line-height:1.7;min-height:16px">' +
       accEsc(window.ACC_MSG || '短信验证码 5 分钟内有效。') + '</div>' +
       '<button class="btn primary" style="width:100%;margin-top:12px;height:44px" onclick="ACC_BIND_DO()">确认绑定</button>' +
-      '<div class="hint" style="margin-top:9px;font-size:11.5px;line-height:1.7;opacity:.82">一个手机号只能挂一个账号；这个号已被别的账号占用时会提示。</div>' +
+      '<div class="hint" style="margin-top:9px;font-size:calc(11px * var(--fss));line-height:1.7;opacity:.82">一个手机号只能挂一个账号；这个号已被别的账号占用时会提示。</div>' +
       (acc.phone ? '<button class="acc-unbind" onclick="ACC_UNBIND_OPEN()">解绑手机号</button>' : '') +
       '</div></div>';
     cmSheet(h);
@@ -8571,7 +8609,7 @@ var THM_KEY = 'ssq_theme';
 var THM_DEF = [
   { k: 'normal', n: '普通', s: '默认浅色 · 白卡', need: 0 },
   { k: 'vip', n: 'VIP 棕金', s: '奶白卡 · 棕金底', need: 1 },
-  { k: 'kt', n: 'SVIP 炭黑', s: '深炭卡 · 金内边', need: 2 }
+  { k: 'kt', n: '暗金浮雕', s: '暖棕黑 · 浮雕金', need: 2 }
 ];
 function thmPref() {
   try {
@@ -8594,11 +8632,21 @@ function thmName(k) {
   return '';
 }
 function themeSkin() {
+  // v1210：预览口径 —— 地址栏带 ?skin=kt|vip|normal 时强制按该皮肤渲染，
+  // 供后台预览与验收截图使用，不读本地偏好、也不改用户设置。
+  try {
+    var pm = /[?&]skin=(kt|vip|normal|ob)(&|$)/.exec(location.search);
+    if (pm && pm[1] === 'normal') return 'normal';
+    if (pm && pm[1] === 'vip') return 'vip';
+    if (pm && pm[1] === 'kt') return 'kt';
+    if (pm && pm[1] === 'ob') return 'ob';
+  } catch (eP) { }
   var t = thmTier(), p = thmPref();
   if (p === 'normal') return 'normal';
   if (p === 'vip') return t >= 1 ? 'vip' : 'normal';
+  if (p === 'ob') return t >= 2 ? 'ob' : (t >= 1 ? 'vip' : 'normal');
   if (p === 'kt') return t >= 2 ? 'kt' : (t >= 1 ? 'vip' : 'normal');
-  return t >= 2 ? 'kt' : (t >= 1 ? 'vip' : 'normal');
+  return t >= 2 ? 'ob' : (t >= 1 ? 'vip' : 'normal');
 }
 var THM = { k: 'normal' };
 
@@ -8898,7 +8946,7 @@ window.SET_DOC = function () {
         (hasScore ? '<div style="flex:0 0 34px;text-align:right">' +
           '<div style="height:3px;border-radius:2px;background:rgba(17,24,39,.07);overflow:hidden">' +
           '<div style="height:100%;width:' + (18 + w * 82) + '%;background:linear-gradient(90deg,rgba(229,72,77,.5),rgba(229,72,77,.9))"></div></div>' +
-          '<div class="mono" style="font-size:9.5px;color:var(--dim2);margin-top:3px">' + r.score.toFixed(4) + '</div>' +
+          '<div class="mono" style="font-size:calc(10px * var(--fss));color:var(--dim2);margin-top:3px">' + r.score.toFixed(4) + '</div>' +
           '</div>' : '') +
         '</div>';
     });
@@ -8953,8 +9001,8 @@ window.SET_DOC = function () {
       html += '<div class="card"><div class="card-h"><h3>综合优先推荐</h3><span class="sub">组对 ×3 加权</span></div>' +
         '<table class="tbl"><thead><tr><th>号</th><th>综合率</th><th>组对</th><th>同路斜位</th><th>跨路斜位</th></tr></thead><tbody>';
       t.combined.slice(0, aiT < 1 ? 3 : 8).forEach(function (o, i) {
-        html += '<tr><td><span class="ball xs" style="display:inline-grid;vertical-align:middle;width:22px;height:22px;font-size:10px">' + pad(o.num) + '</span>' +
-          ' <span style="color:var(--dim);font-size:10.5px;margin-left:4px">#' + (i + 1) + '</span></td>' +
+        html += '<tr><td><span class="ball xs" style="display:inline-grid;vertical-align:middle;width:22px;height:22px;font-size:calc(10px * var(--fss))">' + pad(o.num) + '</span>' +
+          ' <span style="color:var(--dim);font-size:calc(10px * var(--fss));margin-left:4px">#' + (i + 1) + '</span></td>' +
           '<td class="hi">' + o.rate + '</td><td>' + o.pair + '</td><td>' + o.same + '</td><td>' + o.cross + '</td></tr>';
       });
       html += '</tbody></table>' +
@@ -8968,7 +9016,7 @@ window.SET_DOC = function () {
       html += '<div class="card"><div class="card-h"><h3>当期奖级口径</h3></div>';
       t.awardNote.forEach(function (l) {
         var p = l.split('：');
-        html += '<div style="display:flex;gap:8px;font-size:11.5px;padding:5px 0;border-bottom:1px solid rgba(17,24,39,.045)">' +
+        html += '<div style="display:flex;gap:8px;font-size:calc(11px * var(--fss));padding:5px 0;border-bottom:1px solid rgba(17,24,39,.045)">' +
           '<span style="color:var(--dim);flex:0 0 76px">' + p[0] + '</span>' +
           '<span style="color:var(--txt);flex:1">' + (p.slice(1).join('：') || '') + '</span></div>';
       });
@@ -9021,13 +9069,13 @@ window.SET_DOC = function () {
   function trendMoreBar(showN) {
     if (!state.trendN || state.trendN <= TREND_WIN) return '';
     if (showN >= state.trendN) {
-      return '<div style="display:flex;align-items:center;gap:10px;justify-content:center;padding:12px 0 4px;font-size:12px;color:#8a93a6">' +
+      return '<div style="display:flex;align-items:center;gap:10px;justify-content:center;padding:12px 0 4px;font-size:calc(12px * var(--fss));color:#8a93a6">' +
         '已展开全部 ' + showN + ' 期' +
-        '<button class="btn gray" style="height:28px;font-size:12px;padding:0 14px;flex:0 0 auto;width:auto" onclick="TREND_WIN_LESS()">收起到 200 期</button></div>';
+        '<button class="btn gray" style="height:28px;font-size:calc(12px * var(--fss));padding:0 14px;flex:0 0 auto;width:auto" onclick="TREND_WIN_LESS()">收起到 200 期</button></div>';
     }
-    return '<div style="display:flex;align-items:center;gap:10px;justify-content:center;padding:12px 0 4px;font-size:12px;color:#8a93a6">' +
+    return '<div style="display:flex;align-items:center;gap:10px;justify-content:center;padding:12px 0 4px;font-size:calc(12px * var(--fss));color:#8a93a6">' +
       '已显示最近 ' + showN + ' 期 / 共 ' + state.trendN + ' 期' +
-      '<button class="btn gray" style="height:28px;font-size:12px;padding:0 14px;flex:0 0 auto;width:auto" onclick="TREND_WIN_MORE()">再看 ' + TREND_WIN + ' 期</button></div>';
+      '<button class="btn gray" style="height:28px;font-size:calc(12px * var(--fss));padding:0 14px;flex:0 0 auto;width:auto" onclick="TREND_WIN_MORE()">再看 ' + TREND_WIN + ' 期</button></div>';
   }
   window.TREND_WIN_MORE = function () {
     var y = window.scrollY || 0;
@@ -9159,7 +9207,7 @@ window.SET_DOC = function () {
       '<div class="n">' + comma(notes) + ' <small>注</small></div>' +
       '<div class="hint">红 ' + R + ' 个 / 蓝 ' + B + ' 个' + (notes ? ' · 面值 ' + comma(money) + ' 元' : '') + '</div>' +
       '</div>' +
-      '<div style="text-align:right"><div class="n" style="font-size:13px;color:var(--dim)">C(' + R + ',6)×' + B + '</div>' +
+      '<div style="text-align:right"><div class="n" style="font-size:calc(13px * var(--fss));color:var(--dim)">C(' + R + ',6)×' + B + '</div>' +
       '<div class="hint">组合注数</div></div></div>';
 
     h += '<div class="picker"><div class="ph"><b>红球 1-33</b><span>已选 ' + R + ' 个</span></div><div class="pgrid">';
@@ -10113,7 +10161,7 @@ window.SET_DOC = function () {
           '<div class="rb">' + nx[2].map(function (n) {
             return '<span class="' + (reds.indexOf(n) >= 0 ? 'ring' : '') + '">' + ball(n, false, 'xs') + '</span>';
           }).join('') + ball(nx[3], true, 'xs') + '</div>' +
-          '<span class="mono" style="font-size:9.5px;color:var(--dim2);flex:0 0 30px;text-align:right">' + hits.length + '/' + nx[2].length + '</span></div>';
+          '<span class="mono" style="font-size:calc(10px * var(--fss));color:var(--dim2);flex:0 0 30px;text-align:right">' + hits.length + '/' + nx[2].length + '</span></div>';
       }
       h += '</div>';
     }
@@ -10273,7 +10321,7 @@ window.SET_DOC = function () {
     r.notes.forEach(function (c, i) {
       h += '<div class="note"><div class="idx">' + pad(i + 1) + '</div>' +
         '<div class="bwrap">' + c.map(function (n) { return ball(n, false, 'xs'); }).join('') + '</div>' +
-        '<div class="mono" style="font-size:9.5px;color:var(--dim2);flex:0 0 56px;text-align:right">和 ' + c.reduce(function (a, b) { return a + b; }, 0) + '</div></div>';
+        '<div class="mono" style="font-size:calc(10px * var(--fss));color:var(--dim2);flex:0 0 56px;text-align:right">和 ' + c.reduce(function (a, b) { return a + b; }, 0) + '</div></div>';
     });
     h += '</div>';
     h += '<div class="hint" style="padding:0 4px">矩阵只解决"注数太多"这个问题，不提高中奖概率：注数少了，覆盖的面也窄了。池里没进 4 个号时，这套矩阵一注都中不到 4 红。</div>';
@@ -11055,7 +11103,7 @@ window.SET_DOC = function () {
     if (pt.court) rows.push(['争议管辖', pt.court]);
     if (!rows.length) return '';
     var h = '<div style="margin-top:14px;padding:12px 14px;border-radius:12px;background:#f7f8fb;' +
-      'border:1px solid #eceef4;font-size:12.5px;line-height:1.95;color:#5a6373">' +
+      'border:1px solid #eceef4;font-size:calc(12px * var(--fss));line-height:1.95;color:#5a6373">' +
       '<div style="font-weight:700;color:#232a36;margin-bottom:5px">服务提供方信息</div>';
     for (var i = 0; i < rows.length; i++) {
       h += '<div style="display:flex;gap:10px"><span style="flex:0 0 64px;color:#98a0ad">' + rows[i][0] +
@@ -11225,7 +11273,7 @@ window.SET_DOC = function () {
       h += '<div class="note"><div class="idx">' + pad(ix + 1) + '</div>' +
         '<div class="bwrap">' + x.r.map(function (n) { return ball(n, false, 'xs'); }).join('') +
         ball(x.b, true, 'xs') + '</div>' +
-        '<div class="mono" style="font-size:9.5px;color:var(--dim2);flex:0 0 52px;text-align:right">和 ' +
+        '<div class="mono" style="font-size:calc(10px * var(--fss));color:var(--dim2);flex:0 0 52px;text-align:right">和 ' +
         x.r.reduce(function (a, b2) { return a + b2; }, 0) + '</div></div>';
     });
     h += '</div>';
@@ -11622,7 +11670,7 @@ window.SET_DOC = function () {
         return '<div class="payline" style="margin-top:12px"><div><span class="paycur">¥</span><b>' + pay0 + '</b>' +
           '<s>原价 ' + mny(p0) + ' · Lv' + gi.lvl + ' ' + gi.lvlName + ' 享 ' + (100 - dc) + ' 折，省 ' + mny(p0 - p0 * (100 - dc) / 100) + ' 元</s></div>' +
           '<span class="chip on">Lv' + gi.lvl + ' 折扣</span></div>' +
-          '<div class="hint" style="line-height:1.75;margin-top:8px;font-size:10.5px">等级折扣按当前档位现价计算；在线支付上线后按这个价下单，卡密兑换本身不涉及金额。</div>';
+          '<div class="hint" style="line-height:1.75;margin-top:8px;font-size:calc(10px * var(--fss))">等级折扣按当前档位现价计算；在线支付上线后按这个价下单，卡密兑换本身不涉及金额。</div>';
       }()) +
       '<div class="hint" style="line-height:1.85;margin-top:10px">' +
       (pl.status === 'live'
@@ -11637,9 +11685,9 @@ window.SET_DOC = function () {
       '</div>' +
       '<button class="btn primary mopen-b" style="width:100%;margin-top:10px" onclick="' + (vip ? 'VIP_FOCUS_CARD()' : 'PAY()') + '">' + (vip ? '用卡密续期' : mc.btn) + '</button>' +
       (vip || pl.status === 'live' ? '' : '<button class="btn demo" style="width:100%;margin-top:8px" onclick="VIP_DEMO_ON(' + pl.days + ')">本机演示开通（不扣费）</button>' +
-        '<div class="hint" style="margin-top:6px;text-align:center;font-size:10px;line-height:1.7">' +
+        '<div class="hint" style="margin-top:6px;text-align:center;font-size:calc(10px * var(--fss));line-height:1.7">' +
         '演示用：只在本机写入 ' + pl.days + ' 天会员有效期，用来试付费发帖等会员功能；不跳支付、不扣任何费用。</div>') +
-      '<div class="hint" style="margin-top:8px;text-align:center;font-size:10px">支付接口：' + (pl.payUrl || '待配置 payUrl') + '</div>' +
+      '<div class="hint" style="margin-top:8px;text-align:center;font-size:calc(10px * var(--fss))">支付接口：' + (pl.payUrl || '待配置 payUrl') + '</div>' +
       '</div>';
 
     // 卡密兑换（v610）
@@ -13341,12 +13389,12 @@ window.SET_DOC = function () {
           'background:rgba(255,255,255,.06);border-bottom:1px solid rgba(120,200,255,.18)';
         var tt = document.createElement('b');
         tt.textContent = '滑返日志';
-        tt.style.cssText = 'font-size:11px;color:#cfefff;flex:1;font-weight:600';
+        tt.style.cssText = 'font-size:calc(11px * var(--fss));color:#cfefff;flex:1;font-weight:600';
         function mk(txt, fn) {
           var b = document.createElement('span');
           b.textContent = txt;
           b.style.cssText = 'padding:2px 8px;border-radius:6px;background:rgba(120,200,255,.16);' +
-            'color:#dff4ff;font-size:11px';
+            'color:#dff4ff;font-size:calc(11px * var(--fss))';
           b.addEventListener('click', fn);
           _swDbgBtns.push(b);
           return b;
@@ -14609,9 +14657,26 @@ window.SET_DOC = function () {
     // v842：皮肤由「主题偏好 + 档位」共同决定，可在我的页切回普通主题
     var skinNow = themeSkin();
     // v764：会员态「我的」主页整页铺深棕金波纹
-    document.documentElement.classList.toggle('mgold-page', state.tab === 'mine' && !state.tool && skinNow !== 'normal');
+    document.documentElement.classList.toggle('mgold-page', state.tab === 'mine' && !state.tool && skinNow !== 'normal' && skinNow !== 'ob');
     // v803：会员态其余一级页铺炭黑金底，底栏同步炭黑金
-    document.documentElement.classList.toggle('mgold-kt', !(state.tab === 'mine' && !state.tool) && skinNow === 'kt');  // v870 二级页/工具页也按档位配色
+    document.documentElement.classList.toggle('mgold-kt', !(state.tab === 'mine' && !state.tool) && (skinNow === 'kt' || skinNow === 'ob'));  // v870 二级页/工具页也按档位配色（v1224 ob 复用其配色骨架）
+    // v1224：曜石金极简（ob）—— 所有一级页与二级页都铺纯黑底
+    document.documentElement.classList.toggle('mblack-ob', skinNow === 'ob');
+// v1241：曜石金——用内联 important 硬铺纯黑（作者样式里更早的同级 important 规则压不住）
+window.__obPaint = function () {
+  if (themeSkin() !== 'ob') return;
+  ['.app', '.view', '.tabbar'].forEach(function (sel) {
+    var el = document.querySelector(sel);
+    if (!el) return;
+    el.style.setProperty('background', 'linear-gradient(180deg,rgba(6,5,4,.62) 0%,rgba(2,2,3,.72) 44%,rgba(5,5,7,.66) 100%),url(assets/gi/tex/obsidian.png?v=1244) 0 0/512px 512px repeat', 'important');
+    el.style.setProperty('background-image', 'none', 'important');
+  });
+};
+document.documentElement.classList.toggle('mblack-ob', skinNow === 'ob');
+if (skinNow === 'ob') {
+  try { __obPaint(); setTimeout(__obPaint, 80); setTimeout(__obPaint, 320); } catch (eP) { }
+  if (!window.__obTimer) window.__obTimer = setInterval(function () { try { __obPaint(); } catch (eP) { } }, 400);
+}
     // v818：VIP（1 档）「我的」页用浅色奶白杏金皮肤；SVIP（2 档）保留黑金
     document.documentElement.classList.toggle('mgold-vipskin', skinNow === 'vip');  // v870 二级页/工具页也按档位配色
     // v866：底部导航按级别统一——级别标记常驻，二级页/工具页也适用
@@ -15529,7 +15594,7 @@ window.SET_DOC = function () {
   }
 
   function paint(el, t) {
-    var name = t >= 2 ? 'SVIP 炭黑' : 'VIP 棕金';
+    var name = t >= 2 ? '暗金浮雕' : 'VIP 棕金';
     el.setAttribute('data-t', String(t));
     el.innerHTML =
       '<div class="th-top"><span class="th-badge">' + (t >= 2 ? 'SVIP' : 'VIP') + '</span>' +
