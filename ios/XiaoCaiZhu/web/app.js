@@ -8646,7 +8646,7 @@ function themeSkin() {
   if (p === 'vip') return t >= 1 ? 'vip' : 'normal';
   if (p === 'ob') return t >= 2 ? 'ob' : (t >= 1 ? 'vip' : 'normal');
   if (p === 'kt') return t >= 2 ? 'kt' : (t >= 1 ? 'vip' : 'normal');
-  return t >= 2 ? 'ob' : (t >= 1 ? 'vip' : 'normal');
+  return t >= 2 ? 'kt' : (t >= 1 ? 'vip' : 'normal');
 }
 var THM = { k: 'normal' };
 
