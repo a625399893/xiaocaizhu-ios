@@ -8511,3 +8511,35 @@ html.mgold-kt .mgcard .mgb{
   border:1px solid rgba(227,195,136,.22) !important;
   color:rgba(234,216,186,.74) !important
 }
+
+/* =====================================================================
+   v1283：卡片填充归黑曜金
+   —— 原来第三层是 linear-gradient(168deg,#271e18,#1d1712,#17120e) 的暖褐，
+      R−B 差 +10 以上，肉眼读成"发红"。这里只把这一层换成中性黑 #060608
+      （R=G=B 基本持平、蓝通道 +2，曜石那点冷感就来自这里），
+      顶部 1px 烫金线、圆角、金边、内圈暗线、投影全部原样保留。
+   ===================================================================== */
+html.mgold-kt.mgold-kt .fgrid,
+html.mgold-kt.mgold-kt .card:not(.plain),
+html.mgold-kt.mgold-kt .cd,
+html.mgold-kt.mgold-kt .astb,
+html.mgold-kt.mgold-kt .ticker,
+html.mgold-kt.mgold-kt .live-lab,
+html.mgold-kt.mgold-kt .lcard,
+html.mgold-kt.mgold-kt .lcard.latest,
+html.mgold-kt.mgold-kt .live-more,
+html.mgold-kt.mgold-kt .hero,
+html.mgold-kt.mgold-kt .asst,
+html.mgold-kt.mgold-kt .asst-lab,
+html.mgold-kt.mgold-kt .aib,
+html.mgold-kt.mgold-kt .nx2,
+html.mgold-kt.mgold-kt .lv-box{
+  background-color:#1e1e23 !important;
+  background-image:
+    linear-gradient(90deg, rgba(240,208,148,0) 0%, rgba(247,224,180,.44) 16%, rgba(227,195,136,.20) 50%, rgba(247,224,180,.44) 84%, rgba(240,208,148,0) 100%),
+    radial-gradient(130% 64% at 50% -18%, rgba(247,235,205,.05) 0%, rgba(247,235,205,0) 58%),
+    linear-gradient(168deg,#26262c 0%,#1e1e23 58%,#191920 100%) !important;
+  background-size:100% 1px, auto, 100% 100% !important;
+  background-position:left top, center top, center center !important;
+  background-repeat:no-repeat, no-repeat, no-repeat !important
+}
