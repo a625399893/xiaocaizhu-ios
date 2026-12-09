@@ -8543,3 +8543,62 @@ html.mgold-kt.mgold-kt .lv-box{
   background-position:left top, center top, center center !important;
   background-repeat:no-repeat, no-repeat, no-repeat !important
 }
+
+/* =====================================================================
+   v1285：卡片描边统一
+   —— 原来各卡四边都是 1px，但 alpha 分两档（.26 / .24），而且背景层还压着
+      一条 1px 烫金线，叠在顶边框上让顶边看着有 2px 粗，跟下面三边不一样。
+      这里统一成：四边 1px solid + 同一 alpha(.26)，顶边靠 border-top-color
+      提亮到 .40 出"烫金"感，粗细回到一致；内圈那道纯黑 inset 换成同色系
+      淡金，卡片边缘不再发脏。
+   ===================================================================== */
+html.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-kt.mgold-kt.mgold-kt .card:not(.plain),
+html.mgold-kt.mgold-kt.mgold-kt .cd,
+html.mgold-kt.mgold-kt.mgold-kt .astb,
+html.mgold-kt.mgold-kt.mgold-kt .ticker,
+html.mgold-kt.mgold-kt.mgold-kt .live-lab,
+html.mgold-kt.mgold-kt.mgold-kt .lcard,
+html.mgold-kt.mgold-kt.mgold-kt .lcard.latest,
+html.mgold-kt.mgold-kt.mgold-kt .live-more,
+html.mgold-kt.mgold-kt.mgold-kt .hero,
+html.mgold-kt.mgold-kt.mgold-kt .asst,
+html.mgold-kt.mgold-kt.mgold-kt .asst-lab,
+html.mgold-kt.mgold-kt.mgold-kt .aib,
+html.mgold-kt.mgold-kt.mgold-kt .nx2,
+html.mgold-kt.mgold-kt.mgold-kt .lv-box,
+html.mgold-kt.mgold-kt.mgold-kt .pm-l,
+html.mgold-kt.mgold-kt.mgold-kt .pm-r{
+  border:1px solid rgba(227,195,136,.26) !important;
+  border-top-color:rgba(247,224,180,.40) !important;
+  background-image:
+    radial-gradient(130% 64% at 50% -18%, rgba(247,235,205,.05) 0%, rgba(247,235,205,0) 58%),
+    linear-gradient(168deg,#26262c 0%,#1e1e23 58%,#191920 100%) !important;
+  background-size:auto, 100% 100% !important;
+  background-position:center top, center center !important;
+  background-repeat:no-repeat, no-repeat !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(227,195,136,.14),
+    0 10px 22px rgba(0,0,0,.42),
+    0 2px 5px rgba(0,0,0,.28) !important
+}
+
+/* v1288：暗金皮肤卡片间距改按普通主题 */
+html.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-kt.mgold-kt.mgold-kt .nx2,
+html.mgold-kt.mgold-kt.mgold-kt .promo2{
+  margin-top:3px !important;
+  margin-bottom:3px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .cd{
+  margin-top:0 !important;
+  margin-bottom:3px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .astb{
+  margin-top:0 !important;
+  margin-bottom:8px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .live-lab{
+  margin-top:0 !important;
+  margin-bottom:0 !important
+}

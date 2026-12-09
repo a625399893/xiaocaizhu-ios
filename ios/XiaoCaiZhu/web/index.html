@@ -6,7 +6,7 @@
    就地注销离线服务、清空全部缓存，带 fresh 参数重载一次，保证新 CSS 与
    新 JS 是同一版，不出现"新样式配旧脚本"的混搭。 */
 (function(){try{
-  var V='1283', K='ssq_boot_v', F='ssq_selfheal';
+  var V='1288', K='ssq_boot_v', F='ssq_selfheal';
   var old=localStorage.getItem(K); localStorage.setItem(K,V);
   if(old===null||old===V||sessionStorage.getItem(F)==='1'||!('caches' in window)) return;
   sessionStorage.setItem(F,'1');
@@ -75,7 +75,7 @@
 .sp-poster.on::after{opacity:1}
 </style>
 <link rel="preload" as="image" href="assets/splash_bg.jpg?v=1796491575" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=1283">
+<link rel="stylesheet" href="style.css?v=1288">
 <!-- xcz-web-bundle --></head>
 <body>
   <div class="splash" id="splash" role="dialog" aria-label="开屏广告">
@@ -329,7 +329,7 @@
 <div class="toast" id="toast"></div>
 <script src="assets/sm3.js"></script>
 <script src="assetmap.js"></script>
-<script src="app.js?v=1283"></script>
+<script src="app.js?v=1288"></script>
 <script>/* dbg576 */
 (function(){try{
  if(!/[?&]dbg=1(&|$)/.test(location.search))return;
