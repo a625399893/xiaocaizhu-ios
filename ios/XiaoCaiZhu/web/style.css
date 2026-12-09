@@ -8602,3 +8602,58 @@ html.mgold-kt.mgold-kt.mgold-kt .live-lab{
   margin-top:0 !important;
   margin-bottom:0 !important
 }
+
+/* v1289：宫格图标底座 —— 石墨黑卡面上把方块外框立起来（png 居中，四周露出这层） */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic{
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(247,231,198,.16) 0%, rgba(247,231,198,0) 62%),
+    linear-gradient(160deg,#3a352c 0%,#2b2822 52%,#201e1c 100%) !important;
+  border:1px solid rgba(227,195,136,.34) !important;
+  border-radius:16px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(250,232,196,.30),
+    inset 0 0 0 1px rgba(0,0,0,.35),
+    0 2px 7px rgba(0,0,0,.42) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
+  width:56px !important;
+  height:56px !important
+}
+
+/* v1290：图标底衬透掉 —— lighten 让 png 的近黑方块融进底座，只留金线图形 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
+  mix-blend-mode:lighten !important;
+  width:58px !important;
+  height:58px !important
+}
+
+/* v1291：png 撑满底座内框，内层那条细框与底座边合并成一条 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
+  width:62px !important;
+  height:62px !important
+}
+
+/* v1292：png 放大出界，png 自带那圈框被底座裁掉，只留中央图形；外框由底座 border 提供 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic{
+  overflow:hidden !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
+  width:84px !important;
+  height:84px !important
+}
+
+/* v1293：撤销 v1292 的放大裁切，回到 58px 居中（内层暗块靠 lighten 透掉） */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic{
+  overflow:visible !important
+}
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
+  width:58px !important;
+  height:58px !important
+}
+
+/* v1295：gold 图标已改成透明底图形，取消 lighten，只留底座那一道外框 */
+html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi{
+  mix-blend-mode:normal !important;
+  width:64px !important;
+  height:64px !important
+}
