@@ -445,14 +445,15 @@
     if (skin !== 'kt' && skin !== 'ob') return src;
     var dir = skin === 'ob' ? 'ob' : 'gold';
     // v1298：gold 图标重新抠底，版本号抬到 1298 让浏览器/壳丢掉旧的棕底缓存图
-    var ver = skin === 'ob' ? '1224' : '1330';
+    var ver = skin === 'ob' ? '1224' : '1389';
     var p = String(src).split('?')[0];
     var m = /^assets\/gi\/([a-z0-9_]+)\.(png|webp|jpe?g)$/i.exec(p);
     if (m) {
       var n = m[1].toLowerCase();
       if (GI_GOLD.indexOf(n) < 0) return src;
       // v1311：gold 改为矢量 SVG（任意尺寸都不糊），ob 仍用位图
-      if (dir === 'gold') return 'assets/gi/gold_svg/' + n + '.svg?v=' + ver;
+      // v1335: 除 ai / live（定稿手写矢量）外，gold 全部走 264px 高清位图，保细节
+      if (dir === 'gold') return 'assets/gi/gold_big/' + n + '.png?v=' + ver;
       return 'assets/gi/' + dir + '/' + n + '.png?v=' + ver;
     }
     // v1211：助选工具箱的红色描边线稿同步出暗金版
@@ -462,6 +463,8 @@
       if (ASST_GOLD.indexOf(n2) < 0) return src;
       // v1226：服务端只放行 /assets/gi/ 下的新目录，ob 版工具箱线稿放在 gi/ob/ 里用 a_ 前缀
       if (skin === 'ob') return 'assets/gi/ob/a_' + n2 + '.png?v=1226';
+      // v1338：gold 助选走 128px 硬边纯金位图（由 SVG 448px 渲染后卡边，32px 显示更实）
+      if (dir === 'gold' && n2 !== 'lab') return 'assets/asst2/gold_big/' + n2 + '.png?v=' + ver;
       return 'assets/asst2/' + dir + '/' + n2 + '.png?v=' + ver;
     }
     return src;
@@ -15831,3 +15834,19 @@ if (skinNow === 'ob') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 }());
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

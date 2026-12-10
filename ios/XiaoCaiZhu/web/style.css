@@ -8751,3 +8751,1086 @@ html.mgold-kt.mgold-kt.mgold-kt .ftile .tic .gi[src*="vip"]{
   width:56px !important;
   height:56px !important
 }
+/* ===== v1347 底部导航栏跨栏目统一 =====
+   切到「我的」时 root 从 mgold-kt 变成 mgold-page，底栏会退回 v803 那套冷灰底
+   (#31323a→#23242b) + 实心金块图标，和其余栏目（暖黑渐变 + 1px 金线 + 半透金块）明显两个样。
+   这里把 kt 的底栏视觉原样复刻给 mgold-page，五个栏目只看同一张脸。 */
+html.mgold-page .tabbar{
+  background:linear-gradient(180deg,rgba(22,17,13,.97),rgba(14,11,8,.99)) !important;
+  border-top:1px solid rgba(227,195,136,.18) !important;
+  box-shadow:0 -1px 0 rgba(227,195,136,.18),0 -10px 24px rgba(0,0,0,.55) !important;
+  -webkit-backdrop-filter:none !important;backdrop-filter:none !important
+}
+html.mgold-page .tabbar.is-scroll{
+  background:linear-gradient(180deg,rgba(20,15,11,.99),rgba(12,9,7,1)) !important;
+  box-shadow:0 -1px 0 rgba(227,195,136,.22),0 -10px 24px rgba(0,0,0,.55) !important
+}
+html.mgold-page .tab-ind{
+  background:linear-gradient(90deg,#f7dca0,#c99a43) !important;
+  box-shadow:0 2px 9px rgba(226,180,100,.38) !important
+}
+html.mgold-page .tab{color:rgba(246,226,182,.58) !important}
+html.mgold-page .tab.active{color:#f6e2b6 !important}
+html.mgold-page .tab .ico{
+  background:linear-gradient(160deg,rgba(255,240,205,.10),rgba(255,240,205,.04)) !important;
+  box-shadow:inset 0 0 0 1px rgba(227,195,136,.22),0 2px 6px rgba(0,0,0,.35) !important;
+  color:#e8cf9e !important
+}
+html.mgold-page .tab.active .ico{
+  background:linear-gradient(160deg,rgba(227,195,136,.34),rgba(227,195,136,.12)) !important;
+  box-shadow:0 4px 12px rgba(0,0,0,.42),inset 0 0 0 1px rgba(227,195,136,.52) !important;
+  color:#fff6dc !important
+}
+/* ===== v1348 底栏边框：改成参考图的「中间亮、两端渐隐」金线 + 顶部圆角面板 =====
+   参考图里底栏是一块浮起来的暗色面板：顶边一圈极细金线，中段最亮、向两端淡到没有，
+   线外带一层极淡金色辉光；面板顶部左右圆角，和页面之间留出一道弧。
+   这里只换「边框那一层」，图标/文字/选中块沿用 v1347。 */
+html.mgold-kt .tabbar,html.mgold-page .tabbar{
+  background:linear-gradient(180deg,rgba(17,13,11,.99) 0%,rgba(9,8,7,1) 100%) !important;
+  border-top:0 !important;
+  border-radius:10px 10px 0 0 !important;
+  box-shadow:0 -12px 28px rgba(0,0,0,.62),0 -1px 0 rgba(0,0,0,.5) !important
+}
+html.mgold-kt .tabbar.is-scroll,html.mgold-page .tabbar.is-scroll{
+  background:linear-gradient(180deg,rgba(16,13,10,.995),rgba(9,8,6,1)) !important;
+  box-shadow:0 -12px 28px rgba(0,0,0,.62) !important
+}
+html.mgold-kt .tabbar::before,html.mgold-page .tabbar::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:1px;z-index:4;pointer-events:none;
+  background:linear-gradient(90deg,
+    rgba(238,204,142,0) 0%,
+    rgba(240,208,148,.07) 8%,
+    rgba(244,218,166,.42) 22%,
+    rgba(250,235,198,.95) 50%,
+    rgba(244,218,166,.42) 78%,
+    rgba(240,208,148,.07) 92%,
+    rgba(238,204,142,0) 100%);
+  box-shadow:0 0 16px 1px rgba(238,204,142,.16)
+}
+html.mgold-kt .tabbar::after,html.mgold-page .tabbar::after{
+  content:"";position:absolute;left:0;right:0;top:0;height:26px;z-index:1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(240,208,148,.055) 0%,rgba(240,208,148,0) 100%)
+}
+/* =====================================================================
+   v1353：页面上的卡片按参考图（近黑渐变面 + 中性细边）
+   —— 面：#1a1a1a → #0e0e0e，顶部 3% 中性白，上亮下暗极轻
+   —— 边：1px 中性浅灰白（四边同一档，不再"顶边烫金"）
+   —— 去掉顶边金色高光层与内圈金线，投影回到纯黑
+   ===================================================================== */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .card:not(.plain),
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cd,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .astb,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ticker,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard.latest,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-more,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .hero,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .aib,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nx2,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lv-box,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-l,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-r,
+html.mgold-page.mgold-page.mgold-page.mgold-page .fgrid,
+html.mgold-page.mgold-page.mgold-page.mgold-page .card:not(.plain),
+html.mgold-page.mgold-page.mgold-page.mgold-page .cd,
+html.mgold-page.mgold-page.mgold-page.mgold-page .astb,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ticker,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lcard,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-more,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nx2,
+html.mgold-page.mgold-page.mgold-page.mgold-page .hero,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .aib,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lv-box,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-l,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-r{
+  background-color:#131313 !important;
+  background-image:
+    linear-gradient(180deg,rgba(255,255,255,.035) 0%,rgba(255,255,255,0) 42%),
+    linear-gradient(180deg,#1c1c1c 0%,#151515 56%,#0e0e0e 100%) !important;
+  background-size:100% 100%, 100% 100% !important;
+  background-position:center top, center center !important;
+  background-repeat:no-repeat, no-repeat !important;
+  border:1px solid rgba(255,255,255,.48) !important;
+  border-top-color:rgba(255,255,255,.48) !important;
+  border-radius:15px !important;
+  box-shadow:0 6px 16px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.30) !important
+}
+/* =====================================================================
+   v1356：宫格卡以外的其它卡片，按用户截图（石墨近黑渐变 + 极淡灰白细边）
+   截图实测：卡面顶 #1f1f23(L33) → 中 #1b1b20(L28) → 底 #16161a(L22)，略偏冷
+   截图实测：边线 L≈42-50（顶）/31（右），比宫格卡的 .48 淡得多
+   ===================================================================== */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .card:not(.plain),
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cd,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .astb,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ticker,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard.latest,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-more,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .hero,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .aib,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nx2,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lv-box,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-l,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-r,
+html.mgold-page.mgold-page.mgold-page.mgold-page .card:not(.plain),
+html.mgold-page.mgold-page.mgold-page.mgold-page .cd,
+html.mgold-page.mgold-page.mgold-page.mgold-page .astb,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ticker,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lcard,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-more,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nx2,
+html.mgold-page.mgold-page.mgold-page.mgold-page .hero,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .aib,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lv-box,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-l,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-r{
+  background-color:#16161a !important;
+  background-image:
+    linear-gradient(180deg,rgba(255,255,255,.030) 0%,rgba(255,255,255,0) 38%),
+    linear-gradient(180deg,#1f1f23 0%,#1b1b20 52%,#16161a 100%) !important;
+  background-size:100% 100%, 100% 100% !important;
+  background-position:center top, center center !important;
+  background-repeat:no-repeat, no-repeat !important;
+  border:0.5px solid rgba(255,255,255,.12) !important;
+  border-color:rgba(255,255,255,.12) !important;
+  box-shadow:0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}/* v1357：资讯面板 .nxp 并入同一套石墨卡（v1356 漏掉的大容器） */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxp,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxp{
+  background-color:#16161a !important;
+  background-image:
+    linear-gradient(180deg,rgba(255,255,255,.030) 0%,rgba(255,255,255,0) 38%),
+    linear-gradient(180deg,#1f1f23 0%,#1b1b20 52%,#16161a 100%) !important;
+  border:0.5px solid rgba(255,255,255,.12) !important;
+  border-color:rgba(255,255,255,.12) !important;
+  box-shadow:0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important;
+  border-radius:13px !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxp-th,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxp-th{
+  background-color:#1b1b20 !important
+}
+/* =====================================================================
+   v1359：宫格卡边框按用户截图 IMG_9575 调整
+   —— 截图实测（1320×487）：顶边线 #FEE8D4（L236，3px 厚），底边 #FFFEF9（L254）
+      线内侧有暖棕微光（L 74~94），左侧竖线单像素 L162，圆角半径 26px（≈卡宽 2%）
+   —— 换算到宫格卡（宽约 353）：线 ≈0.8px 暖白金、圆角 ≈8-10px
+   ===================================================================== */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-page.mgold-page.mgold-page.mgold-page .fgrid{
+  border:0.34px solid rgba(255,232,196,.42) !important;
+  border-color:rgba(255,232,196,.42) !important;
+  border-top-color:rgba(255,243,216,.50) !important;
+  border-radius:10px !important;
+  box-shadow:
+    0 0 3px rgba(240,204,146,.10),
+    0 6px 16px rgba(0,0,0,.45),
+    0 1px 3px rgba(0,0,0,.30) !important
+}
+
+/* v1362：宫格方块 .tic 的 1px 金边也按参考改成同款细线（0.34px），否则方块边框比卡框粗一号 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ftile .tic,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ftile .tic{
+  border:0.34px solid rgba(255,232,196,.30) !important;
+  border-color:rgba(255,232,196,.30) !important;
+  border-top-color:rgba(255,240,210,.36) !important;
+  box-shadow:0 1px 3px rgba(0,0,0,.28) !important
+}
+
+/* v1364：border 的 0.34px 到渲染阶段被取整回 2.4 设备像素（实测 computed 0.8px），
+   改用 inset box-shadow 画线 —— 阴影按设备像素抗锯齿，真机上是 1 物理像素的细线 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-page.mgold-page.mgold-page.mgold-page .fgrid{
+  border:0 !important;
+  box-shadow:
+    inset 0 0 0 0.32px rgba(255,232,196,.42),
+    inset 0 0.32px 0 rgba(255,243,216,.5),
+    0 0 3px rgba(240,204,146,.08),
+    0 6px 16px rgba(0,0,0,.45),
+    0 1px 3px rgba(0,0,0,.30) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ftile .tic,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ftile .tic{
+  border:0 !important;
+  box-shadow:
+    inset 0 0 0 0.32px rgba(255,232,196,.30),
+    inset 0 0.32px 0 rgba(255,240,210,.36),
+    0 1px 3px rgba(0,0,0,.28) !important
+}
+
+
+
+
+/* v1365: non-grid cards also use inset hairline (border gets rounded to 2.4 device px) */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .card:not(.plain),
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cd,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .astb,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ticker,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard.latest,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-more,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .hero,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .aib,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nx2,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lv-box,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-l,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-r,
+html.mgold-page.mgold-page.mgold-page.mgold-page .card:not(.plain),
+html.mgold-page.mgold-page.mgold-page.mgold-page .cd,
+html.mgold-page.mgold-page.mgold-page.mgold-page .astb,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ticker,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lcard,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-more,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nx2,
+html.mgold-page.mgold-page.mgold-page.mgold-page .hero,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .aib,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lv-box,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-l,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-r{
+  border:0 !important;
+  box-shadow:inset 0 0 0 0.32px rgba(255,255,255,.13), 0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxp,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxp{
+  border:0 !important;
+  box-shadow:inset 0 0 0 0.32px rgba(255,255,255,.13), 0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}
+
+
+/* v1366: edge lighting = per-side gradient (top bright, bottom glow, sides dim gold) */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-page.mgold-page.mgold-page.mgold-page .fgrid{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,246,226,.74),
+    inset 0 -0.32px 0 rgba(255,252,244,.46),
+    inset 0.32px 0 0 rgba(196,162,128,.34),
+    inset -0.32px 0 0 rgba(196,162,128,.34),
+    0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ftile .tic,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ftile .tic{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,242,214,.44),
+    inset 0 -0.32px 0 rgba(255,250,240,.26),
+    inset 0.32px 0 0 rgba(186,152,120,.22),
+    inset -0.32px 0 0 rgba(186,152,120,.22),
+    0 1px 3px rgba(0,0,0,.28) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .card:not(.plain),
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cd,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .astb,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ticker,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lcard.latest,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .live-more,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .hero,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .asst-lab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .aib,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nx2,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lv-box,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-l,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pm-r,
+html.mgold-page.mgold-page.mgold-page.mgold-page .card:not(.plain),
+html.mgold-page.mgold-page.mgold-page.mgold-page .cd,
+html.mgold-page.mgold-page.mgold-page.mgold-page .astb,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ticker,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lcard,
+html.mgold-page.mgold-page.mgold-page.mgold-page .live-more,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nx2,
+html.mgold-page.mgold-page.mgold-page.mgold-page .hero,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst,
+html.mgold-page.mgold-page.mgold-page.mgold-page .asst-lab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .aib,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lv-box,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-l,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pm-r{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,255,255,.17),
+    inset 0 -0.32px 0 rgba(255,255,255,.07),
+    inset 0.32px 0 0 rgba(255,255,255,.09),
+    inset -0.32px 0 0 rgba(255,255,255,.09),
+    0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}
+
+/* v1367: top edge gradient (bright at center, fading to both ends) + darker side walls */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-page.mgold-page.mgold-page.mgold-page .fgrid{
+  position:relative;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,246,226,.80),
+    inset 0 -0.32px 0 rgba(255,252,244,.50),
+    inset 0.32px 0 0 rgba(196,162,128,.24),
+    inset -0.32px 0 0 rgba(196,162,128,.24),
+    0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid::after,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid::before,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ftile .tic,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ftile .tic{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,242,214,.34),
+    inset 0 -0.32px 0 rgba(255,250,240,.18),
+    inset 0.32px 0 0 rgba(186,152,120,.15),
+    inset -0.32px 0 0 rgba(186,152,120,.15),
+    0 1px 3px rgba(0,0,0,.28) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ftile .tic::before,
+
+/* v1369: hairline brightness rebalanced - 1px wide, but readable: top 140 / side 110 / bottom 160 luma */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-page.mgold-page.mgold-page.mgold-page .fgrid{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,247,230,.92),
+    inset 0 -0.32px 0 rgba(255,253,246,.72),
+    inset 0.32px 0 0 rgba(216,184,146,.46),
+    inset -0.32px 0 0 rgba(216,184,146,.46),
+    0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ftile .tic,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ftile .tic{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,244,220,.60),
+    inset 0 -0.32px 0 rgba(255,252,242,.34),
+    inset 0.32px 0 0 rgba(204,170,132,.30),
+    inset -0.32px 0 0 rgba(204,170,132,.30),
+    0 1px 3px rgba(0,0,0,.28) !important
+}
+
+/* v1371: layered edge gradient - top 130 / side 70 / bottom 145 luma on a 1px hairline */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .fgrid,
+html.mgold-page.mgold-page.mgold-page.mgold-page .fgrid{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,252,242,1),
+    inset 0 -0.32px 0 rgba(255,255,250,.78),
+    inset 0.32px 0 0 rgba(184,150,114,.34),
+    inset -0.32px 0 0 rgba(184,150,114,.34),
+    0 10px 22px rgba(0,0,0,.42), 0 2px 5px rgba(0,0,0,.26) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ftile .tic,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ftile .tic{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,247,228,.78),
+    inset 0 -0.32px 0 rgba(255,252,244,.40),
+    inset 0.32px 0 0 rgba(196,162,126,.24),
+    inset -0.32px 0 0 rgba(196,162,126,.24),
+    0 1px 3px rgba(0,0,0,.28) !important
+}
+
+/* v1372: community (社区互动) cards - graphite face + 1px layered gradient hairline */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cm-post,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cm-post{
+  border:0 !important;
+  background:linear-gradient(180deg,#1f1f23 0%,#1b1b20 55%,#16161a 100%) !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,252,242,.95),
+    inset 0 -0.32px 0 rgba(255,255,250,.68),
+    inset 0.32px 0 0 rgba(184,150,114,.32),
+    inset -0.32px 0 0 rgba(184,150,114,.32),
+    0 10px 24px rgba(0,0,0,.46), 0 2px 6px rgba(0,0,0,.30) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cm-shot,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cm-shot{
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,248,228,.34),
+    inset 0 -0.32px 0 rgba(255,252,244,.18),
+    inset 0.32px 0 0 rgba(190,156,120,.16),
+    inset -0.32px 0 0 rgba(190,156,120,.16) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cm-tchip,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cm-tchip{
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,246,220,.30),
+    inset 0 -0.32px 0 rgba(255,250,238,.16),
+    inset 0.32px 0 0 rgba(190,156,120,.18),
+    inset -0.32px 0 0 rgba(190,156,120,.18) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cm-tag,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cm-tag{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,246,220,.26),
+    inset 0 -0.32px 0 rgba(255,250,238,.12),
+    inset 0.32px 0 0 rgba(190,156,120,.14),
+    inset -0.32px 0 0 rgba(190,156,120,.14) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cm-elite,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cm-elite{
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,248,230,.44),
+    inset 0 -0.32px 0 rgba(255,252,244,.30),
+    inset 0.32px 0 0 rgba(190,156,120,.22),
+    inset -0.32px 0 0 rgba(190,156,120,.22) !important
+}
+
+/* v1373: community post card - top edge toned to match home card (top ~105 / side ~95 / bottom ~110) */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cm-post,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cm-post{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,252,242,.52),
+    inset 0 -0.32px 0 rgba(255,255,250,.95),
+    inset 0.32px 0 0 rgba(184,150,114,.34),
+    inset -0.32px 0 0 rgba(184,150,114,.34),
+    0 10px 24px rgba(0,0,0,.46), 0 2px 6px rgba(0,0,0,.30) !important
+}
+
+/* v1374: mine page cards - graphite face + 1px layered hairline; member/voucher keep warm base */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mcard3,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mcard3,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mwd,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mwd{
+  border:0 !important;
+  background:linear-gradient(180deg,#1f1f23 0%,#1b1b20 55%,#16161a 100%) !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,252,242,.52),
+    inset 0 -0.32px 0 rgba(255,255,250,.95),
+    inset 0.32px 0 0 rgba(184,150,114,.34),
+    inset -0.32px 0 0 rgba(184,150,114,.34),
+    0 10px 24px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.28) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mclub,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mclub,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cpon-entry,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cpon-entry{
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.60),
+    inset 0 -0.32px 0 rgba(255,253,246,.95),
+    inset 0.32px 0 0 rgba(206,170,126,.40),
+    inset -0.32px 0 0 rgba(206,170,126,.40),
+    0 10px 24px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.26) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mpill,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mpill{
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,246,222,.34),
+    inset 0 -0.32px 0 rgba(255,250,238,.20),
+    inset 0.32px 0 0 rgba(206,170,126,.20),
+    inset -0.32px 0 0 rgba(206,170,126,.20) !important
+}
+
+/* v1375: mine page - icon grid + the two leftover light cards (.pts-entry / .macc) go dark */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mico,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mico{
+  background:linear-gradient(180deg,#1f1f23 0%,#1b1b20 55%,#16161a 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,252,242,.52),
+    inset 0 -0.32px 0 rgba(255,255,250,.95),
+    inset 0.32px 0 0 rgba(184,150,114,.34),
+    inset -0.32px 0 0 rgba(184,150,114,.34),
+    0 10px 24px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.28) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pts-entry,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pts-entry,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .macc,
+html.mgold-page.mgold-page.mgold-page.mgold-page .macc{
+  background:linear-gradient(180deg,#1f1f23 0%,#1b1b20 55%,#16161a 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,252,242,.52),
+    inset 0 -0.32px 0 rgba(255,255,250,.95),
+    inset 0.32px 0 0 rgba(184,150,114,.34),
+    inset -0.32px 0 0 rgba(184,150,114,.34),
+    0 8px 20px rgba(0,0,0,.36) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pts-entry .pts-tx,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pts-entry .pts-tx,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .macc span,
+html.mgold-page.mgold-page.mgold-page.mgold-page .macc span{
+  color:#f2e6cc !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pts-entry .pts-tx b,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pts-entry .pts-tx b{
+  color:#fbf0d8 !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pts-entry .pts-n,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pts-entry .pts-n{
+  color:rgba(246,226,182,.72) !important
+}
+
+/* v1376: mine page - white round service buttons (.msvc) go dark with gold stroke */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .msvc,
+html.mgold-page.mgold-page.mgold-page.mgold-page .msvc{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,248,228,.40),
+    inset 0 -0.32px 0 rgba(255,252,246,.28),
+    inset 0.32px 0 0 rgba(206,170,126,.26),
+    inset -0.32px 0 0 rgba(206,170,126,.26),
+    0 2px 6px rgba(0,0,0,.36) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .msvc svg,
+html.mgold-page.mgold-page.mgold-page.mgold-page .msvc svg{
+  stroke:rgba(243,230,207,.92) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .msvc svg *,
+html.mgold-page.mgold-page.mgold-page.mgold-page .msvc svg *{
+  stroke:rgba(243,230,207,.92) !important
+}
+
+/* v1378: chart tools page - graphite cards with 1px layered hairline */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .tg-card,
+html.mgold-page.mgold-page.mgold-page.mgold-page .tg-card{
+  background:linear-gradient(160deg,#1f2025 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.52),
+    inset 0 -0.32px 0 rgba(255,253,246,.95),
+    inset 0.32px 0 0 rgba(206,170,126,.34),
+    inset -0.32px 0 0 rgba(206,170,126,.34),
+    0 8px 20px rgba(0,0,0,.40) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .tg-item,
+html.mgold-page.mgold-page.mgold-page.mgold-page .tg-item{
+  background:linear-gradient(180deg,#292a31 0%,#22232a 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.34),
+    inset 0 -0.32px 0 rgba(255,253,246,.18),
+    inset 0.32px 0 0 rgba(206,170,126,.20),
+    inset -0.32px 0 0 rgba(206,170,126,.20) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .tg-h b,
+html.mgold-page.mgold-page.mgold-page.mgold-page .tg-h b{ color:#f6ecd6 !important }
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .tg-h span,
+html.mgold-page.mgold-page.mgold-page.mgold-page .tg-h span{ color:rgba(246,226,182,.56) !important }
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .tg-tx b,
+html.mgold-page.mgold-page.mgold-page.mgold-page .tg-tx b{ color:#f2e6cc !important }
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .tg-tx i,
+html.mgold-page.mgold-page.mgold-page.mgold-page .tg-tx i{ color:rgba(246,226,182,.60) !important }
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .tg-go,
+html.mgold-page.mgold-page.mgold-page.mgold-page .tg-go{ color:rgba(246,226,182,.54) !important }
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .seg,
+html.mgold-page.mgold-page.mgold-page.mgold-page .seg{
+  background:rgba(255,250,236,.055) !important;
+  box-shadow:inset 0 0 0 0.32px rgba(255,250,236,.16) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .seg-b,
+html.mgold-page.mgold-page.mgold-page.mgold-page .seg-b{ color:rgba(246,226,182,.70) !important }
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .seg-b.on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .seg-b.on{
+  background:linear-gradient(180deg,#2c2d34 0%,#25262c 100%) !important;
+  color:#fbeecd !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.40),
+    inset 0 -0.32px 0 rgba(255,253,246,.22),
+    0 2px 6px rgba(0,0,0,.30) !important
+}
+
+/* v1379: member card + coupon strip join the graphite family (gold block / gold button kept) */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mclub,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mclub,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cpon-entry,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cpon-entry{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.52),
+    inset 0 -0.32px 0 rgba(255,253,246,.95),
+    inset 0.32px 0 0 rgba(206,170,126,.34),
+    inset -0.32px 0 0 rgba(206,170,126,.34),
+    0 8px 20px rgba(0,0,0,.40) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mclub-pk,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mclub-pk{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,246,214,.55),
+    inset 0 -0.32px 0 rgba(255,246,214,.30),
+    inset 0.32px 0 0 rgba(255,236,190,.30),
+    inset -0.32px 0 0 rgba(255,236,190,.30),
+    0 0 10px rgba(232,184,86,.18) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mclub-go,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mclub-go{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,252,238,.60),
+    inset 0 -0.32px 0 rgba(255,250,232,.40),
+    0 2px 8px rgba(226,178,84,.26) !important
+}
+
+/* v1380: member page - graphite cards with 1px layered hairline */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mgcard,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mgcard,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mdet,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mdet,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .plan-tab,
+html.mgold-page.mgold-page.mgold-page.mgold-page .plan-tab,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pv,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pv,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .card,
+html.mgold-page.mgold-page.mgold-page.mgold-page .card,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .mpay,
+html.mgold-page.mgold-page.mgold-page.mgold-page .mpay{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.52),
+    inset 0 -0.32px 0 rgba(255,253,246,.95),
+    inset 0.32px 0 0 rgba(206,170,126,.34),
+    inset -0.32px 0 0 rgba(206,170,126,.34),
+    0 8px 20px rgba(0,0,0,.40) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .plan-tab.on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .plan-tab.on{
+  background:linear-gradient(160deg,#2b2c33 0%,#23242a 58%,#1c1d22 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,246,216,.78),
+    inset 0 -0.32px 0 rgba(255,250,238,.34),
+    inset 0.32px 0 0 rgba(226,190,120,.42),
+    inset -0.32px 0 0 rgba(226,190,120,.42),
+    0 8px 20px rgba(0,0,0,.42) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pv,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pv{
+  background:linear-gradient(180deg,#23242a 0%,#1e1f24 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.34),
+    inset 0 -0.32px 0 rgba(255,253,246,.18),
+    inset 0.32px 0 0 rgba(206,170,126,.22),
+    inset -0.32px 0 0 rgba(206,170,126,.22) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .cpon-entry,
+html.mgold-page.mgold-page.mgold-page.mgold-page .cpon-entry{ color:#f2e6cc !important }
+
+/* v1381: news reader + news list - graphite surfaces, 1px layered hairline */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxpr,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxpr{
+  background:linear-gradient(172deg,#1d1e23 0%,#18191d 58%,#131418 100%) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxpr-fav,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxpr-fav,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .backbtn,
+html.mgold-page.mgold-page.mgold-page.mgold-page .backbtn{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,248,228,.40),
+    inset 0 -0.32px 0 rgba(255,252,246,.28),
+    inset 0.32px 0 0 rgba(206,170,126,.26),
+    inset -0.32px 0 0 rgba(206,170,126,.26),
+    0 2px 6px rgba(0,0,0,.36) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxpr-fig img,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxpr-fig img{
+  border-radius:12px !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.40),
+    inset 0 -0.32px 0 rgba(255,253,246,.28),
+    inset 0.32px 0 0 rgba(206,170,126,.28),
+    inset -0.32px 0 0 rgba(206,170,126,.28),
+    0 8px 20px rgba(0,0,0,.40) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxp,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxp{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.52),
+    inset 0 -0.32px 0 rgba(255,253,246,.95),
+    inset 0.32px 0 0 rgba(206,170,126,.34),
+    inset -0.32px 0 0 rgba(206,170,126,.34),
+    0 8px 20px rgba(0,0,0,.40) !important
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxp-th,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxp-th{
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.34),
+    inset 0 -0.32px 0 rgba(255,253,246,.22),
+    inset 0.32px 0 0 rgba(206,170,126,.24),
+    inset -0.32px 0 0 rgba(206,170,126,.24) !important
+}
+
+/* v1382: news reader body becomes one graphite card with hairline */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nxpr-bd,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nxpr-bd{
+  margin:0 10px !important;
+  padding:16px 16px 44px !important;
+  border-radius:18px 18px 0 0 !important;
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  box-shadow:
+    inset 0 0.32px 0 rgba(255,250,236,.52),
+    inset 0.32px 0 0 rgba(206,170,126,.34),
+    inset -0.32px 0 0 rgba(206,170,126,.34),
+    0 8px 20px rgba(0,0,0,.40) !important
+}
+
+/* ===== v1383 图表页 / 其它详情页：容器与控件统一石墨 ===== */
+/* 1 走势表容器 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .gridwrap,
+html.mgold-page.mgold-page.mgold-page.mgold-page .gridwrap{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.52),inset 0 -.32px 0 rgba(255,253,246,.95),inset .32px 0 0 rgba(206,170,126,.34),inset -.32px 0 0 rgba(206,170,126,.34),0 8px 20px rgba(0,0,0,.40) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .gridwrap .lh,
+html.mgold-page.mgold-page.mgold-page.mgold-page .gridwrap .lh{
+  background:rgba(255,250,236,.028) !important;
+  box-shadow:inset 1px 0 0 rgba(206,170,126,.14) !important;
+  color:#e9dfc8 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .gridwrap .lh:nth-child(even),
+html.mgold-page.mgold-page.mgold-page.mgold-page .gridwrap .lh:nth-child(even){
+  background:rgba(255,250,236,.010) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .gridwrap .lh:first-child,
+html.mgold-page.mgold-page.mgold-page.mgold-page .gridwrap .lh:first-child{
+  background:rgba(255,250,236,.052) !important;
+  color:#f4e5c3 !important;
+}
+
+/* 2 筛选胶囊 / 期数胶囊 / 开奖详情胶囊 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pill:not(.on),
+html.mgold-page.mgold-page.mgold-page.mgold-page .pill:not(.on){
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.40),inset 0 -.32px 0 rgba(255,253,246,.26),inset .32px 0 0 rgba(206,170,126,.26),inset -.32px 0 0 rgba(206,170,126,.26) !important;
+  color:#e4d7ba !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pill.on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pill.on{
+  background:linear-gradient(180deg,#2d2e36 0%,#222329 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.78),inset 0 -.32px 0 rgba(255,253,246,.36),inset .32px 0 0 rgba(206,170,126,.42),inset -.32px 0 0 rgba(206,170,126,.42),0 4px 12px rgba(0,0,0,.34) !important;
+  color:#fbf0d8 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .pill.pill-hot,
+html.mgold-page.mgold-page.mgold-page.mgold-page .pill.pill-hot{
+  background:linear-gradient(180deg,#2f2a23 0%,#22201c 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.72),inset 0 -.32px 0 rgba(255,253,246,.34),inset .32px 0 0 rgba(206,170,126,.44),inset -.32px 0 0 rgba(206,170,126,.44),0 4px 12px rgba(0,0,0,.34) !important;
+  color:#fbeecb !important;
+}
+
+/* 3 幻圆页（含幻圆九转连环图） */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .halo-card,
+html.mgold-page.mgold-page.mgold-page.mgold-page .halo-card{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.52),inset 0 -.32px 0 rgba(255,253,246,.95),inset .32px 0 0 rgba(206,170,126,.34),inset -.32px 0 0 rgba(206,170,126,.34),0 8px 24px rgba(0,0,0,.40),0 0 0 .32px rgba(206,170,126,.16) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .halo-ds,
+html.mgold-page.mgold-page.mgold-page.mgold-page .halo-ds{
+  background:linear-gradient(180deg,#292a31 0%,#22232a 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.34),inset 0 -.32px 0 rgba(255,253,246,.18),inset .32px 0 0 rgba(206,170,126,.20),inset -.32px 0 0 rgba(206,170,126,.20) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .hc,
+html.mgold-page.mgold-page.mgold-page.mgold-page .hc{
+  background:linear-gradient(180deg,#2a2b32 0%,#232429 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.32),inset 0 -.32px 0 rgba(255,253,246,.16),inset .32px 0 0 rgba(206,170,126,.20),inset -.32px 0 0 rgba(206,170,126,.20) !important;
+  color:#e3d6b8 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .halo-seg > button,
+html.mgold-page.mgold-page.mgold-page.mgold-page .halo-seg > button{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.34),inset 0 -.32px 0 rgba(255,253,246,.22),inset .32px 0 0 rgba(206,170,126,.24),inset -.32px 0 0 rgba(206,170,126,.24) !important;
+  color:#dfd2b4 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .halo-seg > button.on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .halo-seg > button.on{
+  background:linear-gradient(180deg,#2d2e36 0%,#222329 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.74),inset 0 -.32px 0 rgba(255,253,246,.34),inset .32px 0 0 rgba(206,170,126,.42),inset -.32px 0 0 rgba(206,170,126,.42) !important;
+  color:#fbf0d8 !important;
+}
+
+/* 4 输入框 / 下拉 / 文本域：内凹石墨 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .calc-box,
+html.mgold-page.mgold-page.mgold-page.mgold-page .calc-box,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .nk-in,
+html.mgold-page.mgold-page.mgold-page.mgold-page .nk-in,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .kf-ta,
+html.mgold-page.mgold-page.mgold-page.mgold-page .kf-ta,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt #tk-issuebar select,
+html.mgold-page.mgold-page.mgold-page.mgold-page #tk-issuebar select,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .card input,
+html.mgold-page.mgold-page.mgold-page.mgold-page .card input{
+  background:#1b1c21 !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(0,0,0,.55),inset 0 -.32px 0 rgba(255,253,246,.14),inset .32px 0 0 rgba(206,170,126,.16),inset -.32px 0 0 rgba(206,170,126,.16) !important;
+  color:#efe0b9 !important;
+}
+
+/* 5 普通按钮（红主按钮之外） */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .btn:not(.primary),
+html.mgold-page.mgold-page.mgold-page.mgold-page .btn:not(.primary){
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.40),inset 0 -.32px 0 rgba(255,253,246,.28),inset .32px 0 0 rgba(206,170,126,.26),inset -.32px 0 0 rgba(206,170,126,.26) !important;
+  color:#eadcbe !important;
+}
+
+/* 6 开奖详情：12 张明细卡 */
+
+/* 7 开奖记录 / 本期10注 / 情报页 */
+
+/* 8 券包统计带 */
+
+/* 9 客服页 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .kf-top,
+html.mgold-page.mgold-page.mgold-page.mgold-page .kf-top{
+  background:linear-gradient(150deg,#24252b 0%,#1c1d22 60%,#17181c 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.34),inset 0 -.32px 0 rgba(255,253,246,.18),inset .32px 0 0 rgba(206,170,126,.22),inset -.32px 0 0 rgba(206,170,126,.22) !important;
+  color:#e9dcc0 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .kf-cat:not(.on),
+html.mgold-page.mgold-page.mgold-page.mgold-page .kf-cat:not(.on){
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.30),inset 0 -.32px 0 rgba(255,253,246,.18),inset .32px 0 0 rgba(206,170,126,.20),inset -.32px 0 0 rgba(206,170,126,.20) !important;
+  color:#ded0b0 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .kf-cat.on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .kf-cat.on{
+  background:linear-gradient(180deg,#2d2e36 0%,#222329 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.72),inset 0 -.32px 0 rgba(255,253,246,.32),inset .32px 0 0 rgba(206,170,126,.44),inset -.32px 0 0 rgba(206,170,126,.44) !important;
+  color:#fbf0d8 !important;
+}
+
+/* 10 开奖直播 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lv-alert,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lv-alert{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.30),inset 0 -.32px 0 rgba(255,253,246,.18),inset .32px 0 0 rgba(206,170,126,.20),inset -.32px 0 0 rgba(206,170,126,.20) !important;
+  color:#e9dcc0 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lv-livebox,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lv-livebox{
+  background:linear-gradient(165deg,#1e1f25 0%,#191a1f 55%,#15161a 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.26),inset 0 -.32px 0 rgba(255,253,246,.16),inset .32px 0 0 rgba(206,170,126,.18),inset -.32px 0 0 rgba(206,170,126,.18) !important;
+}
+/* 6 开奖详情：12 张明细卡 + 卡内两行 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dcard,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dcard{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.52),inset 0 -.32px 0 rgba(255,253,246,.95),inset .32px 0 0 rgba(206,170,126,.34),inset -.32px 0 0 rgba(206,170,126,.34),0 8px 20px rgba(0,0,0,.40) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dc-prize,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dc-prize,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dc-pool,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dc-pool{
+  background:linear-gradient(180deg,#24252b 0%,#1d1e23 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.30),inset 0 -.32px 0 rgba(255,253,246,.16),inset .32px 0 0 rgba(206,170,126,.18),inset -.32px 0 0 rgba(206,170,126,.18) !important;
+}
+
+/* 7 开奖记录 / 本期 10 注 / 情报页 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .note,
+html.mgold-page.mgold-page.mgold-page.mgold-page .note{
+  background:linear-gradient(180deg,#232429 0%,#1c1d22 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.28),inset 0 -.32px 0 rgba(255,253,246,.16),inset .32px 0 0 rgba(206,170,126,.18),inset -.32px 0 0 rgba(206,170,126,.18) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .promo,
+html.mgold-page.mgold-page.mgold-page.mgold-page .promo{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.46),inset 0 -.32px 0 rgba(255,253,246,.85),inset .32px 0 0 rgba(206,170,126,.30),inset -.32px 0 0 rgba(206,170,126,.30),0 8px 20px rgba(0,0,0,.38) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ai-lock,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ai-lock{
+  background:linear-gradient(160deg,#1f2026 0%,#1a1b20 55%,#16171b 100%) !important;
+  background-image:linear-gradient(160deg,#1f2026 0%,#1a1b20 55%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.34),inset 0 -.32px 0 rgba(255,253,246,.20),inset .32px 0 0 rgba(206,170,126,.22),inset -.32px 0 0 rgba(206,170,126,.22) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ai-lock b,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ai-lock b{
+  color:#f3e6cf !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ai-lock span,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ai-lock span{
+  color:rgba(243,230,207,.66) !important;
+}
+
+/* 8 券包统计带 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .stats,
+html.mgold-page.mgold-page.mgold-page.mgold-page .stats{
+  background:linear-gradient(180deg,#24252b 0%,#1c1d22 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.34),inset 0 -.32px 0 rgba(255,253,246,.18),inset .32px 0 0 rgba(206,170,126,.20),inset -.32px 0 0 rgba(206,170,126,.20) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .stats .stat,
+html.mgold-page.mgold-page.mgold-page.mgold-page .stats .stat{
+  background:transparent !important;
+  box-shadow:inset 1px 0 0 rgba(206,170,126,.16) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .stats .stat:first-child,
+html.mgold-page.mgold-page.mgold-page.mgold-page .stats .stat:first-child{
+  box-shadow:none !important;
+}
+/* ===== v1384 详情页补漏：期号胶囊 / 回放 / 顶栏图标 ===== */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .chip:not(.on),
+html.mgold-page.mgold-page.mgold-page.mgold-page .chip:not(.on){
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.38),inset 0 -.32px 0 rgba(255,253,246,.24),inset .32px 0 0 rgba(206,170,126,.24),inset -.32px 0 0 rgba(206,170,126,.24) !important;
+  color:#e2d5b6 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .chip.on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .chip.on{
+  background:linear-gradient(180deg,#2d2e36 0%,#222329 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.76),inset 0 -.32px 0 rgba(255,253,246,.34),inset .32px 0 0 rgba(206,170,126,.42),inset -.32px 0 0 rgba(206,170,126,.42) !important;
+  color:#fbf0d8 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .lv-go,
+html.mgold-page.mgold-page.mgold-page.mgold-page .lv-go{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.38),inset 0 -.32px 0 rgba(255,253,246,.24),inset .32px 0 0 rgba(206,170,126,.24),inset -.32px 0 0 rgba(206,170,126,.24) !important;
+  color:#e8dcc0 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .icon-btn,
+html.mgold-page.mgold-page.mgold-page.mgold-page .icon-btn{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.38),inset 0 -.32px 0 rgba(255,253,246,.24),inset .32px 0 0 rgba(206,170,126,.24),inset -.32px 0 0 rgba(206,170,126,.24) !important;
+  color:#e8dcc0 !important;
+}
+/* ===== v1385 开奖详情（dd-* 家族）石墨化 ===== */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-hero,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-hero,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-card,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-card,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-asst,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-asst{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.52),inset 0 -.32px 0 rgba(255,253,246,.95),inset .32px 0 0 rgba(206,170,126,.34),inset -.32px 0 0 rgba(206,170,126,.34),0 8px 20px rgba(0,0,0,.40) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-quick,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-quick{
+  background:linear-gradient(180deg,#2a2b32 0%,#22232a 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.44),inset 0 -.32px 0 rgba(255,253,246,.24),inset .32px 0 0 rgba(206,170,126,.28),inset -.32px 0 0 rgba(206,170,126,.28) !important;
+  color:#e9dcc0 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-asst a,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-asst a,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-asst button,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-asst button,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-asst-all,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-asst-all{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.36),inset 0 -.32px 0 rgba(255,253,246,.22),inset .32px 0 0 rgba(206,170,126,.24),inset -.32px 0 0 rgba(206,170,126,.24) !important;
+  color:#e6d9bb !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-tab .on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-tab .on{
+  background:linear-gradient(180deg,#2d2e36 0%,#222329 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.74),inset 0 -.32px 0 rgba(255,253,246,.34),inset .32px 0 0 rgba(206,170,126,.42),inset -.32px 0 0 rgba(206,170,126,.42) !important;
+  color:#fbf0d8 !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .dd-tab > *:not(.on),
+html.mgold-page.mgold-page.mgold-page.mgold-page .dd-tab > *:not(.on){
+  background:linear-gradient(180deg,#232429 0%,#1b1c21 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.28),inset 0 -.32px 0 rgba(255,253,246,.18),inset .32px 0 0 rgba(206,170,126,.18),inset -.32px 0 0 rgba(206,170,126,.18) !important;
+  color:#ddd0b2 !important;
+}
+/* ===== v1386 图表结论卡（icard）与彩迷推荐（star-*）石墨化 ===== */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .icard,
+html.mgold-page.mgold-page.mgold-page.mgold-page .icard{
+  background:linear-gradient(160deg,#202127 0%,#1b1c21 52%,#16171b 100%) !important;
+  border:0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.46),inset 0 -.32px 0 rgba(255,253,246,.82),inset .32px 0 0 rgba(206,170,126,.30),inset -.32px 0 0 rgba(206,170,126,.30),0 8px 20px rgba(0,0,0,.36) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .icard-h b,
+html.mgold-page.mgold-page.mgold-page.mgold-page .icard-h b{
+  color:#f3e6cf !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .icard-h span,
+html.mgold-page.mgold-page.mgold-page.mgold-page .icard-h span{
+  color:rgba(243,230,207,.55) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .irow i,
+html.mgold-page.mgold-page.mgold-page.mgold-page .irow i{
+  background:linear-gradient(180deg,#2a2b32 0%,#212228 100%) !important;
+  color:#e8d9b8 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.30),inset 0 -.32px 0 rgba(255,253,246,.16) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .irow p,
+html.mgold-page.mgold-page.mgold-page.mgold-page .irow p{
+  color:rgba(243,230,207,.86) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .irow.ilock .imask,
+html.mgold-page.mgold-page.mgold-page.mgold-page .irow.ilock .imask{
+  background:linear-gradient(180deg,#1b1c21 0%,#17181c 100%) !important;
+  box-shadow:inset 0 .32px 0 rgba(0,0,0,.5),inset 0 -.32px 0 rgba(255,253,246,.12) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .irow.ilock .imask p,
+html.mgold-page.mgold-page.mgold-page.mgold-page .irow.ilock .imask p{
+  color:rgba(243,230,207,.5) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .ibtn,
+html.mgold-page.mgold-page.mgold-page.mgold-page .ibtn{
+  background:linear-gradient(180deg,#272219 0%,#1e1b16 100%) !important;
+  color:#e9d3a4 !important;
+  box-shadow:inset 0 .32px 0 rgba(243,208,140,.42),inset 0 -.32px 0 rgba(243,208,140,.18),inset .32px 0 0 rgba(206,170,126,.26),inset -.32px 0 0 rgba(206,170,126,.26) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .icard-f,
+html.mgold-page.mgold-page.mgold-page.mgold-page .icard-f{
+  border-top-color:rgba(206,170,126,.22) !important;
+  color:rgba(243,230,207,.5) !important;
+}
+
+/* 彩迷推荐 */
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .star-it,
+html.mgold-page.mgold-page.mgold-page.mgold-page .star-it{
+  background:linear-gradient(180deg,#292a31 0%,#22232a 100%) !important;
+  border-radius:12px !important;
+  padding:9px 10px 0 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.34),inset 0 -.32px 0 rgba(255,253,246,.18),inset .32px 0 0 rgba(206,170,126,.20),inset -.32px 0 0 rgba(206,170,126,.20) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .star-nm,
+html.mgold-page.mgold-page.mgold-page.mgold-page .star-nm{
+  color:#f3e6cf !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .star-why,
+html.mgold-page.mgold-page.mgold-page.mgold-page .star-why{
+  color:rgba(243,230,207,.56) !important;
+  border-bottom-color:rgba(206,170,126,.14) !important;
+  padding:5px 2px 9px 2px !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .star-go,
+html.mgold-page.mgold-page.mgold-page.mgold-page .star-go,
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .star-fv,
+html.mgold-page.mgold-page.mgold-page.mgold-page .star-fv{
+  background:linear-gradient(180deg,#25262c 0%,#1a1b20 100%) !important;
+  color:#e4d7ba !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.34),inset 0 -.32px 0 rgba(255,253,246,.22),inset .32px 0 0 rgba(206,170,126,.22),inset -.32px 0 0 rgba(206,170,126,.22) !important;
+}
+html.mgold-kt.mgold-kt.mgold-kt.mgold-kt .star-fv.on,
+html.mgold-page.mgold-page.mgold-page.mgold-page .star-fv.on{
+  background:linear-gradient(180deg,#2d2e36 0%,#222329 100%) !important;
+  color:#fbf0d8 !important;
+  box-shadow:inset 0 .32px 0 rgba(255,250,236,.70),inset 0 -.32px 0 rgba(255,253,246,.32),inset .32px 0 0 rgba(206,170,126,.40),inset -.32px 0 0 rgba(206,170,126,.40) !important;
+}
