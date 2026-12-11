@@ -68,7 +68,8 @@
     toolTab: 'chart',      // chart | tool
     digit: '',             // 数字选号的输入串
     digitNote: null,       // 生成结果
-    trendMode: 'red',      // red | blue | miss | shape
+    trendMode: 'base',     // base | red | blue | miss | shape
+    weekWd: 2,             // v1403 开奖日走势：0 周日 | 2 周二 | 4 周四
     trendN: 30,            // 30 | 50 | 100
     trendShow: 200,        // 走势图一次最多渲染多少期（1000 期档位分段展开，防手机卡死）
     hl: 0,                 // 走势图高亮号码
@@ -156,10 +157,16 @@
   var VIP_TOOLS = { diag: 1, shrink: 1, follow: 1, distsel: 1, wheel: 1 };   // 兜底
   // 12 张图表的中文名兜底（配置里 charts.list 有 t 时以配置为准）
   var CHART_LABEL = {
-    trend: '综合走势', btrend: '蓝球综合', miss: '遗漏分布',
-    sum: '红球和值', span: '红球跨度', '012': '红球 012',
-    redfreq: '红球号码', tail: '尾数分组', cons: '红球连号',
-    head: '红球头尾', sumtail: '和值尾数', bluetail: '蓝球尾数', hot: '冷热热点'
+    trend: '基本走势', btrend: '蓝球综合', miss: '红球遗漏',
+    red: '红球走势', blue: '蓝球走势',
+    sum: '和值走势', span: '跨度走势', '012': '三路组合', wx: '五行走势',
+    redfreq: '红球号码', tail: '尾数分布', cons: '连号走势',
+    head: '红球头尾', sumtail: '和尾走势', bluetail: '蓝球尾数', hot: '冷热热点',
+    // v1403：走势图目录对齐（分类走势 / 数值走势 / 遗漏细分）
+    big: '大小走势', odd: '奇偶走势', prime: '红球质合', road: '红 012 路',
+    zone: '区间走势', ac: 'AC 值走势', repeat: '重号走势', week: '开奖日走势',
+    bmiss: '蓝球遗漏', summiss: '和值遗漏',
+    dxmiss: '大小比遗漏', jomiss: '奇偶比遗漏', kdmiss: '跨度遗漏', zhmiss: '质合比遗漏'
   };
   function numOr(v, d) { var n = Number(v); return isFinite(n) && n > 0 ? n : d; }
   // 单档价签（价格 / 划线价 / 立省 / 周期 / 天数）
@@ -417,11 +424,12 @@
     { go: 'ticket', t: '拍票查奖', c: 'ta', img: 'assets/gi/ticket.png?v=848', b: '新' },
     { go: 'live', t: '开奖直播', c: 'tb', img: 'assets/gi/live.png?v=848', b: '今日' },
     { go: 'prob', t: 'AI 推荐', c: 'td', img: 'assets/gi/ai.png?v=848', b: '10注' },
+    { go: 'channel', t: '荐票频道', c: 'td', img: 'assets/gi/channel.png?v=1396', b: '多源' },
     { go: 'simpick', t: '模拟选号', c: 'tc', img: 'assets/gi/pick.png?v=848' },
     { go: 'shake', t: '模拟摇奖', c: 'te', img: 'assets/gi/shake.png?v=848' },
-    { go: 'calc', t: '奖金计算', c: 'tf', img: 'assets/gi/calc.png?v=848' },
+    { go: 'toolbox', t: '工具箱', c: 'tf', img: 'assets/gi/calc.png?v=848' },
     { go: 'tips', t: '经验技巧', c: 'tg', img: 'assets/gi/tips.png?v=848' },
-    { go: 'tools', t: '图表工具', c: 'ti', img: 'assets/gi/chart_or.png?v=848' },
+    { go: 'charts', t: '走势图', c: 'ti', img: 'assets/gi/chart_or.png?v=848' },
     { go: 'news', t: '情报资讯', c: 'tj', img: 'assets/gi/news.png?v=848' },
     { go: 'member', t: '会员专区', c: 'th', img: 'assets/gi/vip.webp?v=848', b: '免广告' }
   ];
@@ -601,9 +609,17 @@
     }
     if (k === 'rec') { state.tab = 'rec'; state.fromMine = false; render(); top(); return; }
     if (k === 'mine') { state.tab = 'mine'; state.fromMine = true; render(); top(); return; }
-    if (k === 'tools') { state.tab = 'tools'; state.tool = ''; state.comm = false; state.fromMine = false; render(); top(); return; }
-    if (k === 'trend') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'red'; state.hl = 0; render(); top(); return; }
+    // 图表 / 工具拆成两页：charts=走势图（只放图表），toolbox=工具箱（只放工具）
+    if (k === 'charts' || k === 'tools') { state.tab = 'tools'; state.tool = ''; state.toolTab = 'chart'; state.comm = false; state.fromMine = false; render(); top(); return; }
+    if (k === 'toolbox') { state.tab = 'tools'; state.tool = ''; state.toolTab = 'tool'; state.comm = false; state.fromMine = false; render(); top(); return; }
+    if (k === 'trend') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'base'; state.hl = 0; render(); top(); return; }
     if (k === 'btrend') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'blue'; state.hl = 0; render(); top(); return; }
+    if (k === 'red') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'red'; state.hl = 0; render(); top(); return; }
+    if (k === 'blue') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'blue'; state.hl = 0; render(); top(); return; }
+    if (k === 'cons') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'cons'; state.hl = 0; render(); top(); return; }
+    if (k === 'rep') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'rep'; state.hl = 0; render(); top(); return; }
+    if (k === 'odd') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'odd'; state.hl = 0; render(); top(); return; }
+    if (k === 'big') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'big'; state.hl = 0; render(); top(); return; }
     if (k === 'miss') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'miss'; state.hl = 0; render(); top(); return; }
     if (k === 'shape') { state.tab = 'tools'; state.tool = 'trend'; state.trendMode = 'shape'; state.hl = 0; render(); top(); return; }
     if (k === 'diag') { state.tab = 'tools'; state.tool = 'diag'; render(); top(); return; }
@@ -637,6 +653,7 @@
     if (k === 'distsel') { state.tab = 'tools'; state.tool = 'distsel'; render(); top(); return; }
     if (k === 'wheel') { state.tab = 'tools'; state.tool = 'wheel'; render(); top(); return; }
     if (k === 'member') { state.tab = 'tools'; state.tool = 'member'; render(); top(); return; }
+    if (k === 'channel') { state.tab = 'tools'; state.tool = 'channel'; state.comm = false; state.detail = ''; render(); top(); return; }
     if (k === 'prob') {
       state.tab = 'rec'; render(); top();
       setTimeout(function () {
@@ -1861,9 +1878,11 @@
     if (p.tab === 'mine') return '我的';
     if (p.tab === 'tools') {
       if (p.comm) return '社区互动';
-      if (!p.tool) return '图表工具';
+      if (!p.tool) return p.toolTab === 'tool' ? '工具箱' : '走势图';
       if (p.shakeList) return '选号单';
-      if (p.tool === 'chart') return (CHARTS[p.chart] || '图表工具');
+      // v1404：图表面板只会从目录进来，不可能从另一张图退回；来路若停在一张图上
+      // （返回动画还没落定就点了下一张），按目录写，别把上一张图的标题贴在返回键上
+      if (p.tool === 'chart' || p.tool === 'trend') return '走势图';
       return TOOL_LABEL[p.tool] || def;
     }
     return def;
@@ -1883,21 +1902,37 @@
   function backBar(title, from, right) {
     // v982：from 传 false 时不出返回按钮，只留标题（会员页用；左滑与底部页签仍可离开）
     var btn = (from === false) ? '' :
-      '<button class="backbtn" data-bk="' + (from || '图表工具') + '" onclick="BACK()">&lt; ' + backName(from || '图表工具') + '</button>';
+      '<button class="backbtn" data-bk="' + (from || '首页') + '" onclick="BACK()">&lt; ' + backName(from || '首页') + '</button>';
     return '<div class="backbar' + (from === false ? ' nobtn' : '') + '">' + btn + '<span>' + title + '</span>' + (right || '') + '</div>';
   }
 
   var CHARTS = {
-    sum: '红球和值',
-    span: '红球跨度',
-    '012': '红球 012',
-    cons: '红球连号',
-    tail: '尾数分组',
+    wx: '五行走势',
+    sum: '和值走势',
+    span: '跨度走势',
+    '012': '三路组合',
+    cons: '连号走势',
+    tail: '尾数分布',
     head: '红球头尾',
-    sumtail: '和值尾数',
+    sumtail: '和尾走势',
     bluetail: '蓝球尾数',
     redfreq: '红球号码',
-    hot: '冷热热点'
+    hot: '冷热热点',
+    // v1403：走势图目录对齐
+    big: '大小走势',
+    odd: '奇偶走势',
+    prime: '红球质合',
+    road: '红 012 路',
+    zone: '区间走势',
+    ac: 'AC 值走势',
+    repeat: '重号走势',
+    week: '开奖日走势',
+    bmiss: '蓝球遗漏',
+    summiss: '和值遗漏',
+    dxmiss: '大小比遗漏',
+    jomiss: '奇偶比遗漏',
+    kdmiss: '跨度遗漏',
+    zhmiss: '质合比遗漏'
   };
 
   // 逐期聚合：fn 返回一个 key 或 key 数组
@@ -2059,14 +2094,27 @@
   }
 
   var CHART_DESC = {
-    sum: '每 10 为一档，横轴是和值区间起点（90 表示 90–99）。',
-    span: '首位号与末位号之差，每 5 为一档。',
+    sum: '左边是开奖号码和和值，右边三块：和值区间分布（12 档）、和值形态（奇 / 偶 / 振幅）、和尾分布（0–9）。格内数字是遗漏期数。',
+    span: '左边是开奖号码和跨度，中间把跨度 05–32 逐值排开（格内是遗漏期数），右边是跨度形态（奇 / 偶、大 / 小、质 / 合）与振幅。',
+    ac: '左边是开奖号码、和值、跨度、连号、区间比、奇偶比和 AC 值，中间是 AC 值 0–10 的遗漏分布，右边是 AC 值的奇偶 / 大小 / 质合 / 012 路。',
+    zone: '左边是开奖号码，中间把 6 个红球按三个区间拆开列出来，后面是一区 / 二区 / 三区各开出几个的遗漏分布（0–6），右边是三区比和奇偶比。格内数字是遗漏期数。',
     '012': '6 个红球按除以 3 的余数分三路，标签是 3 路个数组合（如 4-1-1）。',
+    wx: '左边是开奖号码，右边按六个位置（红一–红六）各分金 / 木 / 水 / 火 / 土五列：命中的位置显示五行字牌，未命中显示遗漏期数，每个位置内把逐期命中的格子连成一条线。',
     cons: '每期相邻连号的对数，0 表示没有连号。',
-    tail: '0–9 尾在全部期的出现次数，每期 6 个号。',
-    sumtail: '和值的个位数分布。',
-    bluetail: '蓝球个位数分布。',
-    hot: '近 10 期红球与蓝球的出现次数，外加当前遗漏最久的号。'
+    miss: '行是 33 个红球，一行看完这个号的循环周期、实出次数与理论次数、出现概率、平均 / 最大 / 历史最大遗漏、上期与本期遗漏、欲出机率、投资价值、回补机率、连出概率、最大连出次数与遗漏、当前连出遗漏与机率。',
+    bmiss: '行是 16 个蓝球，同一套指标：循环周期 16、实出与理论次数、出现概率、各项遗漏、欲出机率 / 投资价值 / 回补机率与连出三项。',
+    summiss: '行是和值 11 档（21–60 一直到 151–183），理论概率按每档号码组合数占比算，其余指标与红蓝球同口径。',
+    dxmiss: '行是 7 种大小比（6:0 到 0:6，大 = 17–33、小 = 01–16），沿用蓝球遗漏那 17 列指标：循环周期、实出与理论次数、出现概率、各项遗漏、欲出机率 / 投资价值 / 回补机率与连出三项。',
+    jomiss: '行是 7 种奇偶比（6:0 到 0:6，奇 = 17 个、偶 = 16 个），指标口径与蓝球遗漏一致。',
+    kdmiss: '行是跨度 05–32 共 28 档（跨度 = 最大号 − 最小号），理论概率按组合数精算，指标口径与蓝球遗漏一致。',
+    zhmiss: '行是 7 种质合比（6:0 到 0:6，质 = 01 02 03 05 07 11 13 17 19 23 29 31 共 12 个，合 21 个），指标口径与蓝球遗漏一致。',
+    tail: '左边是开奖号码，中间把 33 个红球按个位尾数 0–9 分成十组排开（命中显示号码，未命中显示遗漏期数），右侧是本期尾数个数（2–6）及其分布。',
+    sumtail: '左边是开奖号码、和值、和尾，中间是和尾分布（0–9）与和尾形态（奇 / 偶、大 / 小、质 / 合、0-1-2 路），右边是和尾振幅与和尾振幅走势（0–9）。格内数字是遗漏期数。',
+    bluetail: '左边是开奖号码，中间是蓝球尾数 0–9 的遗漏分布（命中显示尾数球），右边是尾数属性分布：奇偶 / 大小 / 质合 / 012 路。',
+    head: '左边是开奖号码，右边把 33 个红球按头号 01–11、中间号 12–22、尾号 23–33 三段排开，命中的号显示实心球，其余格是遗漏期数，六球连线看走向。',
+    hot: '近 10 期红球与蓝球的出现次数，外加当前遗漏最久的号。',
+    road: '左边是开奖号码，中间把 33 个红球按 0 / 1 / 2 路（除以 3 的余数）排开，格子里的数字是遗漏期数；右边是当期 012 路比、奇偶比、和值、跨度、AC 值。',
+    prime: '左边是开奖号码，中间把红球分成质数区（01 02 03 05 07 11 / 13 17 19 23 29 31）和合数区（04–18 / 20–33）四段排开，格子里的数字是遗漏期数。'
   };
 
   // 图表结论预览：一句免费、一句会员；全部是历史统计回看，不做预测
@@ -2084,6 +2132,21 @@
   function _ckSums(arr) {
     return arr.map(function (x) { return x[2][0] + x[2][1] + x[2][2] + x[2][3] + x[2][4] + x[2][5]; });
   }
+  // v1403：分类走势的一句话结论（各类号数占比）
+  function catInsightLine(k, arr, tag) {
+    var sp = CAT_SPEC[k];
+    if (!sp || !arr || !arr.length) return '';
+    var n = sp.cols.length, c = [];
+    for (var i = 0; i < n; i++) c.push(0);
+    arr.forEach(function (x) {
+      x[2].forEach(function (num) {
+        for (var j = 0; j < n; j++) if (sp.cols[j].f(num)) c[j]++;
+      });
+    });
+    var tot = arr.length * 6;
+    return tag + sp.cols.map(function (col, i2) { return col.t + ' ' + Math.round(c[i2] / tot * 100) + '%'; }).join('、') + '。';
+  }
+
   function chartInsight(k) {
     var A = (D && D.all) || [], N = Math.min(20, A.length), M = Math.min(100, A.length);
     if (N < 5) return null;
@@ -2163,9 +2226,30 @@
         out = ['近 20 期尾数 ' + tTop + ' 出现最多（' + t20[tTop] + ' 次），尾数 ' + tMin + ' 最少（' + (t20[tMin] || 0) + ' 次）。',
           '拉到 ' + M + ' 期，最热尾数 ' + t100Top + '（' + t100[t100Top] + ' 次）、最冷尾数 ' + t100Low + '（' + (t100[t100Low] || 0) + ' 次），冷热差距会随时间收窄。'];
         break;
+      case 'wx':
+        var wxc = [0, 0, 0, 0, 0], wxs = 0, wxi = 0, wq;
+        w.slice(0, 20).forEach(function (d) { d[2].forEach(function (n) { wxc[wxIdx(n)]++; wxs++; }); });
+        for (wq = 1; wq < 5; wq++) if (wxc[wq] > wxc[wxi]) wxi = wq;
+        out = ['近 20 期 ' + wxs + ' 个红球里 ' + WX_TXT[wxi] + ' 号最多（' + wxc[wxi] + ' 个，占 ' +
+          Math.round(wxc[wxi] / (wxs || 1) * 100) + '%）。',
+          '五行号码池大小不一样：金 5 个、木 6 个、水 5 个、火 6 个、土 11 个，土号天然占三成三，' +
+          M + ' 期里各行的占比只跟池子大小有关，不代表某个五行该补。'];
+        break;
       case 'head':
-        out = ['近 20 期首位号是 0 头（1–9）的有 ' + (h20[0] || 0) + ' 期、1 头（10–19）' + (h20[1] || 0) + ' 期、2 头（20–29）' + (h20[2] || 0) + ' 期。',
-          M + ' 期里首位号 0 头占 ' + Math.round((h100[0] || 0) / M * 100) + '%、1 头 ' + Math.round((h100[1] || 0) / M * 100) + '%、2 头 ' + Math.round((h100[2] || 0) / M * 100) + '%；首位号天然偏小，直接决定和值的下限。'];
+        var segAvg = function (arr, lo, hi) {
+          if (!arr.length) return '0';
+          var s = 0;
+          arr.forEach(function (d) {
+            var c = 0;
+            d[2].forEach(function (n) { if (n >= lo && n <= hi) c++; });
+            s += c;
+          });
+          return (s / arr.length).toFixed(1);
+        };
+        out = ['近 20 期每期平均：头号 1–11 段 ' + segAvg(w.slice(0, 20), 1, 11) + ' 个、中间 12–22 段 ' +
+          segAvg(w.slice(0, 20), 12, 22) + ' 个、尾号 23–33 段 ' + segAvg(w.slice(0, 20), 23, 33) + ' 个。',
+          M + ' 期里三段平均 ' + segAvg(w, 1, 11) + ' / ' + segAvg(w, 12, 22) + ' / ' + segAvg(w, 23, 33) +
+          '；号码落在哪一段只取决于大小，跟走势无关。'];
         break;
       case 'sumtail':
         var st20 = _ckMap(s20, function (x) { return x % 10; }), st100 = _ckMap(s100, function (x) { return x % 10; });
@@ -2207,6 +2291,62 @@
         out = ['近 20 期蓝球大号（9–16）' + big20 + ' 期、小号（1–8）' + (N - big20) + ' 期。',
           M + ' 期里大号占 ' + Math.round(big100 / M * 100) + '%、小号占 ' + Math.round((M - big100) / M * 100) + '%，长期接近各半。'];
         break;
+      case 'big': case 'odd': case 'prime': case 'road': case 'zone':
+        out = [catInsightLine(k, w, '近 20 期'), catInsightLine(k, w2, '近 ' + M + ' 期') +
+          '号码在各类之间的比例长期接近自然分配，短期偏多不代表下一期会接着偏。'];
+        break;
+      case 'repeat':
+        var rpN = 0, rpSum = 0;
+        w.forEach(function (x, xi) { var pi = A.length - N + xi; if (pi > 0) { var same = repMap()[x[0]] || []; rpSum += same.length; if (same.length) rpN++; } });
+        out = ['近 20 期里有 ' + rpN + ' 期出现重号（与上一期相同的号），平均每期 ' + (rpSum / N).toFixed(2) + ' 个。',
+          '全部 ' + A.length + ' 期里，重号个数长期接近每期 1 个左右；没重号也不是“该补”，每期都是独立随机。'];
+        break;
+      case 'ac':
+        var acArr = A.slice(-M).map(function (x) { return dAC(x); });
+        var acAvg = acArr.reduce(function (x, y) { return x + y; }, 0) / acArr.length;
+        out = ['近 20 期 AC 值平均 ' + (w.map(function (x) { return dAC(x); }).reduce(function (x, y) { return x + y; }, 0) / N).toFixed(1) +
+          '，最近 ' + M + ' 期平均 ' + acAvg.toFixed(1) + '。',
+          'AC 值反映 6 个号的分散程度，6–9 最常见；AC 高只说明差值多，不说明更容易中奖。'];
+        break;
+      case 'week':
+        var wkW = (state.weekWd === 0 || state.weekWd === 4) ? state.weekWd : 2;
+        var wdRows = trendRows().filter(function (x) { return wdOf(x) === wkW; });
+        out = [WD_T[wkW] + '开奖的期次在近 ' + state.trendN + ' 期里有 ' + wdRows.length + ' 期，和值均值 ' +
+          (wdRows.length ? Math.round(wdRows.map(dSum).reduce(function (x, y) { return x + y; }, 0) / wdRows.length) : 0) + '。',
+          '双色球固定在周二、周四、周日开奖，抽号过程与开奖日是星期几无关；按开奖日切片只是换一个观察窗口。'];
+        break;
+      case 'bmiss':
+        var bs2 = D.stats.bmiss, bTop = 0, bTopV = -1;
+        for (var bi = 0; bi < 16; bi++) if ((bs2.cur[bi] || 0) > bTopV) { bTopV = bs2.cur[bi] || 0; bTop = bi + 1; }
+        out = ['蓝球当前遗漏最久的是 ' + pad(bTop) + '，已 ' + bTopV + ' 期没出。',
+          '16 个蓝球等概率，单个号平均 16 期出一次；遗漏超过 16 期很常见，最长遗漏不代表“快出了”。'];
+        break;
+      case 'summiss':
+        var bMax = -1, bLo = 0, bHi = 0;
+        for (var bi2 = 0; bi2 < SUMBAN.length; bi2++) {
+          var bn2 = SUMBAN[bi2], lastI = -1;
+          for (var zi = A.length - 1; zi >= 0; zi--) {
+            var vv = dSum(A[zi]);
+            if (vv >= bn2[0] && vv <= bn2[1]) { lastI = zi; break; }
+          }
+          var gapB = (lastI < 0) ? A.length : (A.length - 1 - lastI);
+          if (gapB > bMax) { bMax = gapB; bLo = bn2[0]; bHi = bn2[1]; }
+        }
+        out = ['和值 ' + bLo + '–' + bHi + ' 这一档已经 ' + bMax + ' 期没出。',
+          '和值在 21–183 之间，90–120 中段出现频率最高；某一档久未出现只是历史记录，下一期不受影响。'];
+        break;
+      case 'dxmiss': case 'jomiss': case 'kdmiss': case 'zhmiss':
+        var MK4 = { dxmiss: 'dxb', jomiss: 'job', kdmiss: 'kdyl', zhmiss: 'zhb' }[k];
+        var df4 = missDefs(MK4), mcur4 = [], zi4, xi4, g4, mxi = 0;
+        for (xi4 = 0; xi4 < df4.defs.length; xi4++) {
+          g4 = 0;
+          for (zi4 = A.length - 1; zi4 >= 0; zi4--) { if (df4.defs[xi4].hit(A[zi4])) break; g4++; }
+          mcur4.push(g4);
+          if (g4 > mcur4[mxi]) mxi = xi4;
+        }
+        out = [df4.first + ' ' + df4.defs[mxi].t + ' 已经 ' + mcur4[mxi] + ' 期没出。',
+          '这张表把 ' + df4.first + ' 的每一档按同一套遗漏指标摊开，理论概率由组合数算出；某一档久未出现只是历史记录，下一期不受影响。'];
+        break;
       default:
         out = null;
     }
@@ -2214,10 +2354,12 @@
   }
 
   function chartView(k) {
-    var t = CHARTS[k];
+    var t = chartTitle(k);
+    // v1403：新增的分类/数值走势表走新引擎；老图表前面补一段逐期数值，让它更像「走势」而不只是分布
+    var body = NEW_CHART[k] ? newChartBody(k) : (seriesTable(k) + chartBody(k));
     var h = '<div class="card"><div class="card-h"><h3>' + t + '</h3><span class="sub">n=' + D.meta.total + '</span></div>' +
       (CHART_DESC[k] ? '<div class="hint" style="margin-bottom:10px">' + CHART_DESC[k] + '</div>' : '') +
-      chartBody(k) + '</div>';
+      body + '</div>';
     // 结论预览：第 1 条免费，第 2 条会员
     var ins = null;
     try { ins = chartInsight(k); } catch (e) { ins = null; }
@@ -2235,6 +2377,294 @@
     }
     h += '<div class="disclaim">全部为历史开奖的统计回看，与下一期开奖无关，也不构成任何投注建议。</div>';
     return h;
+  }
+
+  /* ================= v1403：走势图目录对齐 —— 分类走势 / 数值走势 / 遗漏细分 ================= */
+  // 走势图的横表用 flex 行拼：手机窄屏下不会被表格列宽撑出横向滚动
+  function ctHead(lh, cols) {
+    return '<div class="ct-h"><span class="ct-lh">' + lh + '</span>' +
+      cols.map(function (t) { return '<i>' + t + '</i>'; }).join('') + '</div>';
+  }
+  function ctRow(lh, cells, alt) {
+    return '<div class="ct-r' + (alt ? ' alt' : '') + '"><span class="ct-lh">' + lh + '</span>' + cells + '</div>';
+  }
+  function ctCell(v, cls) { return '<b class="' + (cls || '') + '">' + v + '</b>'; }
+
+  var PRIME33 = { 2: 1, 3: 1, 5: 1, 7: 1, 11: 1, 13: 1, 17: 1, 19: 1, 23: 1, 29: 1, 31: 1 };
+  var CAT_SPEC = {
+    big: {
+      hint: '1–16 为小、17–33 为大；格子里是当期落在该区间的红球个数',
+      cols: [{ t: '小', f: function (n) { return n <= 16; } }, { t: '大', f: function (n) { return n >= 17; } }]
+    },
+    odd: {
+      hint: '奇 / 偶：格子里是当期奇数、偶数红球的个数',
+      cols: [{ t: '奇', f: function (n) { return n % 2 === 1; } }, { t: '偶', f: function (n) { return n % 2 === 0; } }]
+    },
+    prime: {
+      hint: '质数 2/3/5/7/11/13/17/19/23/29/31，其余（含 1）按合数计',
+      cols: [{ t: '质', f: function (n) { return !!PRIME33[n]; } }, { t: '合', f: function (n) { return !PRIME33[n]; } }]
+    },
+    road: {
+      hint: '按除以 3 的余数分 0 路 / 1 路 / 2 路，格子里是当期每路的号数',
+      cols: [
+        { t: '0 路', f: function (n) { return n % 3 === 0; } },
+        { t: '1 路', f: function (n) { return n % 3 === 1; } },
+        { t: '2 路', f: function (n) { return n % 3 === 2; } }
+      ]
+    },
+    zone: {
+      hint: '一区 1–11、二区 12–22、三区 23–33；格子里是当期每区的号数',
+      cols: [
+        { t: '一区', f: function (n) { return n <= 11; } },
+        { t: '二区', f: function (n) { return n >= 12 && n <= 22; } },
+        { t: '三区', f: function (n) { return n >= 23; } }
+      ]
+    }
+  };
+  var NEW_CHART = { big: 1, odd: 1, prime: 1, road: 1, zone: 1, ac: 1, span: 1, tail: 1, miss: 1, repeat: 1, week: 1, bmiss: 1, summiss: 1, sum: 1, sumtail: 1, head: 1, bluetail: 1, wx: 1, dxmiss: 1, jomiss: 1, kdmiss: 1, zhmiss: 1 };
+
+  function dSum(d) { var s = 0; for (var i = 0; i < d[2].length; i++) s += d[2][i]; return s; }
+  function dSpan(d) { return Math.max.apply(null, d[2]) - Math.min.apply(null, d[2]); }
+  function dAC(d) {
+    var dif = {}, r = d[2].slice().sort(function (a, b) { return a - b; });
+    for (var i = 0; i < r.length; i++) for (var j = i + 1; j < r.length; j++) dif[r[j] - r[i]] = 1;
+    return Math.max(0, Object.keys(dif).length - (r.length - 1));
+  }
+  function dCons(d) { var c = 0; for (var i = 1; i < d[2].length; i++) if (d[2][i] - d[2][i - 1] === 1) c++; return c; }
+
+  var REP_MAP = null;
+  function repMap() {
+    if (REP_MAP) return REP_MAP;
+    REP_MAP = {};
+    for (var i = 1; i < D.all.length; i++) {
+      var a = D.all[i - 1][2], b = D.all[i][2], same = [];
+      for (var j = 0; j < b.length; j++) if (a.indexOf(b[j]) >= 0) same.push(b[j]);
+      REP_MAP[D.all[i][0]] = same;
+    }
+    return REP_MAP;
+  }
+
+  var SERIES = {
+    sum: function (d) { return dSum(d); },
+    span: function (d) { return dSpan(d); },
+    sumtail: function (d) { return dSum(d) % 10; },
+    ac: function (d) { return dAC(d); },
+    cons: function (d) { return dCons(d); },
+    repeat: function (d) { var same = repMap()[d[0]]; return same ? same.length : 0; }
+  };
+  var SERIES_T = { sum: '和值', span: '跨度', sumtail: '和值尾', ac: 'AC 值', cons: '连号对数', repeat: '重号个数' };
+  var SPK = '▁▂▃▄▅▆▇█';
+  function sparkRow(vals) {
+    if (!vals || !vals.length) return '';
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), d = hi - lo || 1;
+    return vals.map(function (v) {
+      var i = Math.round((v - lo) / d * (SPK.length - 1));
+      return '<i>' + SPK.charAt(i) + '</i>';
+    }).join('');
+  }
+
+  // 逐期数值表：老图表（和值 / 跨度 / 和尾 / 连号 / 重号 / AC）前面补一段「走势」，后面照旧给分布
+  function seriesTable(k) {
+    var f = SERIES[k];
+    if (!f) return '';
+    var allRows = trendRows().slice(-40), total = allRows.length;
+    if (total < 3) return '';
+    var vals = allRows.map(f);
+    var h = '<div class="hint" style="margin-bottom:6px">逐期' + SERIES_T[k] + '（最近 ' + total + ' 期）</div>' +
+      '<div class="gridwrap">' + ctHead('期号', [SERIES_T[k], '近 10 均']);
+    allRows.slice().reverse().forEach(function (d, ri) {
+      var i = total - 1 - ri, v = vals[i];
+      var seg = vals.slice(Math.max(0, i - 9), i + 1);
+      var avg = seg.reduce(function (x, y) { return x + y; }, 0) / seg.length;
+      h += ctRow(d[0], ctCell(v, 'v') + ctCell(Math.round(avg * 10) / 10, 'v dim2'), ri % 2 === 1);
+    });
+    h += '</div>';
+    var last = vals.slice(-20);
+    h += '<div class="spark-h"><span>近 ' + last.length + ' 期走势</span><em>' +
+      Math.min.apply(null, last) + ' – ' + Math.max.apply(null, last) + '</em></div>' +
+      '<div class="spark">' + sparkRow(last) + '</div>';
+    return h;
+  }
+
+  // 分类走势表：每行一期，每列一个分类，格子是当期该分类的个数，末行给当前遗漏
+  function catTrend(k) {
+    var sp = CAT_SPEC[k];
+    if (!sp) return '';
+    var rows = trendRows(), cols = sp.cols, n = cols.length, total = rows.length;
+    if (!total) return '';
+    var cnt = rows.map(function (d) {
+      var a = [];
+      for (var i = 0; i < n; i++) a.push(0);
+      for (var j = 0; j < d[2].length; j++) for (var i2 = 0; i2 < n; i2++) if (cols[i2].f(d[2][j])) a[i2]++;
+      return a;
+    });
+    var miss = [], agg = [];
+    for (var ci = 0; ci < n; ci++) {
+      var lastHit = -1, sumv = 0;
+      for (var r = total - 1; r >= 0; r--) { if (cnt[r][ci] > 0) { lastHit = r; break; } }
+      miss.push(total - 1 - lastHit);
+      for (var r2 = 0; r2 < total; r2++) sumv += cnt[r2][ci];
+      agg.push(sumv);
+    }
+    var h = '<div class="hint" style="margin-bottom:8px">' + sp.hint + '（近 ' + total + ' 期）</div>' +
+      '<div class="gridwrap">' + ctHead('期号', cols.map(function (c) { return c.t; }));
+    rows.slice().reverse().forEach(function (d, ri) {
+      var line = cnt[total - 1 - ri], cells = '';
+      for (var q = 0; q < n; q++) cells += ctCell(line[q] || '·', line[q] ? 'on' : 'off');
+      h += ctRow(d[0], cells, ri % 2 === 1);
+    });
+    var missCells = '';
+    for (var m = 0; m < n; m++) missCells += ctCell(miss[m], 'miss' + (miss[m] >= 6 ? ' deep' : ''));
+    h += ctRow('当前遗漏', missCells, false) + '</div>';
+    var o = {};
+    cols.forEach(function (c, i) { o[c.t] = agg[i]; });
+    h += '<div class="sec-title" style="margin:14px 0 8px">近 ' + total + ' 期各分类号数占比</div>' + bars(o, { alpha: true });
+    h += '<div class="legend"><span>每期 6 个红球，按分类统计个数</span><span>红球长期按号码个数比例分配</span></div>';
+    return h;
+  }
+
+  // 重号走势：与上一期红球重复的号码
+  function repeatBody() {
+    var map = repMap(), rows = trendRows().slice(-60);
+    var dist = {}, i;
+    for (i = 0; i <= 6; i++) dist[i] = 0;
+    D.all.forEach(function (d) { var same = map[d[0]] || []; dist[same.length] = (dist[same.length] || 0) + 1; });
+    var noRep = 0;
+    for (i = D.all.length - 1; i >= 1; i--) { if ((map[D.all[i][0]] || []).length > 0) break; noRep++; }
+    var h = '<div class="hint" style="margin-bottom:8px">与上一期红球重复的号码（近 ' + rows.length + ' 期）</div>' +
+      '<div class="gridwrap">' + ctHead('期号', ['个数', '重号']);
+    rows.slice().reverse().forEach(function (d, ri) {
+      var same = map[d[0]] || [];
+      h += ctRow(d[0], ctCell(same.length, 'v') +
+        ctCell(same.length ? same.map(function (n) { return pad(n); }).join(' ') : '—', 'v num'), ri % 2 === 1);
+    });
+    h += '</div>';
+    h += '<div class="sec-title" style="margin:14px 0 8px">重号个数分布（全部 ' + D.all.length + ' 期）</div>' +
+      bars(dist, { label: function (k) { return k + ' 个'; } });
+    h += '<div class="legend"><span>当前已连续 ' + noRep + ' 期没有重号</span><span>号码是否重出只是历史记录</span></div>';
+    return h;
+  }
+
+  function acBody() {
+    var ac = (D.stats && D.stats.acHist) || {};
+    return seriesTable('ac') +
+      '<div class="sec-title" style="margin:14px 0 8px">AC 值分布</div>' + bars(ac, {}) +
+      '<div class="legend"><span>AC = 6 个号两两差值种类数 − 5</span><span>6–9 为历史高频区</span></div>';
+  }
+
+  // 开奖日走势：按开奖日期筛出周二 / 周四 / 周日，再套红球走势表
+  var WD_T = { 0: '周日', 2: '周二', 4: '周四' };
+  function wdOf(d) {
+    var p = String(d[1] || '').split('-');
+    if (p.length < 3) return -1;
+    return new Date(+p[0], +p[1] - 1, +p[2]).getDay();
+  }
+  function weekBody() {
+    var w = state.weekWd;
+    if (w !== 0 && w !== 2 && w !== 4) w = 2;
+    var rows = trendRows().filter(function (d) { return wdOf(d) === w; });
+    var h = '<div class="trend-tools">' + [2, 4, 0].map(function (x) {
+      return '<button class="pill' + (w === x ? ' on' : '') + '" onclick="WK(' + x + ')">' + WD_T[x] + '走势</button>';
+    }).join('') + '</div>';
+    h += '<div class="trend-tools tp-row" style="margin-bottom:8px"><span class="tt-lab">期数</span>' +
+      [30, 50, 100].map(function (x) {
+        return '<button class="pill' + (state.trendN === x ? ' on' : '') + '" onclick="WKN(' + x + ')">近 ' + x + ' 期</button>';
+      }).join('') + '</div>';
+    h += '<div class="hint" style="margin:2px 0 8px">基本走势按开奖日筛出' + WD_T[w] + '：近 ' + state.trendN + ' 期里共 ' + rows.length + ' 期 · 格内遗漏仍按全量历史上的上一次开出算</div>';
+    h += rows.length ? trendBase({ wd: w }) : '<div class="hint">这个开奖日在所选窗口里没有期次，换个开奖日看看。</div>';
+    return h;
+  }
+  window.WK = function (x) { state.weekWd = x; render(); };
+  window.WKN = function (n) {
+    var cap = state.trendMax || 100;
+    if (n > cap) {
+      try { toast('这个期次档位要会员，先看下权益'); } catch (e) { }
+      try { MINE_MEMBER(); } catch (e) { }
+      return;
+    }
+    state.trendN = n; state.trendShow = Math.min(n, 200); render();
+  };
+  window.WKM = function (n) {
+    var cap = state.trendMax || 100;
+    if (n > cap) {
+      try { toast('这个期次档位要会员，先看下权益'); } catch (e) { }
+      try { MINE_MEMBER(); } catch (e) { }
+      return;
+    }
+    state.missN = n; render();
+  };
+
+  function blueMissBody() {
+    var bs = (D.stats && D.stats.bmiss) || { cur: [], avg: [], max: [], cnt: [] };
+    var mx = Math.max.apply(null, bs.cur);
+    var h = '<div class="card-h"><h3>蓝球当前遗漏</h3><span class="sub">最深 ' + mx + ' 期</span></div><div class="heat" style="grid-template-columns:repeat(4,1fr)">';
+    for (var j = 0; j < 16; j++) {
+      var c = bs.cur[j] || 0, a = mx ? Math.min(.6, .04 + c / mx * .52) : .1;
+      h += '<div class="hc" style="background:rgba(47,111,237,' + a.toFixed(3) + ');border-color:rgba(47,111,237,' + (a * .8).toFixed(3) + ')' + (a > .26 ? ';color:#fff' : '') + '">' +
+        '<b>' + pad(j + 1) + '</b><s>遗漏 ' + c + '</s></div>';
+    }
+    h += '</div>';
+    h += '<div class="sec-title" style="margin:16px 0 8px">蓝球遗漏明细</div>' +
+      '<div class="gridwrap">' + ctHead('号码', ['当前', '平均', '最大', '次数']);
+    for (var k = 0; k < 16; k++) {
+      h += ctRow(pad(k + 1),
+        ctCell(bs.cur[k] || 0, 'v' + ((bs.cur[k] || 0) > 12 ? ' hot' : '')) +
+        ctCell(bs.avg[k] || 0, 'v dim2') + ctCell(bs.max[k] || 0, 'v dim2') + ctCell(bs.cnt[k] || 0, 'v dim2'),
+        k % 2 === 1);
+    }
+    h += '</div><div class="legend"><span>色越深 = 当前遗漏越长</span><span>遗漏长不等于“该出了”</span></div>';
+    return h;
+  }
+
+  function sumMissBody() {
+    // 与「和值走势」同口径：按 10 一档，某档的遗漏 = 距离该档内任一和值开出过了多少期
+    var hist = (D.stats && D.stats.sumHist) || {};
+    var seen = {}, cnt = 0, i;
+    for (i = D.all.length - 1; i >= 0; i--) {
+      var b = Math.floor(dSum(D.all[i]) / 10) * 10;
+      if (seen[b] === undefined) seen[b] = cnt;
+      cnt++;
+    }
+    var keys = Object.keys(hist).map(Number).filter(function (k) { return hist[k] >= 8; }).sort(function (a, b2) { return a - b2; });
+    var mx = 0;
+    keys.forEach(function (k) { var m = seen[k] === undefined ? D.all.length : seen[k]; if (m > mx) mx = m; });
+    var h = '<div class="hint" style="margin-bottom:8px">按 10 一档，看每一档距离上次开出过了多少期（共 ' + keys.length + ' 档）</div>';
+    keys.forEach(function (k) {
+      var m = seen[k] === undefined ? D.all.length : seen[k], w = mx ? m / mx * 100 : 0;
+      h += '<div class="bar-row"><span class="bar-l" style="width:60px;min-width:60px;white-space:nowrap">' + k + '–' + (k + 9) + '</span>' +
+        '<div class="bar-track"><div class="bar-fill' + (m === 0 ? ' blue' : (m >= 60 ? '' : ' gray')) + '" style="width:' + Math.max(2, w).toFixed(1) + '%"></div></div>' +
+        '<span class="bar-v">' + (m ? m + ' 期' : '刚出') + '</span></div>';
+    });
+    h += '<div class="legend"><span>红色 = 遗漏 ≥ 60 期</span><span>蓝色 = 最新一期就落在这档</span><span>和值 21–183，中段最常见</span></div>';
+    return h;
+  }
+
+  function newChartBody(k) {
+    if (k === 'sum') return sumTrend();
+    if (k === 'sumtail') return tailTrend();
+    if (k === 'road') return roadTrend();
+    if (k === 'prime') return primeTrend();
+    if (k === 'ac') return acTrend();
+    if (k === 'span') return spanTrend();
+    if (k === 'zone') return zoneTrend();
+    if (k === 'tail') return wtTrend();
+    if (k === 'miss') return missGrid('red');
+    if (k === 'bmiss') return missGrid('blue');
+    if (k === 'summiss') return missGrid('sum');
+    if (k === 'dxmiss') return missGrid('dxb');
+    if (k === 'jomiss') return missGrid('job');
+    if (k === 'kdmiss') return missGrid('kdyl');
+    if (k === 'zhmiss') return missGrid('zhb');
+    if (k === 'head') return headTrend();
+    if (k === 'bluetail') return bwtTrend();
+    if (k === 'wx') return wxTrend();
+    if (CAT_SPEC[k]) return catTrend(k);
+    if (k === 'repeat') return repeatBody();
+    if (k === 'ac') return acBody();
+    if (k === 'week') return weekBody();
+
+
+    return '';
   }
 
   function tCell(label, act, data) {
@@ -7248,9 +7678,214 @@
       '<div class="tg-grid">' + body + '</div></div>';
   }
 
+  // ===== 荐票频道 v1390 =====
+  // 多来源各出一组：每个来源按它公开的规则，在本站历史数据上复算一组，
+  // 只做口径对照展示，不调用那些仓库的在线服务，也不构成投注建议。
+  var CHN_W = 30;
+  var CHN_MEM = null;
+
+  function chnCalc() {
+    var last = D.all[D.all.length - 1], code = String(last[0]);
+    if (CHN_MEM && CHN_MEM.code === code) return CHN_MEM;
+    var win = D.all.slice(-CHN_W);
+    var fR = [], fB = [], i, k;
+    for (i = 1; i <= 33; i++) fR[i] = 0;
+    for (i = 1; i <= 16; i++) fB[i] = 0;
+    win.forEach(function (d) {
+      d[2].forEach(function (n) { fR[n]++; });
+      fB[d[3]]++;
+    });
+    // 当前遗漏：全历史回看到最近一次出现
+    var oR = [], oB = [], seenR = {}, seenB = {}, gotR = 0, gotB = 0;
+    for (i = 1; i <= 33; i++) oR[i] = D.all.length;
+    for (i = 1; i <= 16; i++) oB[i] = D.all.length;
+    for (k = D.all.length - 1; k >= 0; k--) {
+      var step = D.all.length - 1 - k, dr = D.all[k];
+      dr[2].forEach(function (n) {
+        if (!seenR[n]) { seenR[n] = 1; oR[n] = step; gotR++; }
+      });
+      if (!seenB[dr[3]]) { seenB[dr[3]] = 1; oB[dr[3]] = step; gotB++; }
+      if (gotR >= 33 && gotB >= 16) break;
+    }
+    var sums = win.map(function (x) { return x[2].reduce(function (a, b) { return a + b; }, 0); });
+    var avgSum = sums.reduce(function (a, b) { return a + b; }, 0) / sums.length;
+    var odds = win.map(function (x) { return x[2].filter(function (n) { return n % 2 === 1; }).length; });
+    var avgOdd = Math.round(odds.reduce(function (a, b) { return a + b; }, 0) / odds.length);
+    var sumOR = 0, sumOB = 0;
+    for (i = 1; i <= 33; i++) sumOR += oR[i];
+    for (i = 1; i <= 16; i++) sumOB += oB[i];
+    // 一阶马尔可夫：红红转移、蓝蓝转移
+    var mkR = {}, mkB = {};
+    for (k = 1; k < D.all.length; k++) {
+      var pv = D.all[k - 1][2], cu = D.all[k][2], pb = D.all[k - 1][3], cb = D.all[k][3];
+      pv.forEach(function (a) {
+        mkR[a] = mkR[a] || {};
+        cu.forEach(function (b) { mkR[a][b] = (mkR[a][b] || 0) + 1; });
+      });
+      mkB[pb] = mkB[pb] || {};
+      mkB[pb][cb] = (mkB[pb][cb] || 0) + 1;
+    }
+    CHN_MEM = {
+      code: code, win: win, last: last, fR: fR, fB: fB, oR: oR, oB: oB,
+      avgSum: avgSum, avgOdd: avgOdd, avgOmitR: sumOR / 33, avgOmitB: sumOB / 16,
+      mkR: mkR, mkB: mkB, picks: null
+    };
+    return CHN_MEM;
+  }
+
+  function chnP(n) { return (n < 10 ? '0' : '') + n; }
+  function chnTxt(p) { return p.reds.map(chnP).join(' ') + ' + ' + chnP(p.blue); }
+
+  // 结构均衡取号：三区各不超过 2 个、奇偶按目标配比；取不满就放宽一次再补
+  function chnBalanced(rank, oddTarget) {
+    var pick = [], z = [0, 0, 0], odd = 0, even = 0;
+    function zi(n) { return n <= 11 ? 0 : (n <= 22 ? 1 : 2); }
+    function ok(n, relax) {
+      if (!relax && z[zi(n)] >= 2) return false;
+      if (!relax && n % 2 === 1 && odd >= oddTarget) return false;
+      if (!relax && n % 2 === 0 && even >= 6 - oddTarget) return false;
+      return true;
+    }
+    for (var pass = 0; pass < 2 && pick.length < 6; pass++) {
+      for (var i = 0; i < rank.length && pick.length < 6; i++) {
+        var n = rank[i];
+        if (pick.indexOf(n) >= 0) continue;
+        if (!ok(n, pass === 1)) continue;
+        pick.push(n); z[zi(n)]++; if (n % 2 === 1) odd++; else even++;
+      }
+    }
+    return pick.sort(function (a, b) { return a - b; });
+  }
+
+  function chnBuild() {
+    var c = chnCalc();
+    if (c.picks) return c.picks;
+    var nums = [], i;
+    for (i = 1; i <= 33; i++) nums.push(i);
+    var picks = [];
+
+    // 1 热号追随
+    var hotRank = nums.slice().sort(function (a, b) { return c.fR[b] - c.fR[a] || a - b; });
+    var hot = hotRank.slice(0, 6).sort(function (a, b) { return a - b; });
+    var bHot = 1;
+    for (i = 2; i <= 16; i++) if (c.fB[i] > c.fB[bHot]) bHot = i;
+    picks.push({
+      name: '热号追随', tag: '冷热表 Skill', reds: hot, blue: bHot,
+      why: '近 ' + CHN_W + ' 期出现次数最多的 6 个红球，蓝球取同期出现最多的号码。频次口径与那份 Skill 的冷热表一致。'
+    });
+
+    // 2 冷号逆向
+    var coldRank = nums.slice().sort(function (a, b) { return c.fR[a] - c.fR[b] || c.oR[b] - c.oR[a] || a - b; });
+    var cold = coldRank.slice(0, 6).sort(function (a, b) { return a - b; });
+    var bCold = 1;
+    for (i = 2; i <= 16; i++) if (c.oB[i] > c.oB[bCold]) bCold = i;
+    picks.push({
+      name: '冷号逆向', tag: '冷热表 Skill', reds: cold, blue: bCold,
+      why: '取近 ' + CHN_W + ' 期出现最少、且遗漏最长的 6 个红球，蓝球取遗漏最久的一个。'
+    });
+
+    // 3 蓝球七维（ssq-fusion 口径：遗漏 / 频次 / 均值回归 加权）
+    var red3 = chnBalanced(hotRank, c.avgOdd);
+    var best = 1, bestV = -1e9;
+    for (i = 1; i <= 16; i++) {
+      var s1 = c.oB[i] / Math.max(1, c.avgOmitB);
+      var s2 = c.fB[i] / Math.max(1, CHN_W / 16);
+      var s3 = -Math.abs(c.oB[i] - c.avgOmitB) / Math.max(1, c.avgOmitB);
+      var v = s1 * 0.4 + s2 * 0.3 + s3 * 0.3;
+      if (v > bestV) { bestV = v; best = i; }
+    }
+    picks.push({
+      name: '蓝球七维', tag: '双色球融合引擎', reds: red3, blue: best,
+      why: '红球按奇偶 ' + c.avgOdd + ':' + (6 - c.avgOdd) + '、三区各不超过 2 个的配比取；蓝球按遗漏、频次、均值回归三维加权打分取最高。'
+    });
+
+    // 4 一阶马尔可夫
+    var sc = {};
+    nums.forEach(function (n) { sc[n] = 0; });
+    c.last[2].forEach(function (a) {
+      var row = c.mkR[a] || {};
+      for (var m in row) if (row.hasOwnProperty(m)) sc[+m] = (sc[+m] || 0) + row[m];
+    });
+    var mkRank = nums.slice().sort(function (a, b) { return sc[b] - sc[a] || a - b; });
+    var mkReds = mkRank.slice(0, 6).sort(function (a, b) { return a - b; });
+    var brow = c.mkB[c.last[3]] || {}, bMk = c.last[3], bMkV = -1;
+    for (var bb in brow) if (brow.hasOwnProperty(bb) && brow[bb] > bMkV) { bMkV = brow[bb]; bMk = +bb; }
+    picks.push({
+      name: '一阶马尔可夫', tag: '开奖数据包', reds: mkReds, blue: bMk,
+      why: '统计全历史「上一期出 a、下一期出 b」的转移次数，以上一期 6 个红球为起点累加，取转移最多的 6 个；蓝球用蓝球转移矩阵同理。'
+    });
+
+    // 5 结构均衡
+    var mean = CHN_W * 6 / 33;
+    var red5 = chnBalanced(nums.slice().sort(function (a, b) {
+      return Math.abs(c.fR[a] - mean) - Math.abs(c.fR[b] - mean) || a - b;
+    }), 3);
+    var b5 = 1, b5v = 1e9;
+    for (i = 1; i <= 16; i++) {
+      var dv = Math.abs(c.oB[i] - c.avgOmitB) + Math.abs(c.fB[i] - CHN_W / 16) * 3;
+      if (dv < b5v) { b5v = dv; b5 = i; }
+    }
+    picks.push({
+      name: '结构均衡', tag: '开奖数据包', reds: red5, blue: b5,
+      why: '红球频次贴着理论均值取（三态偏离最小），奇偶 3:3、三区各不超过 2 个；蓝球取遗漏与频次都不极端的那一个。'
+    });
+
+    // 撞号就顺移末位，避免两组一模一样的票
+    for (i = 1; i < picks.length; i++) {
+      for (var j = 0; j < i; j++) {
+        if (chnTxt(picks[i]) !== chnTxt(picks[j])) continue;
+        var head = picks[i].reds.slice(0, 5), t = picks[i].reds[5];
+        do { t = t >= 33 ? 1 : t + 1; } while (head.indexOf(t) >= 0);
+        picks[i].reds = head.concat([t]).sort(function (a, b) { return a - b; });
+        picks[i].why += '（与上一组撞号，末位已顺移）';
+      }
+    }
+    c.picks = picks;
+    return picks;
+  }
+
+  window.CHN_COPY = function (i) {
+    var p = chnBuild()[i];
+    if (!p) return;
+    var t = chnTxt(p);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t);
+      else {
+        var ta = document.createElement('textarea');
+        ta.value = t; document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); document.body.removeChild(ta);
+      }
+    } catch (e) { }
+    try { toast('已复制：' + t); } catch (e2) { }
+  };
+
+  function viewChannel() {
+    var picks = chnBuild(), c = chnCalc(), last = c.last;
+    var h = '<div class="card" style="padding:14px">' +
+      '<div class="card-h"><h3>荐票频道</h3><span class="sub">' + picks.length + ' 个来源 · 各 1 注</span></div>' +
+      '<div class="hint">数据截止 <b>' + last[0] + ' 期（' + last[1] + '）</b>，统计窗口近 ' + CHN_W +
+      ' 期。每组按该来源公开的规则在本站历史数据上复算，不是调用它们的在线服务；点卡片可复制号码。</div>' +
+      '<div class="hint" style="margin-top:6px">来源项目：Konata9/chinese-lottery-predict · longgeyyds/ssq-fusion · ai-caipiao/ai-caipiao</div></div>';
+
+    picks.forEach(function (p, i) {
+      h += '<div class="card" style="padding:14px" onclick="CHN_COPY(' + i + ')">' +
+        '<div class="card-h"><h3>' + p.name + '</h3><span class="sub">' + p.tag + '</span></div>' +
+        '<div class="dc-balls" style="padding:2px 0 8px">' +
+        p.reds.map(function (n) { return ball(n, false, ''); }).join('') +
+        '<span class="sep"></span>' + ball(p.blue, true, '') + '</div>' +
+        '<div class="hint">' + p.why + '</div></div>';
+    });
+
+    h += '<div class="card" style="padding:14px">' +
+      '<div class="card-h"><h3>风险提示</h3><span class="sub">必读</span></div>' +
+      '<div class="hint">双色球每期独立开奖，历史冷热与转移概率都不改变单注 1/17721088 的头奖概率。' +
+      '本频道只做统计口径的横向对照，不构成投注建议，也不代表任何来源的官方输出。</div></div>';
+    return h;
+  }
+
   function viewTools() {
     if (state.tool === 'trend') {
-      var nm = { red: '综合走势', blue: '蓝球综合', miss: '遗漏分布', shape: '形态分布' };
+      var nm = { base: '基本走势', red: '红球走势', blue: '蓝球走势', cons: '连号走势', rep: '重号走势', big: '大小走势', odd: '奇偶走势', miss: '红球遗漏', shape: '形态分布' };
       return backBar(nm[state.trendMode] || '走势图') + viewTrend();
     }
     if (state.tool === 'diag') return backBar('号码诊断') + viewDiag();
@@ -7258,39 +7893,40 @@
     if (state.tool === 'follow') return backBar('历史跟随') + viewFollow();
     if (state.tool === 'distsel') return backBar('选号分布') + viewSelDist();
     if (state.tool === 'wheel') return backBar('旋转矩阵') + viewWheel();
-    if (state.tool === 'quick') return backBar('快速查奖', '图表工具') + viewQuick();
+    if (state.tool === 'quick') return backBar('快速查奖', '工具箱') + viewQuick();
     if (state.tool === 'coupon') return backBar('免单券包', '我的') + viewCoupon();
     if (state.tool === 'pts') return backBar('我的积分', '我的') + viewPts();
     if (state.tool === 'ptsd') return backBar('积分明细', '我的积分') + viewPtsDetail();
     if (state.tool === 'nick') return backBar('修改昵称', '我的') + viewNick();
     if (state.tool === 'kf') return backBar('专属客服', '我的') + viewKf();
     if (state.tool === 'tklist') return backBar('互动记录', '我的') + viewTkList();
-    if (state.tool === 'dan') return backBar('绕胆图', '图表工具') + viewDan();
-    if (state.tool === 'star') return backBar('彩迷推荐', '图表工具') + viewStar();
+    if (state.tool === 'dan') return backBar('绕胆图', '工具箱') + viewDan();
+    if (state.tool === 'star') return backBar('彩迷推荐', '工具箱') + viewStar();
     if (state.tool === 'agree') return backBar('协议与条款', '我的') + viewAgree();
-    if (state.tool === 'member') return backBar(memCfg().title, '图表工具', memBarTip()) + viewMember();
+    if (state.tool === 'member') return backBar(memCfg().title, '工具箱', memBarTip()) + viewMember();
     if (state.tool === 'ticket') return backBar('拍票查奖') + viewTicket();
     if (state.tool === 'live') return backBar('开奖直播') + viewLiveList();
     if (state.tool === 'simpick') return backBar('模拟选号') + viewSimPick();
     if (state.tool === 'shake') return state.shakeList ? viewShakeList() : viewShake();
-    if (state.tool === 'calc') return backBar('奖金计算') + viewCalc();
-    if (state.tool === 'halo') return backBar('幻圆九转连环图') + viewHalo();
-    if (state.tool === 'msq') return backBar('四阶完美幻方图') + viewMagicSq();
-    if (state.tool === 'tips') return backBar('经验技巧', state.tipsFrom === 'home' ? '首页' : '图表工具') + viewTips();
+    if (state.tool === 'calc') return backBar('奖金计算', '工具箱') + viewCalc();
+    if (state.tool === 'halo') return backBar('幻圆九转连环图', '走势图') + viewHalo();
+    if (state.tool === 'msq') return backBar('四阶完美幻方图', '走势图') + viewMagicSq();
+    if (state.tool === 'channel') return backBar('荐票频道', '首页') + viewChannel();
+    if (state.tool === 'tips') return backBar('经验技巧', state.tipsFrom === 'home' ? '首页' : '工具箱') + viewTips();
     // 情报资讯页的返回直接回首页（不再绕回工具箱）
     if (state.tool === 'news') return '<div class="backbar"><button class="backbtn" onclick="GO(\'home\')">&lt; 首页</button><span>情报资讯</span></div>' + viewNews();
-    if (state.tool === 'chart') return backBar(CHARTS[state.chart] || '图表') + chartView(state.chart);
+    if (state.tool === 'chart') return backBar(chartTitle(state.chart), '走势图') + chartView(state.chart);
     if (state.tool === 'digit') {
       var dk = DIGIT_KIND[state.digitKind] || DIGIT_KIND.birthday;
-      return backBar(dk.t) + viewDigit(state.digitKind);
+      return backBar(dk.t, '工具箱') + viewDigit(state.digitKind);
     }
 
     var tab = state.toolTab || 'chart';
     // 560：左侧补「‹ 首页」返回胶囊，与二级页顶栏同款
-    var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>图表工具</b><span>双色球 · ' + D.meta.total + ' 期</span></div>';
-    h += '<div class="seg">' +
-      '<button class="seg-b' + (tab === 'chart' ? ' on' : '') + '" onclick="TT(\'chart\')">图表</button>' +
-      '<button class="seg-b' + (tab === 'tool' ? ' on' : '') + '" onclick="TT(\'tool\')">工具</button></div>';
+    // v1400：图表与工具拆成两个入口 —— 走势图只放图表，工具箱只放工具，页内不再切页签
+    var pgT = tab === 'tool' ? '工具箱' : '走势图';
+    var pgS = tab === 'tool' ? '本机计算 · 全部可用' : '双色球 · ' + D.meta.total + ' 期';
+    var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>' + pgT + '</b><span>' + pgS + '</span></div>';
 
     if (tab === 'chart') {
       // 非会员的免费图表每日额度提示（会员 / Lv3 起不显示）
@@ -7309,34 +7945,52 @@
           h += '<div class="gwlow"><span class="gwlow-t"><b>今天只剩 ' + left0 + ' 张免费图表</b>' +
             '<i>' + (left0 > 0 ? '这张看完今天的免费额度就满了 · 明天 0 点重置' : '今天的免费额度已用完 · 明天 0 点重置') +
             (drawHit0 ? ' · 今天是开奖日，额度已 ×2' : '') +
-            ' · 会员 ' + chartNums().all + ' 张图表全开</i></span>' +
+            ' · 会员专属 ' + chartNums().vip + ' 张也开</i></span>' +
             '<button class="gwlow-b" onclick="EV(\'band_click\',\'charlow\');MINE_MEMBER()">开通会员 ›</button></div>';
         } else {
           h += '<div class="hint" style="margin:8px 0 2px;line-height:1.8">今日免费图表 ' + used0 + ' / ' +
             cap0 + ' 张' + (drawHit0 ? '（今天开奖日，平日额度 ×2）' : '（' + growCapTx() + '，同一张当天不重复计数）') +
-            '。升到 Lv3 老手免费区全开，会员 ' + chartNums().all + ' 张全开。</div>';
+            '。升到 Lv3 老手免费区全开，会员专属 ' + chartNums().vip + ' 张也开。</div>';
         }
       }
-      // 12 张图表：清单、开关、会员归属都读后台配置；关掉的不出现，标了会员的带角标
+      // v1403：走势图目录对齐用户给的参考清单（21 项，同义的并成一条）
       var cgroups = [
-        ['走势', '逐期轨迹', ['trend', 'btrend', 'miss']],
-        ['结构', '和值 / 跨度 / 余数', ['sum', 'span', '012']],
-        ['号码', '频次 / 尾数 / 连号', ['redfreq', 'tail', 'cons']],
-        ['边界', '首尾与尾数', ['head', 'sumtail', 'bluetail']]
+        ['走势', '基本 / 红球 / 蓝球 / 连号 / 重号 / 开奖日 / 大小 / 奇偶', ['trend', 'red', 'blue', 'cons', 'repeat', 'week', 'big', 'odd']],
+        ['红球形态', '质合 · 012 路 · 五行', ['prime', 'road', 'wx']],
+        ['数值走势', '和值 / 和尾 / 跨度 / AC / 区间', ['sum', 'sumtail', 'span', 'ac', 'zone']],
+        ['分布与遗漏', '尾数 / 红蓝球 / 和值 / 比值 / 跨度', ['tail', 'miss', 'bmiss', 'summiss', 'dxmiss', 'jomiss', 'kdmiss', 'zhmiss']],
+        ['号码与边界', '频次 / 头尾 / 尾数 / 冷热', ['redfreq', 'head', 'bluetail', 'hot']]
       ];
       var cmeta = {
-        trend: ["ACT('trend')", 'trend', 'tone-b', '红球 + 蓝球'],
-        btrend: ["ACT('btrend')", 'bball', 'tone-b', '16 个蓝球的落点'],
-        miss: ["ACT('miss')", 'miss', 'tone-b', '当前遗漏与最大遗漏，看冷热'],
+        trend: ["ACT('trend')", 'trend', 'tone-b', '红球 + 蓝球综合'],
+        red: ["GO('red')", 'freq', 'tone-r', '33 个号遗漏 + 分析'],
+        blue: ["GO('blue')", 'bball', 'tone-b', '16 个号遗漏 + 分析'],
+        cons: ["GO('cons')", 'chain', 'tone-r', '连号成员 / 孤号 + 类型与组数'],
+        repeat: ["GO('rep')", 'chain', 'tone-r', '与上一期重复的号码'],
+        week: ["CH('week')", 'cal', 'tone-v', '按开奖日：周二 / 周四 / 周日'],
+        big: ["GO('big')", 'span', 'tone-r', '小 1–16 / 大 17–33'],
+        odd: ["GO('odd')", 'dice', 'tone-r', '按位奇偶 + 奇偶比'],
+        prime: ["CH('prime')", 'cube', 'tone-r', '质数 / 合数个数'],
+        road: ["CH('road')", 'mod3', 'tone-r', '除 3 余数三路'],
         sum: ["CH('sum')", 'sum', 'tone-g', '6 个红球之和'],
+        sumtail: ["CH('sumtail')", 'sumtail', 'tone-g', '和值个位'],
         span: ["CH('span')", 'span', 'tone-g', '最大号减最小号'],
-        '012': ["CH('012')", 'mod3', 'tone-g', '除 3 余数的三路落点，看偏斜'],
-        redfreq: ["CH('redfreq')", 'freq', 'tone-r', '33 个号的频次'],
+        ac: ["CH('ac')", 'spark', 'tone-g', '两两差值种类数'],
+        zone: ["CH('zone')", 'grid4', 'tone-g', '一区 / 二区 / 三区'],
+        '012': ["CH('012')", 'mod3', 'tone-g', '三路个数组合'],
+        wx: ["CH('wx')", 'cube', 'tone-v', '六个位置 × 金木水火土'],
         tail: ["CH('tail')", 'tail', 'tone-r', '0–9 尾数聚合'],
-        cons: ["CH('cons')", 'chain', 'tone-r', '连号与重号的连续段'],
-        head: ["CH('head')", 'edge', 'tone-v', '首位号 / 末位号'],
-        sumtail: ["CH('sumtail')", 'sumtail', 'tone-v', '和值个位走势'],
-        bluetail: ["CH('bluetail')", 'btail', 'tone-v', '蓝球个位分路']
+        miss: ["CH('miss')", 'miss', 'tone-r', '33 个红球遗漏与概率'],
+        bmiss: ["CH('bmiss')", 'bball', 'tone-r', '16 个蓝球遗漏与概率'],
+        summiss: ["CH('summiss')", 'clock', 'tone-r', '和值 11 档遗漏与概率'],
+        dxmiss: ["CH('dxmiss')", 'dist', 'tone-r', '7 种大小比遗漏与概率'],
+        jomiss: ["CH('jomiss')", 'dice', 'tone-r', '7 种奇偶比遗漏与概率'],
+        kdmiss: ["CH('kdmiss')", 'span', 'tone-r', '跨度 05–32 遗漏与概率'],
+        zhmiss: ["CH('zhmiss')", 'cube', 'tone-r', '7 种质合比遗漏与概率'],
+        redfreq: ["CH('redfreq')", 'freq', 'tone-v', '33 个号的频次'],
+        head: ["CH('head')", 'edge', 'tone-r', '头号 / 中间号 / 尾号三段'],
+        bluetail: ["CH('bluetail')", 'btail', 'tone-b', '蓝球尾数 0–9 + 属性'],
+        hot: ["CH('hot')", 'clock', 'tone-v', '近 10 期冷热']
       };
       cgroups.forEach(function (g) {
         var keep = g[2].filter(function (k) { return !chartOff(k); });
@@ -7344,7 +7998,7 @@
         h += tgCard(g[0], g[1], keep.map(function (k, i) {
           var m = cmeta[k] || [], vip = chartVip(k);
           return tgItem(chartTitle(k) + (vip ? ' · 会员' : ''), m[0] || '', m[1] || '', m[2] || '', m[3] || '',
-            (i === keep.length - 1 && keep.length === 3) ? 1 : 0);
+            (i === keep.length - 1 && keep.length % 2 === 1) ? 1 : 0);
         }).join(''));
       });
       h += tgCard('图阵', '把号码摆进数阵',
@@ -7612,7 +8266,7 @@
     if (state.tool === 'set') return viewMineSet();
     if (state.tool === 'me') return viewMineMe();
     if (window.ACC_SYNC) ACC_SYNC();
-    if (state.tool === 'member') return backBar(memCfg().title, '图表工具', memBarTip()) + viewMember();
+    if (state.tool === 'member') return backBar(memCfg().title, '工具箱', memBarTip()) + viewMember();
     if (state.tool === 'msg') return viewMineMsg();
     if (state.tool === 'fav') return viewMineFav();
     var m = D.meta, vip = vipActive(), until = '', plans = minePlans().length;
@@ -7751,8 +8405,8 @@
       ['SHARE()', '分享应用', MI.share, ''],
       ['MINE_MSG()', '消息中心', MI.msg, msgUnread() ? 'dot' : ''],
       ['THEME_PICK()', '切换主题', MI.ref, ''],
-      ['GO(\'tools\')', '图表工具', MI.chart, ''],
-      ['GO(\'calc\')', '奖金计算', MI.calc, ''],
+      ['GO(\'charts\')', '走势图', MI.chart, ''],
+      ['GO(\'toolbox\')', '工具箱', MI.calc, ''],
       ['GO(\'live\')', '开奖直播', MI.play, ''],
       ['GO(\'ticket\')', '拍票查奖', MI.scan, ''],
       ['MINE_MEMBER()', '会员中心', MI.crown, vip ? '' : 'dot']
@@ -8786,7 +9440,7 @@ window.SET_DOC = function () {
     var hours = String(s.hours || '').trim() || '每天 9:00 – 21:00';
     var qr = String(s.qr || '').trim();
     var tips = String(s.tips || '').trim() ||
-      '选号、图表工具、拍票核对、会员权益都可以问；不荐号、不代购、不兑奖、不收费。';
+      '选号、走势图、工具箱、拍票核对、会员权益都可以问；不荐号、不代购、不兑奖、不收费。';
 
     var h = '';
     h += '<div class="svc-hd"><span class="svc-ava">' + MI.svc + '</span>' +
@@ -9041,21 +9695,44 @@ window.SET_DOC = function () {
     var tpMax = tpTier >= 2 ? 1000 : (tpTier === 1 ? 500 : 100);
     state.trendMax = tpMax;
     if (state.trendN > tpMax) state.trendN = tpMax;
-    var h = '<div class="trend-tools">' +
-      pill('red', '红球走势') + pill('blue', '蓝球走势') + pill('miss', '遗漏分布') + pill('shape', '形态分布') +
-      '</div>';
+    // v1472：顶部那排走势切换 pill 去掉，各走势改从目录卡片进入
+    var h = '';
 
-    if (state.trendMode === 'red' || state.trendMode === 'blue') {
-      h += '<div class="trend-tools" style="margin-bottom:8px;flex-wrap:wrap">' +
-        [30, 50, 100, 300, 500, 1000].map(function (n) {
-          var lk = n > tpMax;
-          return '<button class="pill' + (state.trendN === n ? ' on' : '') + (lk ? ' lkp' : '') +
-            '" data-n="' + n + '">近 ' + n + ' 期' + (lk ? '<i class="plk">会员</i>' : '') + '</button>';
-        }).join('') + '</div>';
-      h += state.trendMode === 'red' ? gridRed() : gridBlue();
-      var isB = state.trendMode === 'blue';
-      h += '<div class="legend"><span><i style="background:' + (isB ? 'var(--blue)' : 'var(--red)') + '"></i>' + (isB ? '蓝球开出' : '红球开出') + '</span><span><i class="sw-off"></i>未开出</span><span>点击表头号码可纵向高亮</span></div>';
-    } else if (state.trendMode === 'miss') {
+    // v1444：300/500/1000 收进「更多期数」下拉，面板右上角标会员
+    var tpSel = [300, 500, 1000].indexOf(state.trendN) >= 0;
+    h += '<div class="trend-tools tp-row" style="margin-bottom:8px;flex-wrap:wrap"><span class="tt-lab">期数</span>' +
+      [30, 50, 100].map(function (n) {
+        return '<button class="pill' + (state.trendN === n ? ' on' : '') +
+          '" data-n="' + n + '">近 ' + n + ' 期</button>';
+      }).join('') +
+      '<div class="tpdropw">' +
+      '<button class="pill tpdrop-b' + (tpSel ? ' on' : '') + '" onclick="TB_TP_TOGGLE(event)">' +
+      (tpSel ? '近 ' + state.trendN + ' 期' : '更多期数') +
+      '<svg class="tpdrop-i" viewBox="0 0 24 24"><path d="M8 11l4 4 4-4"/></svg></button>' +
+      '<div class="tpdrop" id="tpDrop">' +
+      '<div class="tpdrop-h"><span>更多期数</span><i class="tpdrop-lk">会员</i></div>' +
+      [300, 500, 1000].map(function (n) {
+        return '<button class="tpdrop-o' + (state.trendN === n ? ' on' : '') +
+          '" data-n="' + n + '">近 ' + n + ' 期</button>';
+      }).join('') +
+      '</div></div></div>';
+    if (tpSel && state.trendN > tpMax) { /* 会员档位由点击时的拦截逻辑处理 */ }
+
+    if (state.trendMode === 'base') {
+      h += trendBase();
+    } else if (state.trendMode === 'blue') {
+      h += trendBlue();
+    } else if (state.trendMode === 'red') {
+      h += trendRed();
+    } else if (state.trendMode === 'odd') {
+      h += trendOdd();
+    } else if (state.trendMode === 'big') {
+      h += trendBig();
+    } else if (state.trendMode === 'cons') {
+      h += trendSeq('cons');
+    } else if (state.trendMode === 'rep') {
+      h += trendSeq('rep');
+    } else if (state.trendMode === 'blue') {    } else if (state.trendMode === 'miss') {
       h += missView();
     } else {
       h += '<div class="card">' + distView() + '</div>';
@@ -9063,9 +9740,604 @@ window.SET_DOC = function () {
     return h;
   }
 
+  // ---------------------------------------------- v1453：蓝球走势（照参考页版式）
+  // 一张横滑宽表：一/二/三/四区（01-04…13-16 各号遗漏 + 命中画球连线）
+  //             大小 / 奇偶 / 012路 / 冷热 / 四区走势 / 振幅 / 尾数 / 尾数走势（00-09）
+  var TBZ_CW = 26;    // 号列、尾数走势列
+  var TBZ_AW = 28;    // 大小、奇偶、四区走势列
+  var TBZ_RW = 26;    // 012 路列
+  var TBZ_ZW = 30;    // 冷热列
+  var TBZ_AMW = 36;   // 振幅
+  var TBZ_EW = 34;    // 尾数
+  function tbBlueZone(b) { return b <= 4 ? 0 : (b <= 8 ? 1 : (b <= 12 ? 2 : 3)); }
+  function tbBlueData() {
+    var all = D.all, N = all.length, i, k, b;
+    var n = Math.min(state.trendN, state.trendShow || TREND_WIN);
+    var start = Math.max(0, N - n);
+    var lastK = [], lastZ = [], lastW = [], lastR = [];
+    for (k = 0; k <= 16; k++) lastK[k] = -1;
+    for (k = 0; k < 4; k++) lastZ[k] = -1;
+    for (k = 0; k < 10; k++) lastW[k] = -1;
+    for (k = 0; k < 3; k++) lastR[k] = -1;
+    var out = [];
+    for (i = 0; i < N; i++) {
+      b = all[i][3];
+      var z = tbBlueZone(b), w = b % 10, r = b % 3;
+      if (i >= start) {
+        var mo = [], zo = [], wo = [], ro = [];
+        for (k = 1; k <= 16; k++) mo[k] = i - lastK[k] - 1;
+        for (k = 0; k < 4; k++) zo[k] = i - lastZ[k] - 1;
+        for (k = 0; k < 10; k++) wo[k] = i - lastW[k] - 1;
+        for (k = 0; k < 3; k++) ro[k] = i - lastR[k] - 1;
+        out.push({
+          d: all[i], b: b, z: z, w: w, r: r,
+          mo: mo, zo: zo, wo: wo, ro: ro,
+          amp: i > 0 ? Math.abs(b - all[i - 1][3]) : '',
+          hot: (i - lastK[b] - 1) <= 8
+        });
+      }
+      lastK[b] = i; lastZ[z] = i; lastW[w] = i; lastR[r] = i;
+    }
+    return out;
+  }
+  function trendBlue() {
+    var rows = tbBlueData(), n = rows.length, i, k;
+    var W = 16 * TBZ_CW + 4 * TBZ_AW + 3 * TBZ_RW + 2 * TBZ_ZW + 4 * TBZ_AW + TBZ_AMW + TBZ_EW + 10 * TBZ_CW;
+    var FW = TB_LW + TB_WW;
+    var cg = new Array(17).join('<col style="width:' + TBZ_CW + 'px">') +
+      new Array(5).join('<col style="width:' + TBZ_AW + 'px">') +
+      new Array(4).join('<col style="width:' + TBZ_RW + 'px">') +
+      new Array(3).join('<col style="width:' + TBZ_ZW + 'px">') +
+      new Array(5).join('<col style="width:' + TBZ_AW + 'px">') +
+      '<col style="width:' + TBZ_AMW + 'px"><col style="width:' + TBZ_EW + 'px">' +
+      new Array(11).join('<col style="width:' + TBZ_CW + 'px">');
+
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtbz" style="width:' + W + 'px"><colgroup>' + cg + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h zline" colspan="4">一区</th><th class="g-h zline" colspan="4">二区</th>' +
+      '<th class="g-h zline" colspan="4">三区</th><th class="g-h zline" colspan="4">四区</th>' +
+      '<th class="g-h zline" colspan="2">大小</th><th class="g-h zline" colspan="2">奇偶</th>' +
+      '<th class="g-h zline" colspan="3">012路</th><th class="g-h zline" colspan="2">冷热</th>' +
+      '<th class="g-h zline" colspan="4">四区走势</th>' +
+      '<th class="g-h" rowspan="2">振幅</th><th class="g-h zline" rowspan="2">尾数</th>' +
+      '<th class="g-h" colspan="10">尾数走势</th></tr>' +
+      '<tr class="gh2">';
+    for (k = 1; k <= 16; k++) htop += '<th class="th-n' + (k % 4 === 0 ? ' zline' : '') + '">' + pad(k) + '</th>';
+    htop += '<th class="th-p">大</th><th class="th-p zline">小</th>' +
+      '<th class="th-p">奇</th><th class="th-p zline">偶</th>' +
+      '<th class="th-p">0</th><th class="th-p">1</th><th class="th-p zline">2</th>' +
+      '<th class="th-p">冷</th><th class="th-p zline">热</th>' +
+      '<th class="th-p">一区</th><th class="th-p">二区</th><th class="th-p">三区</th><th class="th-p zline">四区</th>';
+    for (k = 0; k < 10; k++) htop += '<th class="th-n">' + ('0' + k).slice(-2) + '</th>';
+    htop += '</tr></thead><tbody>';
+
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var o = rows[i], dd = o.d, b = o.b;
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(dd); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + dd[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      for (k = 1; k <= 16; k++) {
+        var zc = ' zline';
+        var cls = 'c bn' + (k % 4 === 0 ? zc : '');
+        h += (b === k)
+          ? '<td class="' + cls + '"><b class="ball blue">' + pad(k) + '</b></td>'
+          : '<td class="' + cls + '"><i class="om ob">' + o.mo[k] + '</i></td>';
+      }
+      var big = b >= 9, odd = (b % 2 === 1);
+      h += '<td class="tpt sg' + (big ? ' on big' : '') + '">' + (big ? '大' : '') + '</td>' +
+        '<td class="tpt sg zline' + (big ? '' : ' on small') + '">' + (big ? '' : '小') + '</td>';
+      h += '<td class="tpt sg' + (odd ? ' on odd' : '') + '">' + (odd ? '奇' : '') + '</td>' +
+        '<td class="tpt sg zline' + (odd ? '' : ' on even') + '">' + (odd ? '' : '偶') + '</td>';
+      for (k = 0; k < 3; k++) {
+        h += '<td class="tpt rl' + (k === 2 ? ' zline' : '') + (o.r === k ? ' on' : '') + '">' + o.ro[k] + '</td>';
+      }
+      h += '<td class="tpt clz' + (o.hot ? '' : ' on') + '">' + (o.hot ? '' : '冷') + '</td>' +
+        '<td class="tpt hhz zline' + (o.hot ? ' on' : '') + '">' + (o.hot ? '热' : '') + '</td>';
+      for (k = 0; k < 4; k++) {
+        var qc = 'c bq' + (k === 3 ? ' zline' : '');
+        h += (o.z === k)
+          ? '<td class="' + qc + '"><b class="ball blue">' + pad(b) + '</b></td>'
+          : '<td class="' + qc + '"><i class="om ob">' + o.zo[k] + '</i></td>';
+      }
+      h += '<td class="tpt amp">' + (o.amp === '' ? '' : o.amp) + '</td>' +
+        '<td class="tpt ew zline">' + o.w + '</td>';
+      for (k = 0; k < 10; k++) {
+        var wc = 'c bw';
+        h += (o.w === k)
+          ? '<td class="' + wc + '"><b class="ball blue">' + ('0' + k).slice(-2) + '</b></td>'
+          : '<td class="' + wc + '"><i class="om ob">' + o.wo[k] + '</i></td>';
+      }
+      h += '</tr>';
+    }
+
+    // v1459：底部改成红球页那套 —— 统计四行内嵌主表 / 选号行与主表同列宽 / 6 钮工具条
+    var sv = tbBSelData(), sumB = tbZSumRows(rows);
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:44px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sumB.l + '</tbody></table>' +
+      (sv.fold ? '' : tbZSelLabels(FW, sv)) + '</div>';
+
+    var out = '<div class="gtbsw">' + hfix + htop + h + sumB.h + '</tbody></table>' +
+      (sv.fold ? '' : tbZSelGrid(W, sv)) + '</div></div></div>';
+    out += tbZSelBar(sv);
+    out += '<div class="legend">' +
+      '<span><i style="background:var(--blue)"></i>蓝球开出</span>' +
+      '<span>格内数字 = 连续未开出期数</span>' +
+      '<span>蓝线 = 相邻两期同组连线</span>' +
+      '<span>冷热按开出前遗漏 ≤ 8 期记热</span></div>';
+    out += tbDockLine();
+    out += trendMoreBar(n);
+    return out;
+  }
+
+  // ---------------------------------------------- v1455：蓝球页底部（选号块 + 工具条 + 统计四行）
+  function tbBlueStatsB(rows) {
+    var n = rows.length, k, i, b, cnt = [], maxM = [], maxR = [], curM = [], curR = [];
+    var ALL = (D && D.all && D.all.length) ? D.all : null;
+    for (k = 1; k <= 16; k++) { cnt[k] = 0; maxM[k] = 0; maxR[k] = 0; curM[k] = 0; curR[k] = 0; }
+    for (i = 0; i < n; i++) {
+      b = rows[i].b;
+      for (k = 1; k <= 16; k++) {
+        if (k === b) {
+          cnt[k]++;
+          curR[k]++; if (curR[k] > maxR[k]) maxR[k] = curR[k];
+          if (curM[k] > maxM[k]) maxM[k] = curM[k];
+          curM[k] = 0;
+        } else {
+          curM[k]++; if (curM[k] > maxM[k]) maxM[k] = curM[k];
+          curR[k] = 0;
+        }
+      }
+    }
+    var avg = [];
+    if (ALL) {
+      var bKeys = [], bk2;
+      for (bk2 = 1; bk2 <= 16; bk2++) bKeys.push(bk2);
+      var bHMx = tbHistMissMany(ALL, bKeys, function (d) { return [d[3]]; });
+      for (k = 1; k <= 16; k++) { avg[k] = bHMx[k].avg; maxM[k] = bHMx[k].max; }
+    } else {
+      for (k = 1; k <= 16; k++) avg[k] = cnt[k] ? Math.round((n - cnt[k]) / cnt[k]) : n;
+    }
+    return { n: n, cnt: cnt, avg: avg, maxM: maxM, maxR: maxR };
+  }
+  function tbBSelData() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem('ssq_tpselb') || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ b: [] }, { b: [] }, { b: [] }] };
+    v.rows.forEach(function (x) { if (!x.b) x.b = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function tbBSelSave(v) { try { localStorage.setItem('ssq_tpselb', JSON.stringify(v)); } catch (e) { } }
+  function tbBSelBlock() {
+    var v = tbBSelData(), k, ri, row, h = '<div class="bsel" id="bsel">';
+    v.rows.forEach(function (row0, ri0) {
+      h += '<div class="bsr' + (ri0 === v.act ? ' act' : '') + '" data-bsr="' + ri0 + '">' +
+        '<div class="bsr-l"><i class="bsr-o"></i><span>选号</span></div><div class="bsr-c">';
+      for (k = 1; k <= 16; k++) {
+        h += '<div class="bsr-cell' + (row0.b.indexOf(k) >= 0 ? ' on' : '') + '" data-bsn="' + k + '"><i>' + pad(k) + '</i></div>';
+      }
+      h += '</div></div>';
+    });
+    return h + '</div>';
+  }
+  function tbBSelBar() {
+    var v = tbBSelData();
+    return '<div class="bsbar">' +
+      '<button onclick="TBBS_ADD()">添加预选</button>' +
+      '<button onclick="TBBS_DEL()">删除</button>' +
+      '<button onclick="TBBS_UP()">上移</button>' +
+      '<button onclick="TBBS_DOWN()">下移</button>' +
+      '<button onclick="TBBS_CLR()">清空</button>' +
+      '<button onclick="TBBS_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  function tbBlueSum(rows) {
+    var st = tbBlueStatsB(rows), k, q, h;
+    var cg = '<colgroup><col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px">';
+    for (k = 1; k <= 16; k++) cg += '<col>';
+    cg += '</colgroup>';
+    h = '<div class="bsumwrap"><table class="gtb gtb6">' + cg + '<thead>' +
+      '<tr class="gh"><th class="gt6k" rowspan="2">-</th><th class="gt6w" rowspan="2">星期</th>' +
+      '<th class="g-h zline" colspan="4">一区</th><th class="g-h zline" colspan="4">二区</th>' +
+      '<th class="g-h zline" colspan="4">三区</th><th class="g-h" colspan="4">四区</th></tr>' +
+      '<tr class="gh2">';
+    for (k = 1; k <= 16; k++) h += '<th class="th-n' + (k % 4 === 0 ? ' zline' : '') + '">' + pad(k) + '</th>';
+    h += '</tr></thead><tbody>';
+    var lbl = ['出现次数', '平均遗漏', '最大遗漏', '最大连出'],
+      vv = [st.cnt, st.avg, st.maxM, st.maxR], cc = ['k1', 'k2', 'k3', 'k4'];
+    for (q = 0; q < 4; q++) {
+      h += '<tr class="gt6r ' + cc[q] + '"><td class="gt6k">' + lbl[q] + '</td><td class="gt6w">-</td>';
+      for (k = 1; k <= 16; k++) h += '<td class="c sum6' + (k % 4 === 0 ? ' zline' : '') + '">' + vv[q][k] + '</td>';
+      h += '</tr>';
+    }
+    return h + '</tbody></table></div>';
+  }
+  function tbBlueBottom(rows) {
+    var v = tbBSelData();
+    return '<div class="bbot' + (v.fold ? ' fold' : '') + '">' + tbBSelBlock() + tbBSelBar() + tbBlueSum(rows) + '</div>';
+  }
+  window.TBBS_ADD = function () {
+    var v = tbBSelData();
+    if (v.rows.length >= TBPS_MAX) { toast('最多 ' + TBPS_MAX + ' 行预选'); return; }
+    v.rows.push({ b: [] }); v.act = v.rows.length - 1; tbBSelSave(v); tbBRe();
+  };
+  window.TBBS_DEL = function () {
+    var v = tbBSelData();
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    tbBSelSave(v); tbBRe();
+  };
+  window.TBBS_UP = function () {
+    var v = tbBSelData();
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); tbBSelSave(v); tbBRe();
+  };
+  window.TBBS_DOWN = function () {
+    var v = tbBSelData();
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); tbBSelSave(v); tbBRe();
+  };
+  window.TBBS_CLR = function () {
+    var v = tbBSelData();
+    v.rows[v.act].b = []; tbBSelSave(v); tbBRe();
+    toast('已清空当前选号行');
+  };
+  window.TBBS_FOLD = function () {
+    var v = tbBSelData();
+    v.fold = v.fold ? 0 : 1; tbBSelSave(v); tbBRe();
+  };
+  function tbBRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+
+  // ---------------------------------------------- v1459：蓝球页底部（与红球页版式对齐）
+  // 统计四行内嵌主表末尾，16 个号列照主表 26px，其余 25 列用一个 colspan 铺平
+  var TBZ_REST = 25;
+  function tbZSumRows(rows) {
+    var st = tbBlueStatsB(rows), h = '', hl = '';
+    var defs = [['出现次数', st.cnt], ['平均遗漏', st.avg], ['最大遗漏', st.maxM], ['最大连出', st.maxR]];
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (var k = 1; k <= 16; k++) h += '<td class="c sum' + (k % 4 === 0 ? ' zline' : '') + '">' + d[1][k] + '</td>';
+      h += '<td class="st sum" colspan="' + TBZ_REST + '"></td></tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  function tbZSelGrid(W, v) {
+    v = v || tbBSelData();
+    var out = '<table class="gtb gtb8 gtbb" style="width:' + W + 'px"><colgroup>' +
+      new Array(17).join('<col style="width:' + TBZ_CW + 'px">') +
+      new Array(5).join('<col style="width:' + TBZ_AW + 'px">') +
+      new Array(4).join('<col style="width:' + TBZ_RW + 'px">') +
+      new Array(3).join('<col style="width:' + TBZ_ZW + 'px">') +
+      new Array(5).join('<col style="width:' + TBZ_AW + 'px">') +
+      '<col style="width:' + TBZ_AMW + 'px"><col style="width:' + TBZ_EW + 'px">' +
+      new Array(11).join('<col style="width:' + TBZ_CW + 'px">') +
+      '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-bsr="' + ri + '">';
+      for (var k = 1; k <= 16; k++) {
+        out += '<td class="rpc' + (k % 4 === 0 ? ' zline' : '') + (row.b.indexOf(k) >= 0 ? ' on' : '') +
+          '" data-bsn="' + k + '"><i>' + pad(k) + '</i></td>';
+      }
+      out += '<td class="rpsp" colspan="' + TBZ_REST + '"></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function tbZSelLabels(FW, v) {
+    v = v || tbBSelData();
+    var out = '<table class="gtb gtb2 gtb9 gtbb" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-bsr="' + ri + '">' +
+        '<td class="rplb" colspan="2"><i class="rpo"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function tbZSelBar(v) {
+    v = v || tbBSelData();
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBBS_ADD()">添加预选</button>' +
+      '<button onclick="TBBS_DEL()">删除</button>' +
+      '<button onclick="TBBS_UP()">上移</button>' +
+      '<button onclick="TBBS_DOWN()">下移</button>' +
+      '<button onclick="TBBS_CLR()">清空</button>' +
+      '<button onclick="TBBS_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+
+  // v1453：蓝球走势的三组折线（号列 / 四区走势 / 尾数走势）
+  function tbBlueLines() {
+    var tb = document.querySelector('#view .gtbs .gtb');
+    if (!tb || !tb.parentNode) return;
+    var rows = tb.querySelectorAll('tbody tr');
+    if (rows.length < 2) return;
+    // v1456：只在蓝球走势表里接管折线层。基本走势/红球走势没有 td.bn，
+    //        若在这里无条件删 svg，会把 tbDrawLines 刚画好的蓝球折线一起删掉。
+    if (!rows[0].querySelector('td.bn') && !rows[1].querySelector('td.bn')) return;
+    var wrap = tb.parentNode;
+    var old = wrap.querySelector('svg.gtbl');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var box = wrap.getBoundingClientRect();
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'gtbl');
+    svg.setAttribute('width', box.width);
+    svg.setAttribute('height', box.height);
+    svg.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:4';
+    ['bn', 'bq', 'bw'].forEach(function (cls) {
+      var pts = [], i, bl, rc;
+      for (i = 0; i < rows.length; i++) {
+        bl = rows[i].querySelector('td.' + cls + ' .ball.blue');
+        if (!bl) { pts.push(null); continue; }
+        rc = bl.getBoundingClientRect();
+        pts.push({ x: rc.left - box.left + rc.width / 2, y: rc.top - box.top + rc.height / 2 });
+      }
+      for (i = 0; i < pts.length - 1; i++) {
+        if (!pts[i] || !pts[i + 1]) continue;
+        var ln = document.createElementNS(NS, 'line');
+        ln.setAttribute('x1', pts[i].x.toFixed(1));
+        ln.setAttribute('y1', pts[i].y.toFixed(1));
+        ln.setAttribute('x2', pts[i + 1].x.toFixed(1));
+        ln.setAttribute('y2', pts[i + 1].y.toFixed(1));
+        svg.appendChild(ln);
+      }
+    });
+    wrap.appendChild(svg);
+  }
+
+  // ---------------------------------------------- v1473：和值页底部（四行统计 + 选号行 + 六钮）
+  function smStatCol(c) { return (c >= 3 && c <= 16) || (c >= 19 && c <= 28); }
+  function smHitCols(d) {
+    var s = dSum(d), o = [];
+    o.push(3 + sumBinIdx(s));
+    o.push(s % 2 ? 15 : 16);
+    o.push(19 + (s % 10));
+    return o;
+  }
+  function smSumRows(rows, n, ALL) {
+    var C = 29, cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [], c, i, k;
+    for (c = 0; c < C; c++) { cnt[c] = 0; maxM[c] = 0; maxR[c] = 0; curM[c] = 0; curR[c] = 0; }
+    for (i = n - 1; i >= 0; i--) {
+      var hs = smHitCols(rows[i]), hid = {};
+      for (k = 0; k < hs.length; k++) hid[hs[k]] = 1;
+      for (c = 0; c < C; c++) {
+        if (!smStatCol(c)) continue;
+        if (hid[c]) {
+          cnt[c]++; curR[c]++; if (curR[c] > maxR[c]) maxR[c] = curR[c];
+          if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curM[c] = 0;
+        } else {
+          curM[c]++; if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curR[c] = 0;
+        }
+      }
+    }
+    if (ALL && ALL.length) {
+      var keys = [], hm;
+      for (c = 0; c < C; c++) if (smStatCol(c)) keys.push(c);
+      hm = tbHistMissMany(ALL, keys, smHitCols);
+      for (c = 0; c < C; c++) if (smStatCol(c)) { avg[c] = hm[c].avg; maxM[c] = hm[c].max; }
+    } else {
+      for (c = 0; c < C; c++) if (smStatCol(c)) avg[c] = cnt[c] ? Math.floor((n - cnt[c]) / cnt[c] + 0.5) : n;
+    }
+    var defs = [['出现次数', cnt], ['平均遗漏', avg], ['最大遗漏', maxM], ['最大连出', maxR]];
+    var h = '', hl = '';
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (var c2 = 0; c2 < 29; c2++) {
+        if (!smStatCol(c2)) { h += '<td class="c sum stx"></td>'; continue; }
+        var zl = (c2 === 3 || c2 === 15 || c2 === 19) ? ' zline' : '';
+        h += '<td class="c sum sag' + zl + '">' + d[1][c2] + '</td>';
+      }
+      h += '</tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  // 选号：三行，可点区间 12 档 / 奇偶 2 项 / 和尾 10 档
+  function smSelData() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem('ssq_tpselsum') || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ c: [] }, { c: [] }, { c: [] }] };
+    v.rows.forEach(function (x) { if (!x.c) x.c = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function smSelSave(v) { try { localStorage.setItem('ssq_tpselsum', JSON.stringify(v)); } catch (e) { } }
+  function smSelName(c) {
+    if (c >= 3 && c <= 14) return SUMMB[c - 3][0] + '-' + SUMMB[c - 3][1];
+    if (c === 15) return '奇';
+    if (c === 16) return '偶';
+    if (c >= 19 && c <= 28) return String(c - 19);
+    return '';
+  }
+  function smSelGrid(W, v) {
+    v = v || smSelData();
+    var out = '<table class="gtb gtbsms" style="width:' + W + 'px"><colgroup>' +
+      '<col style="width:' + SMXW + 'px"><col style="width:' + SMXB + 'px">' +
+      '<col style="width:' + SMVW + 'px">' +
+      new Array(13).join('<col style="width:' + SMBW + 'px">') +
+      '<col style="width:' + SMPW + 'px"><col style="width:' + SMPW + 'px">' +
+      '<col style="width:' + SMAW + 'px"><col style="width:' + SMTW + 'px">' +
+      new Array(11).join('<col style="width:' + SMDW + 'px">') + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="smsr' + (ri === v.act ? ' act' : '') + '" data-smsr="' + ri + '">';
+      out += '<td class="smsb" colspan="3"></td>';
+      for (var c = 3; c < 29; c++) {
+        if (!smStatCol(c)) { out += '<td class="smsb"></td>'; continue; }
+        var zl = (c === 3 || c === 15 || c === 19) ? ' smz' : '';
+        out += '<td class="smsc' + zl + (row.c.indexOf(c) >= 0 ? ' on' : '') + '" data-smc="' + c + '"><i>' +
+          smSelName(c) + '</i></td>';
+      }
+      out += '</tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function smSelLabels(FW, v) {
+    v = v || smSelData();
+    var out = '<table class="gtb gtb2 gtbsml" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="smsl' + (ri === v.act ? ' act' : '') + '" data-smsr="' + ri + '">' +
+        '<td class="smlb" colspan="2"><i class="smlp"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function smSelBar(v) {
+    v = v || smSelData();
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBSM_ADD()">添加预选</button>' +
+      '<button onclick="TBSM_DEL()">删除</button>' +
+      '<button onclick="TBSM_UP()">上移</button>' +
+      '<button onclick="TBSM_DOWN()">下移</button>' +
+      '<button onclick="TBSM_CLR()">清空</button>' +
+      '<button onclick="TBSM_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  function smRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+  window.TBSM_ADD = function () {
+    var v = smSelData();
+    if (v.rows.length >= 5) { toast('最多 5 行预选'); return; }
+    v.rows.push({ c: [] }); v.act = v.rows.length - 1; smSelSave(v); smRe();
+  };
+  window.TBSM_DEL = function () {
+    var v = smSelData();
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    smSelSave(v); smRe();
+  };
+  window.TBSM_UP = function () {
+    var v = smSelData();
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); smSelSave(v); smRe();
+  };
+  window.TBSM_DOWN = function () {
+    var v = smSelData();
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); smSelSave(v); smRe();
+  };
+  window.TBSM_CLR = function () {
+    var v = smSelData();
+    v.rows[v.act].c = []; smSelSave(v); smRe();
+    toast('已清空当前选号行');
+  };
+  window.TBSM_FOLD = function () {
+    var v = smSelData();
+    v.fold = v.fold ? 0 : 1; smSelSave(v); smRe();
+  };
+  // v1473：和值页选号格点选 / 切行
+  (function () {
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var cell = t.closest('#view .gtbsms td[data-smc]');
+      if (cell) {
+        var row = cell.closest('tr[data-smsr]'), c = +cell.getAttribute('data-smc');
+        var v = smSelData();
+        if (row) {
+          var r2 = +row.getAttribute('data-smsr');
+          if (r2 === v.act) {
+            var arr = v.rows[v.act].c, k = arr.indexOf(c);
+            if (k >= 0) arr.splice(k, 1); else arr.push(c);
+            smSelSave(v); smRe(); return;
+          }
+          v.act = r2; smSelSave(v); smRe(); return;
+        }
+        return;
+      }
+      var lab = t.closest('#view .gtbsml tr[data-smsr]');
+      if (lab) {
+        var v3 = smSelData();
+        v3.act = +lab.getAttribute('data-smsr');
+        smSelSave(v3); smRe();
+      }
+    });
+  })();
+  // v1472：和值走势折线（区间命中格 / 尾分布命中格）
+  function tbSumLines() {
+    var tb = document.querySelector('#view .gtbs .gtb.gtbsum');
+    if (!tb || !tb.parentNode) return;
+    var wrap = tb.parentNode;
+    var old = wrap.querySelector('svg.gtls');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var rows = tb.querySelectorAll('tbody tr');
+    if (rows.length < 2) return;
+    var box = wrap.getBoundingClientRect();
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'gtls');
+    svg.setAttribute('width', box.width);
+    svg.setAttribute('height', box.height);
+    svg.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:4';
+    [['sbin', '#e5484d'], ['stw', '#d8a24a']].forEach(function (cfg) {
+      var pts = [], i, el, rc;
+      for (i = 0; i < rows.length; i++) {
+        el = rows[i].querySelector('td.' + cfg[0] + ' b');
+        if (!el) { pts.push(null); continue; }
+        rc = el.getBoundingClientRect();
+        pts.push({ x: rc.left - box.left + rc.width / 2, y: rc.top - box.top + rc.height / 2 });
+      }
+      for (i = 0; i < pts.length - 1; i++) {
+        if (!pts[i] || !pts[i + 1]) continue;
+        var ln = document.createElementNS(NS, 'line');
+        ln.setAttribute('x1', pts[i].x.toFixed(1));
+        ln.setAttribute('y1', pts[i].y.toFixed(1));
+        ln.setAttribute('x2', pts[i + 1].x.toFixed(1));
+        ln.setAttribute('y2', pts[i + 1].y.toFixed(1));
+        ln.style.stroke = cfg[1];
+        ln.style.strokeWidth = '1.3';
+        ln.style.strokeLinecap = 'round';
+        svg.appendChild(ln);
+      }
+    });
+    wrap.appendChild(svg);
+  }
+
   function pill(key, label) {
     return '<button class="pill' + (state.trendMode === key ? ' on' : '') + '" data-mode="' + key + '">' + label + '</button>';
   }
+
+  // v1444：「更多期数」下拉（300 / 500 / 1000）
+  window.TB_TP_TOGGLE = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    var d = document.getElementById('tpDrop');
+    if (!d) return;
+    var on = !d.classList.contains('on');
+    d.classList.toggle('on', on);
+    if (on && !window.__tpOut) {
+      window.__tpOut = 1;
+      document.addEventListener('click', function () {
+        var x = document.getElementById('tpDrop');
+        if (x && x.classList.contains('on')) x.classList.remove('on');
+      });
+    }
+  };
 
   var TREND_WIN = 200;   // 单次渲染上限
   function trendRows() {
@@ -9096,8 +10368,8 @@ window.SET_DOC = function () {
     try { window.scrollTo(0, y); } catch (e) { }
   };
 
-  function gridRed() {
-    var rows = trendRows();
+  function gridRed(rows, noBar) {
+    rows = rows || trendRows();
     var nums = D.stats.freq.map(function (_, i) { return i + 1; });
     var h = '<div class="gridwrap"><table class="g33"><thead><tr><th class="lh">期号</th>';
     nums.forEach(function (n) {
@@ -9114,12 +10386,906 @@ window.SET_DOC = function () {
       h += '</tr>';
     });
     h += '</tbody></table></div>';
-    h += trendMoreBar(rows.length);
+    if (!noBar) h += trendMoreBar(rows.length);
     return h;
   }
 
-  function gridBlue() {
-    var rows = trendRows();
+  // ---------------------------------------------- v1456：红球走势（33 号遗漏 + 红球分析 7 列）
+  function tbAC(rs) {
+    var ds = {}, n = rs.length, i, j, c = 0, kk;
+    for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) ds[Math.abs(rs[j] - rs[i])] = 1;
+    for (kk in ds) c++;
+    return c - (n - 1);
+  }
+  var TR_CW = 20, TR_SP = 44, TR_AC = 36, TR_ZR = 56, TR_ZO = 48, TR_ZH = 48, TR_RE = 36, TR_LN = 34, TR_GP = 16;
+  function trendRed() {
+    var rows = trendRows(), n = rows.length, i, k;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var cnt = []; for (i = 0; i <= 33; i++) cnt[i] = 0;
+    var cellv = [], mhit = [];
+    for (i = 0; i < ALL.length; i++) {
+      var d0 = ALL[i], rs0 = d0[2], put = (i >= off), vr = {}, mh = {};
+      for (k = 1; k <= 33; k++) {
+        if (rs0.indexOf(k) >= 0) { if (put) { vr[k] = -1; mh[k] = cnt[k]; } cnt[k] = 0; }
+        else { cnt[k]++; if (put) vr[k] = cnt[k]; }
+      }
+      if (put) { cellv[i - off] = vr; mhit[i - off] = mh; }
+    }
+    var W = 33 * TR_CW + TR_SP + TR_AC + TR_ZR + TR_ZO + TR_ZH + TR_RE + TR_LN + TR_GP;
+    var FW = TB_LW + TB_WW;
+    var cg = new Array(34).join('<col style="width:' + TR_CW + 'px">') +
+      '<col style="width:' + TR_SP + 'px"><col style="width:' + TR_AC + 'px">' +
+      '<col style="width:' + TR_ZR + 'px"><col style="width:' + TR_ZO + 'px">' +
+      '<col style="width:' + TR_ZH + 'px"><col style="width:' + TR_RE + 'px">' +
+      '<col style="width:' + TR_LN + 'px"><col style="width:' + TR_GP + 'px">';
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtb7" style="width:' + W + 'px"><colgroup>' + cg + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h zline" colspan="11">一区</th><th class="g-h zline" colspan="11">二区</th>' +
+      '<th class="g-h zline" colspan="11">三区</th><th class="g-h st zline" colspan="7">红球分析</th>' +
+      '<th class="tbsp" rowspan="2"></th></tr>' +
+      '<tr class="gh2">';
+    for (k = 1; k <= 33; k++) htop += '<th' + (k % 11 === 0 ? ' class="zline"' : '') + '>' + pad(k) + '</th>';
+    htop += '<th class="th-p">跨度</th><th class="th-p">AC值</th><th class="th-p">区间比</th>' +
+      '<th class="th-p">奇偶比</th><th class="th-p">冷热比</th><th class="th-p">重号</th><th class="th-p">连号</th>';
+    htop += '</tr></thead><tbody>';
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var dd = rows[i], vr = cellv[i] || {}, mh = mhit[i] || {};
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(dd); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + dd[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      for (k = 1; k <= 33; k++) {
+        var zl = (k % 11 === 0) ? ' zline' : '';
+        h += vr[k] === -1
+          ? '<td class="c' + zl + '"><b class="ball">' + pad(k) + '</b></td>'
+          : '<td class="c' + zl + '"><i class="om">' + (vr[k] == null ? '' : vr[k]) + '</i></td>';
+      }
+      var z1 = 0, z2 = 0, z3 = 0, odd = 0, cool = 0;
+      dd[2].forEach(function (x) {
+        var z = tbZone(x); if (z === 0) z1++; else if (z === 1) z2++; else z3++;
+        if (x % 2) odd++;
+        if (mh[x] != null && mh[x] >= 5) cool++;
+      });
+      var prev = (i > 0 && rows[i - 1]) ? rows[i - 1][2]
+        : ((off + i - 1 >= 0 && ALL[off + i - 1]) ? ALL[off + i - 1][2] : null);
+      var rep = 0;
+      if (prev) dd[2].forEach(function (x) { if (prev.indexOf(x) >= 0) rep++; });
+      var sos = dd[2].slice().sort(function (a, b) { return a - b; });
+      var lnMax = 0, run = 1, qi;
+      for (qi = 1; qi < sos.length; qi++) {
+        if (sos[qi] === sos[qi - 1] + 1) { run++; if (run >= 2 && run > lnMax) lnMax = run; }
+        else run = 1;
+      }
+      h += '<td class="st zline">' + dSpan(dd) + '</td>' +
+        '<td class="st">' + tbAC(dd[2]) + '</td>' +
+        '<td class="st' + (z1 === 2 && z2 === 2 && z3 === 2 ? ' rz' : '') + '">' + z1 + ':' + z2 + ':' + z3 + '</td>' +
+        '<td class="st' + (odd === 3 ? ' oz' : '') + '">' + odd + ':' + (6 - odd) + '</td>' +
+        '<td class="st">' + cool + ':' + (6 - cool) + '</td>' +
+        '<td class="st">' + rep + '</td>' +
+        '<td class="st">' + lnMax + '</td><td class="tbsp"></td></tr>';
+    }
+    var sv = trSelData(), sumR = trSumRows(rows);
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:44px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sumR.l + '</tbody></table>' +
+      (sv.fold ? '' : trSelLabels(FW, sv)) + '</div>';
+    var out = '<div class="gtbsw">' + hfix + htop + h + sumR.h + '</tbody></table>' +
+      (sv.fold ? '' : trSelGrid(W, sv)) + '</div></div></div>';
+    out += trSelBar(sv);
+    out += '<div class="legend"><span><i style="background:var(--red)"></i>红球开出</span>' +
+      '<span>格内数字 = 连续未开出期数</span>' +
+      '<span>区间比 2:2:2 · 奇偶比 3:3 标底色</span></div>';
+    out += tbDockLine();
+    out += trendMoreBar(n);
+    return out;
+  }
+
+  // ---------------------------------------------- v1462：奇偶走势（照参考页「双色球-奇偶走势」）
+  // 口径：红球由小到大排第 1–6 位，该位是奇就在「奇」列亮紫牌、是偶就在「偶」列亮橙牌，
+  //       另一列写「这个奇偶在该位连续多少期没出现」；奇偶比 = 6 红里奇数个数（0:6…6:0）；
+  //       蓝球两列同理。命中的奇偶比格用折线连起来。
+  var TO_CW = 34, TO_RW = 44, TO_BW = 34;
+  var TO_XW = 104, TO_XB = 26;   // v1463：开奖号码（6 红）/ 蓝球 单格
+  var TO_RATIO = ['0:6', '1:5', '2:4', '3:3', '4:2', '5:1', '6:0'];
+  var TO_POS = ['第一位', '第二位', '第三位', '第四位', '第五位', '第六位'];
+  // ---------------------------------------------- v1465：大小走势（照参考页「双色球-大小走势」）
+  // 红球小 01–16 / 大 17–33；蓝球小 01–08 / 大 09–16；
+  // 比例列照参考页只留 2:4 / 3:3 / 4:2 / 5:1 / 6:0（0:6、1:5 历史极少，参考页也没列）
+  var TBG_RATIO = ['2:4', '3:3', '4:2', '5:1', '6:0'];
+  function toCfg(kind) {
+    if (kind === 'big') {
+      return {
+        kind: 'big', ratio: TBG_RATIO, rn: TBG_RATIO.length,
+        aL: '大', bL: '小', hd: '大小比', sn: 'ssq_tpselg',
+        pf: function (v) { return v >= 17 ? 1 : 0; },
+        bf: function (b) { return b >= 9 ? 1 : 0; },
+        ri: function (aN) { return aN >= 2 ? aN - 2 : -1; }
+      };
+    }
+    return {
+      kind: 'odd', ratio: TO_RATIO, rn: TO_RATIO.length,
+      aL: '奇', bL: '偶', hd: '奇偶比', sn: 'ssq_tpselo',
+      pf: function (v) { return v % 2; },
+      bf: function (b) { return b % 2; },
+      ri: function (aN) { return aN; }
+    };
+  }
+  // ---------------------------------------------- v1463：奇偶页底部（统计四行 + 选号行 + 工具条）
+  // 排版沿用「红球走势」下面那套：四行统计跟着主表列走、标签在左侧固定栏，
+  // 下面是 3 行预选「选号」（按位奇/偶、奇偶比、蓝球奇/偶可点）+ 同一排工具按钮。
+  function toSumRows(od, n, ALL, kind) {
+    var cfg = toCfg(kind), R0 = 12, R1 = 12 + cfg.rn, C = R1 + 2, c = 0, i = 0;
+    var cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [];
+    for (c = 0; c < C; c++) { cnt[c] = 0; maxM[c] = 0; maxR[c] = 0; curM[c] = 0; curR[c] = 0; }
+    for (i = 0; i < n; i++) {
+      var o = od[i]; if (!o) continue;
+      for (c = 0; c < C; c++) {
+        var hit;
+        if (c < R0) hit = (o.per[c >> 1].a === ((c % 2 === 0) ? 1 : 0));
+        else if (c < R1) hit = (cfg.ri(o.aN) === (c - R0));
+        else hit = (o.bpar === (c === R1 ? 1 : 0));
+        if (hit) {
+          cnt[c]++; curR[c]++; if (curR[c] > maxR[c]) maxR[c] = curR[c];
+          if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curM[c] = 0;
+        } else {
+          curM[c]++; if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curR[c] = 0;
+        }
+      }
+    }
+    // v1464：平均遗漏 / 最大遗漏改走全量历史
+    if (ALL && ALL.length) {
+      var oKeys = [], oc;
+      for (oc = 0; oc < C; oc++) oKeys.push(oc);
+      var oHM = tbHistMissMany(ALL, oKeys, function (d) {
+        var rs = d[2].slice().sort(function (a, b) { return a - b; });
+        var o = [], pa = [], on = 0, pp;
+        for (pp = 0; pp < 6; pp++) { pa[pp] = cfg.pf(rs[pp]); if (pa[pp]) on++; }
+        for (pp = 0; pp < 6; pp++) o.push(pa[pp] ? (pp * 2) : (pp * 2 + 1));
+        var ridx = cfg.ri(on);
+        if (ridx >= 0) o.push(R0 + ridx);
+        o.push(cfg.bf(d[3]) ? R1 : (R1 + 1));
+        return o;
+      });
+      for (c = 0; c < C; c++) { avg[c] = oHM[c].avg; maxM[c] = oHM[c].max; }
+    } else {
+      for (c = 0; c < C; c++) avg[c] = cnt[c] ? Math.floor((n - cnt[c]) / cnt[c] + 0.5) : n;
+    }
+    var defs = [['出现次数', cnt], ['平均遗漏', avg], ['最大遗漏', maxM], ['最大连出', maxR]];
+    var h = '', hl = '';
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '"><td class="c sum" colspan="2">-</td>';
+      for (var c2 = 0; c2 < C; c2++) {
+        var zl = (c2 === 0 || c2 === R0 || c2 === R1) ? ' zline' : '';
+        h += '<td class="c sum' + zl + '">' + d[1][c2] + '</td>';
+      }
+      h += '</tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  function toSelData(kind) {
+    var cfg = toCfg(kind), v = null;
+    try { v = JSON.parse(localStorage.getItem(cfg.sn) || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ c: [] }, { c: [] }] };
+    v.rows.forEach(function (x) { if (!x.c) x.c = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function toSelSave(v, kind) { try { localStorage.setItem(toCfg(kind).sn, JSON.stringify(v)); } catch (e) { } }
+  function toSelName(c, kind) {
+    var cfg = toCfg(kind), R0 = 12, R1 = 12 + cfg.rn;
+    if (c < R0) return (c % 2 === 0) ? cfg.aL : cfg.bL;
+    if (c < R1) return cfg.ratio[c - R0];
+    return (c === R1) ? cfg.aL : cfg.bL;
+  }
+  function toSelGrid(W, v, kind) {
+    var cfg = toCfg(kind), R0 = 12, R1 = 12 + cfg.rn, C = R1 + 2;
+    v = v || toSelData(kind);
+    var out = '<table class="gtb gtb8 gto8" data-kk="' + cfg.kind + '" style="width:' + W + 'px"><colgroup>' +
+      '<col style="width:' + TO_XW + 'px"><col style="width:' + TO_XB + 'px">' +
+      new Array(13).join('<col style="width:' + TO_CW + 'px">') +
+      new Array(cfg.rn + 1).join('<col style="width:' + TO_RW + 'px">') +
+      new Array(3).join('<col style="width:' + TO_BW + 'px">') + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-osr="' + ri + '">' +
+        '<td class="rpsp" colspan="2"></td>';
+      for (var c = 0; c < C; c++) {
+        var zl = (c === 0 || c === R0 || c === R1) ? ' zline' : '';
+        out += '<td class="toc' + zl + (row.c.indexOf(c) >= 0 ? ' on' : '') +
+          '" data-osn="' + c + '"><i>' + toSelName(c, kind) + '</i></td>';
+      }
+      out += '</tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function toSelLabels(FW, v) {
+    v = v || toSelData();
+    var out = '<table class="gtb gtb2 gtb9 gto9" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-osr="' + ri + '">' +
+        '<td class="rplb" colspan="2"><i class="rpo"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function toSelBar(v) {
+    v = v || toSelData();
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBOS_ADD()">添加预选</button>' +
+      '<button onclick="TBOS_DEL()">删除</button>' +
+      '<button onclick="TBOS_UP()">上移</button>' +
+      '<button onclick="TBOS_DOWN()">下移</button>' +
+      '<button onclick="TBOS_CLR()">清空</button>' +
+      '<button onclick="TBOS_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  function tbORe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+  function tselKind() {
+    var g = document.querySelector('#view table.gto8');
+    return (g && g.getAttribute('data-kk')) || 'odd';
+  }
+  window.TBOS_ADD = function () {
+    var kd = tselKind(), v = toSelData(kd);
+    if (v.rows.length >= TBPS_MAX) { toast('最多 ' + TBPS_MAX + ' 行预选'); return; }
+    v.rows.push({ c: [] }); v.act = v.rows.length - 1; toSelSave(v, kd); tbORe();
+  };
+  window.TBOS_DEL = function () {
+    var kd = tselKind(), v = toSelData(kd);
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    toSelSave(v, kd); tbORe();
+  };
+  window.TBOS_UP = function () {
+    var kd = tselKind(), v = toSelData(kd);
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); toSelSave(v, kd); tbORe();
+  };
+  window.TBOS_DOWN = function () {
+    var kd = tselKind(), v = toSelData(kd);
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); toSelSave(v, kd); tbORe();
+  };
+  window.TBOS_CLR = function () {
+    var kd = tselKind(), v = toSelData(kd);
+    v.rows[v.act].c = []; toSelSave(v, kd); tbORe();
+    toast('已清空当前选号行');
+  };
+  window.TBOS_FOLD = function () {
+    var kd = tselKind(), v = toSelData(kd);
+    v.fold = v.fold ? 0 : 1; toSelSave(v, kd); tbORe();
+  };
+  // 选号格点选（一次绑定）
+  (function () {
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var g8 = document.querySelector('#view table.gto8');
+      if (!g8) return;
+      var kd = g8.getAttribute('data-kk') || 'odd';
+      var cell = t.closest('[data-osn]');
+      if (cell) {
+        var rw = cell.closest('[data-osr]');
+        var ri = rw ? +rw.getAttribute('data-osr') : 0;
+        var v = toSelData(kd), cn = +cell.getAttribute('data-osn');
+        if (!v.rows[ri]) return;
+        var at = v.rows[ri].c.indexOf(cn);
+        if (at >= 0) v.rows[ri].c.splice(at, 1); else v.rows[ri].c.push(cn);
+        v.act = ri; toSelSave(v, kd);
+        cell.classList.toggle('on', at < 0);
+        [].forEach.call(document.querySelectorAll('#view .gto8 .rpr, #view .gto9 .rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-osr') === ri);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var row = t.closest('[data-osr]');
+      if (row) {
+        var ri2 = +row.getAttribute('data-osr'), v2 = toSelData(kd);
+        v2.act = ri2; toSelSave(v2, kd);
+        [].forEach.call(document.querySelectorAll('#view .gto8 .rpr, #view .gto9 .rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-osr') === ri2);
+        });
+        ev.stopPropagation();
+      }
+    });
+  })();
+
+  function trendOdd() { return trendPair('odd'); }
+  function trendBig() { return trendPair('big'); }
+  // ---------------------------------------------- v1466：连号走势（照参考页「双色球连号走势图」）
+  // v1469：同一张表复用成「重号走势」（kind = 'rep'）——与上一期重复的号亮红球、没重号的亮灰球；
+  //        类型列改成「重号数量」，二级分类改成 1重号…6重号，组数分布整块去掉。
+  // 连号口径：一期 6 个红球里能连成 ≥2 个相邻号的号码亮红球，孤立的号亮灰球；
+  // 连号类型 = 最长连续段长度（0连号 / 2连号 … 6连号），连号组数 = 连续段个数（0–3）。
+  var TS_KW = 20, TS_TW = 50, TS_DW = 34, TS_GW = 30;
+  var TS_TYPE = ['0连号', '2连号', '3连号', '4连号', '5连号', '6连号'];
+  var TR_TYPE = ['1重号', '2重号', '3重号', '4重号', '5重号', '6重号'];
+  function tsInfo(rs) {
+    var s = rs.slice().sort(function (a, b) { return a - b; }), i, seg = [], cur = 1, q = {}, maxLen = 0;
+    for (i = 1; i < s.length; i++) {
+      if (s[i] === s[i - 1] + 1) cur++;
+      else { if (cur >= 2) seg.push({ e: i - 1, n: cur }); cur = 1; }
+    }
+    if (cur >= 2) seg.push({ e: s.length - 1, n: cur });
+    seg.forEach(function (g) {
+      if (g.n > maxLen) maxLen = g.n;
+      for (var j = g.e - g.n + 1; j <= g.e; j++) q[s[j]] = 1;
+    });
+    return { q: q, maxLen: maxLen, grp: seg.length };
+  }
+  // 重号：本期 6 个号里，与上一期出过的号重复的算重号；cnt = 重号个数（0–6）
+  function trInfo(rs, prev) {
+    var q = {}, cnt = 0, j;
+    if (prev && prev.length) {
+      for (j = 0; j < rs.length; j++) if (prev.indexOf(rs[j]) >= 0) { q[rs[j]] = 1; cnt++; }
+    }
+    return { q: q, cnt: cnt };
+  }
+  function tsKindNow() { return (state.trendMode === 'rep') ? 'rep' : 'cons'; }
+  function tseqInfo(rep, rs, prev) { return rep ? trInfo(rs, prev) : tsInfo(rs); }
+  function tseqTi(rep, inf) {
+    if (rep) return inf.cnt >= 1 ? inf.cnt - 1 : -1;   // 0 重号：六列都不亮，只留遗漏数
+    return inf.maxLen >= 2 ? inf.maxLen - 1 : 0;
+  }
+  function tseqLab(rep, inf) { return rep ? String(inf.cnt) : TS_TYPE[tseqTi(0, inf)]; }
+  function trendSeq(kind) {
+    var rep = (kind === 'rep'), NT = 6, NG = rep ? 0 : 4, TYPE = rep ? TR_TYPE : TS_TYPE;
+    var rows = trendRows(), n = rows.length, i, k, c2;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var cnt = []; for (i = 0; i <= 33; i++) cnt[i] = 0;
+    var cellv = [], cellq = [], tcell = [], gcell = [], tlab = [];
+    var tcur = [0, 0, 0, 0, 0, 0], gcur = [0, 0, 0, 0];
+    for (i = 0; i < ALL.length; i++) {
+      var d0 = ALL[i], rs0 = d0[2], put = (i >= off), vr = {}, vq = {};
+      var info = tseqInfo(rep, rs0, i > 0 ? ALL[i - 1][2] : null);
+      for (k = 1; k <= 33; k++) {
+        if (rs0.indexOf(k) >= 0) {
+          if (put) { vr[k] = -1; vq[k] = info.q[k] ? 1 : 0; }
+          cnt[k] = 0;
+        } else { cnt[k]++; if (put) vr[k] = cnt[k]; }
+      }
+      var ti = tseqTi(rep, info), gi = 0, tv = [], gv = [];
+      for (c2 = 0; c2 < NT; c2++) { if (c2 === ti) tcur[c2] = 0; else tcur[c2]++; tv.push(tcur[c2]); }
+      if (!rep) {
+        gi = info.grp > 3 ? 3 : info.grp;
+        for (c2 = 0; c2 < 4; c2++) { if (c2 === gi) gcur[c2] = 0; else gcur[c2]++; gv.push(gcur[c2]); }
+      }
+      if (put) {
+        cellv[i - off] = vr; cellq[i - off] = vq;
+        tcell[i - off] = { v: tv, hit: ti };
+        tlab[i - off] = tseqLab(rep, info);
+        if (!rep) gcell[i - off] = { v: gv, hit: gi };
+      }
+    }
+    var W = 33 * TS_KW + TS_TW + NT * TS_DW + NG * TS_GW;
+    var FW = TB_LW + TB_WW;
+    var cg = new Array(34).join('<col style="width:' + TS_KW + 'px">') +
+      '<col style="width:' + TS_TW + 'px">' +
+      new Array(NT + 1).join('<col style="width:' + TS_DW + 'px">') +
+      (NG ? new Array(NG + 1).join('<col style="width:' + TS_GW + 'px">') : '');
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtb7 gtbq" style="width:' + W + 'px"><colgroup>' + cg + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h zline" colspan="11">一区</th><th class="g-h zline" colspan="11">二区</th>' +
+      '<th class="g-h zline" colspan="11">三区</th>' +
+      '<th class="g-h zline" colspan="7">' + (rep ? '重号数量分布' : '连号类型分布') + '</th>' +
+      (NG ? '<th class="g-h g-hb" colspan="4">连号组数分布</th>' : '') +
+      '<th class="tbsp" rowspan="2"></th></tr>' +
+      '<tr class="gh2">';
+    for (k = 1; k <= 33; k++) htop += '<th' + (k % 11 === 0 ? ' class="zline"' : '') + '>' + pad(k) + '</th>';
+    htop += '<th class="th-p zline">' + (rep ? '重号数' : '类型') + '</th>';
+    for (c2 = 0; c2 < NT; c2++) htop += '<th>' + TYPE[c2] + '</th>';
+    for (c2 = 0; c2 < NG; c2++) htop += '<th class="hb' + (c2 === 0 ? ' zl2' : '') + '">' + c2 + '</th>';
+    htop += '</tr></thead><tbody>';
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var dd = rows[i], vr = cellv[i] || {}, vq = cellq[i] || {};
+      var tc = tcell[i] || { v: [0, 0, 0, 0, 0, 0], hit: -1 };
+      var gc = gcell[i] || { v: [0, 0, 0, 0], hit: 0 };
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(dd); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + dd[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      for (k = 1; k <= 33; k++) {
+        var zl = (k % 11 === 0) ? ' zline' : '';
+        if (vr[k] === -1) {
+          h += '<td class="c' + zl + '"><b class="ball' + (vq[k] ? '' : ' sqg') + '">' + pad(k) + '</b></td>';
+        } else {
+          h += '<td class="c' + zl + '"><i class="om">' + (vr[k] == null ? '' : vr[k]) + '</i></td>';
+        }
+      }
+      h += '<td class="sqty zline"><b class="sqk">' + (tlab[i] || '') + '</b></td>';
+      for (c2 = 0; c2 < NT; c2++) {
+        h += '<td class="sqd">' + (c2 === tc.hit
+          ? '<b class="sqk">' + TYPE[c2] + '</b>'
+          : '<i class="om">' + tc.v[c2] + '</i>') + '</td>';
+      }
+      for (c2 = 0; c2 < NG; c2++) {
+        h += '<td class="sqg' + (c2 === 0 ? ' zl2' : '') + '">' + (c2 === gc.hit
+          ? '<b class="sqc">' + c2 + '</b>'
+          : '<i class="om ob">' + gc.v[c2] + '</i>') + '</td>';
+      }
+      h += '<td class="tbsp"></td></tr>';
+    }
+    var sv = tsSelData(kind), sumR = tsSumRows(rows, kind);
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:44px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sumR.l + '</tbody></table>' +
+      (sv.fold ? '' : tsSelLabels(FW, sv)) + '</div>';
+    var out = '<div class="gtbsw">' + hfix + htop + h + sumR.h + '</tbody></table>' +
+      (sv.fold ? '' : tsSelGrid(W, sv, kind)) + '</div></div></div>';
+    out += tsSelBar(sv);
+    out += '<div class="legend">' +
+      (rep
+        ? '<span><i style="background:#e5484d"></i>重号（与上一期重复）</span>' +
+          '<span><i style="background:#e3e7ee;box-shadow:inset 0 0 0 1px #d5dbe6"></i>非重号（上一期没出）</span>'
+        : '<span><i style="background:#e5484d"></i>连号成员（红球）</span>' +
+          '<span><i style="background:#e3e7ee;box-shadow:inset 0 0 0 1px #d5dbe6"></i>孤号（左右都不相邻）</span>') +
+      '<span>格内数字 = 连续未开出期数</span></div>';
+    out += tbDockLine();
+    out += trendMoreBar(n);
+    return out;
+  }
+  // ---------------------------------------------- v1467：连号页底部（统计四行 + 选号两行 + 工具条）
+  // v1469：重号页共用（kind = 'rep' 时统计 39 列 + 重号数列留「-」，选号存独立的 key）
+  // 统计四行覆盖 33 个号 + 6 列分布（类型列留「-」）；连号页另加 4 列组数分布，
+  // 口径同其他页：出现次数 / 最大连出按当前窗口，平均遗漏 / 最大遗漏跑全量历史。
+  function tseqStats(rows, kind) {
+    var rep = (kind === 'rep'), NT = 6, CN = rep ? 39 : 43;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var n = rows.length, off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var i, c, rs, inf, ti, grp;
+    var cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [];
+    for (c = 0; c < CN; c++) { cnt[c] = 0; maxM[c] = 0; maxR[c] = 0; curM[c] = 0; curR[c] = 0; }
+    for (i = off; i < ALL.length; i++) {
+      rs = ALL[i][2]; inf = tseqInfo(rep, rs, i > 0 ? ALL[i - 1][2] : null);
+      ti = tseqTi(rep, inf);
+      grp = rep ? 0 : (inf.grp > 3 ? 3 : inf.grp);
+      for (c = 0; c < CN; c++) {
+        var hit;
+        if (c < 33) hit = rs.indexOf(c + 1) >= 0;
+        else if (c < 39) hit = (c - 33) === ti;
+        else hit = (c - 39) === grp;
+        if (hit) {
+          cnt[c]++; curR[c]++; if (curR[c] > maxR[c]) maxR[c] = curR[c];
+          if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curM[c] = 0;
+        } else {
+          curM[c]++; if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curR[c] = 0;
+        }
+      }
+    }
+    var keys = [], q;
+    for (q = 0; q < CN; q++) keys.push(q);
+    var hm = tbHistMissMany(ALL, keys, function (d, ix) {
+      var o = [], r = d[2], j;
+      var inf2 = tseqInfo(rep, r, ix > 0 ? ALL[ix - 1][2] : null);
+      for (j = 1; j <= 33; j++) if (r.indexOf(j) >= 0) o.push(j - 1);
+      var t2 = tseqTi(rep, inf2);
+      if (t2 >= 0) o.push(33 + t2);
+      if (!rep) o.push(39 + (inf2.grp > 3 ? 3 : inf2.grp));
+      return o;
+    });
+    for (c = 0; c < CN; c++) { avg[c] = hm[c].avg; maxM[c] = hm[c].max; }
+    return { cnt: cnt, avg: avg, maxM: maxM, maxR: maxR };
+  }
+  function tsSumRows(rows, kind) {
+    var rep = (kind === 'rep'), CN = rep ? 39 : 43;
+    var st = tseqStats(rows, kind), h = '', hl = '', c;
+    var defs = [['出现次数', st.cnt], ['平均遗漏', st.avg], ['最大遗漏', st.maxM], ['最大连出', st.maxR]];
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (c = 0; c < 33; c++) h += '<td class="c sum' + ((c + 1) % 11 === 0 ? ' zline' : '') + '">' + d[1][c] + '</td>';
+      h += '<td class="c sum zline">-</td>';
+      for (c = 33; c < 39; c++) h += '<td class="c sum">' + d[1][c] + '</td>';
+      for (c = 39; c < CN; c++) h += '<td class="c sum' + (c === 39 ? ' zl2' : '') + '">' + d[1][c] + '</td>';
+      h += '</tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  function tsSelData(kind) {
+    var key = (kind === 'rep') ? 'ssq_tpselw' : 'ssq_tpselq', v = null;
+    try { v = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ q: [] }, { q: [] }] };
+    v.rows.forEach(function (x) { if (!x.q) x.q = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function tsSelSave(v, kind) {
+    try { localStorage.setItem((kind === 'rep') ? 'ssq_tpselw' : 'ssq_tpselq', JSON.stringify(v)); } catch (e) { }
+  }
+  function tsSelGrid(W, v, kind) {
+    var rep = (kind === 'rep'), NT = 6, NG = rep ? 0 : 4;
+    v = v || tsSelData(kind);
+    var out = '<table class="gtb gtb8" style="width:' + W + 'px"><colgroup>' +
+      new Array(34).join('<col style="width:' + TS_KW + 'px">') +
+      '<col style="width:' + TS_TW + 'px">' +
+      new Array(NT + 1).join('<col style="width:' + TS_DW + 'px">') +
+      (NG ? new Array(NG + 1).join('<col style="width:' + TS_GW + 'px">') : '') + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-sqr="' + ri + '">';
+      for (var k = 1; k <= 33; k++) {
+        out += '<td class="rpc' + (k % 11 === 0 ? ' zline' : '') + (row.q.indexOf(k) >= 0 ? ' on' : '') +
+          '" data-sqn="' + k + '"><i>' + pad(k) + '</i></td>';
+      }
+      out += '<td class="rpsp" colspan="' + (1 + NT + NG) + '"></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function tsSelLabels(FW, v) {
+    v = v || tsSelData('cons');
+    var out = '<table class="gtb gtb2 gtb9" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-sqr="' + ri + '">' +
+        '<td class="rplb" colspan="2"><i class="rpo"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function tsSelBar(v) {
+    v = v || tsSelData('cons');
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBSQ_ADD()">添加预选</button>' +
+      '<button onclick="TBSQ_DEL()">删除</button>' +
+      '<button onclick="TBSQ_UP()">上移</button>' +
+      '<button onclick="TBSQ_DOWN()">下移</button>' +
+      '<button onclick="TBSQ_CLR()">清空</button>' +
+      '<button onclick="TBSQ_FOLD()">' + (v.fold ? '展开' : '收起') + '</button></div>';
+  }
+  function tbSqRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+  window.TBSQ_ADD = function () {
+    var kd = tsKindNow(), v = tsSelData(kd);
+    if (v.rows.length >= TBPS_MAX) { toast('最多 ' + TBPS_MAX + ' 行预选'); return; }
+    v.rows.push({ q: [] }); v.act = v.rows.length - 1; tsSelSave(v, kd); tbSqRe();
+  };
+  window.TBSQ_DEL = function () {
+    var kd = tsKindNow(), v = tsSelData(kd);
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    tsSelSave(v, kd); tbSqRe();
+  };
+  window.TBSQ_UP = function () {
+    var kd = tsKindNow(), v = tsSelData(kd);
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); tsSelSave(v, kd); tbSqRe();
+  };
+  window.TBSQ_DOWN = function () {
+    var kd = tsKindNow(), v = tsSelData(kd);
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); tsSelSave(v, kd); tbSqRe();
+  };
+  window.TBSQ_CLR = function () {
+    var kd = tsKindNow(), v = tsSelData(kd);
+    v.rows[v.act].q = []; tsSelSave(v, kd); tbSqRe();
+    toast('已清空当前选号行');
+  };
+  window.TBSQ_FOLD = function () {
+    var kd = tsKindNow(), v = tsSelData(kd);
+    v.fold = v.fold ? 0 : 1; tsSelSave(v, kd); tbSqRe();
+  };
+  function trendPair(kind) {
+    var cfg = toCfg(kind);
+    var rows = trendRows(), n = rows.length, i, k, p;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var RN = cfg.rn;
+    var lastO = [], lastR = [], lastB = [-1, -1];
+    for (p = 0; p < 6; p++) lastO[p] = [-1, -1];
+    for (k = 0; k < RN; k++) lastR[k] = -1;
+    var od = [];
+    for (i = 0; i < ALL.length; i++) {
+      var d = ALL[i], rs = d[2].slice().sort(function (a, b) { return a - b; }), put = (i >= off);
+      var per = [], mR = [], aN = 0;
+      for (p = 0; p < 6; p++) {
+        var av = cfg.pf(rs[p]);
+        per[p] = { a: av, num: rs[p], mOdd: i - lastO[p][1] - 1, mEven: i - lastO[p][0] - 1 };
+        if (av) aN++;
+      }
+      for (k = 0; k < RN; k++) mR[k] = i - lastR[k] - 1;
+      var bpar = cfg.bf(d[3]);
+      var bm = { mOdd: i - lastB[1] - 1, mEven: i - lastB[0] - 1 };
+      if (put) od[i - off] = { d: d, per: per, mR: mR, aN: aN, bl: d[3], bpar: bpar, bm: bm };
+      for (p = 0; p < 6; p++) lastO[p][per[p].a] = i;
+      var hr = cfg.ri(aN); if (hr >= 0) lastR[hr] = i;
+      lastB[bpar] = i;
+    }
+    var W = TO_XW + TO_XB + 12 * TO_CW + RN * TO_RW + 2 * TO_BW;
+    var FW = TB_LW + TB_WW;
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtbo" style="width:' + W + 'px"><colgroup>' +
+      '<col style="width:' + TO_XW + 'px"><col style="width:' + TO_XB + 'px">' +
+      new Array(13).join('<col style="width:' + TO_CW + 'px">') +
+      new Array(RN + 1).join('<col style="width:' + TO_RW + 'px">') +
+      new Array(3).join('<col style="width:' + TO_BW + 'px">') + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h" colspan="2">开奖号码</th>';
+    for (p = 0; p < 6; p++) htop += '<th class="g-h" colspan="2">' + TO_POS[p] + '</th>';
+    htop += '<th class="g-h zline" colspan="' + RN + '">' + cfg.hd + '</th><th class="g-h zline" colspan="2">蓝球</th></tr>' +
+      '<tr class="gh2">' +
+      '<th class="ogx">红球</th><th class="ogb">蓝球</th>';
+    for (p = 0; p < 6; p++) htop += '<th class="oqh">' + cfg.aL + '</th><th class="oeh">' + cfg.bL + '</th>';
+    for (k = 0; k < RN; k++) htop += '<th class="orh' + (k === 0 ? ' zline' : '') + '">' + cfg.ratio[k] + '</th>';
+    htop += '<th class="oqh zline">' + cfg.aL + '</th><th class="oeh">' + cfg.bL + '</th></tr></thead><tbody>';
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var o = od[i]; if (!o) continue;
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(o.d); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + o.d[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '"><td class="c ogx">';
+      for (p = 0; p < 6; p++) h += '<b class="xb">' + pad(o.per[p].num) + '</b>';
+      h += '</td><td class="c ogb"><b class="xbb">' + pad(o.bl) + '</b></td>';
+      for (p = 0; p < 6; p++) {
+        var q = o.per[p];
+        if (q.a) h += '<td class="c oql"><b class="ooq">' + cfg.aL + '</b></td><td class="c"><i class="om oo">' + q.mEven + '</i></td>';
+        else h += '<td class="c"><i class="om oo">' + q.mOdd + '</i></td><td class="c oel"><b class="ooe">' + cfg.bL + '</b></td>';
+      }
+      var hitR = cfg.ri(o.aN);
+      for (k = 0; k < RN; k++) {
+        var zlk = (k === 0) ? ' zline' : '';
+        h += (k === hitR)
+          ? '<td class="c ok' + zlk + '"><b class="oor">' + cfg.ratio[k] + '</b></td>'
+          : '<td class="c' + zlk + '"><i class="om oo">' + o.mR[k] + '</i></td>';
+      }
+      if (o.bpar) h += '<td class="c oql zline"><b class="ooq">' + cfg.aL + '</b></td><td class="c"><i class="om oo">' + o.bm.mEven + '</i></td>';
+      else h += '<td class="c zline"><i class="om oo">' + o.bm.mOdd + '</i></td><td class="c oel"><b class="ooe">' + cfg.bL + '</b></td>';
+      h += '</tr>';
+    }
+    var sv = toSelData(kind), sumR = toSumRows(od, n, ALL, kind);
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:44px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sumR.l + '</tbody></table>' +
+      (sv.fold ? '' : toSelLabels(FW, sv)) + '</div>';
+    var out = '<div class="gtbsw">' + hfix + htop + h + sumR.h + '</tbody></table>' +
+      (sv.fold ? '' : toSelGrid(W, sv, kind)) + '</div></div></div>';
+    out += toSelBar(sv);
+    var aTx = (kind === 'big') ? '大号' : '奇数', bTx = (kind === 'big') ? '小号' : '偶数';
+    out += '<div class="legend">' +
+      '<span><i class="lgoq"></i>该位开出' + aTx + '</span>' +
+      '<span><i class="lgoe"></i>该位开出' + bTx + '</span>' +
+      '<span>格内数字 = 连续未出现期数</span>' +
+      '<span>' + cfg.hd + ' = 6 个红球里' + aTx + '的个数</span></div>';
+    out += tbDockLine();
+    out += trendMoreBar(n);
+    return out;
+  }
+  // 奇偶比命中格连线（跨期只连相邻且都命中的点，跟蓝球连线同一套画法）
+  function tbOddLines() {
+    var tb = document.querySelector('#view .gtbs table.gtbo');
+    if (!tb || !tb.parentNode) return;
+    var wrap = tb.parentNode;
+    var old = wrap.querySelector('svg.gotl');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var rows = tb.querySelectorAll('tbody tr[data-ti]');
+    if (rows.length < 2) return;
+    var box = wrap.getBoundingClientRect(), pts = [], i, b, rc;
+    for (i = 0; i < rows.length; i++) {
+      b = rows[i].querySelector('td.ok b.oor');
+      if (!b) { pts.push(null); continue; }
+      rc = b.getBoundingClientRect();
+      pts.push({ x: rc.left - box.left + rc.width / 2, y: rc.top - box.top + rc.height / 2 });
+    }
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'gotl');
+    svg.setAttribute('width', box.width);
+    svg.setAttribute('height', box.height);
+    svg.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:4';
+    for (i = 0; i < pts.length - 1; i++) {
+      if (!pts[i] || !pts[i + 1]) continue;
+      var ln = document.createElementNS(NS, 'line');
+      ln.setAttribute('x1', pts[i].x.toFixed(1));
+      ln.setAttribute('y1', pts[i].y.toFixed(1));
+      ln.setAttribute('x2', pts[i + 1].x.toFixed(1));
+      ln.setAttribute('y2', pts[i + 1].y.toFixed(1));
+      svg.appendChild(ln);
+    }
+    wrap.appendChild(svg);
+  }
+
+  // ---------------------------------------------- v1457：红球页底部（统计四行 + 选号行 + 工具条）
+  // v1464：走势图底部四行的「平均遗漏 / 最大遗漏」统一走全量历史
+  //       （出现次数、最大连出仍按当前窗口算，跟参考页的口径一致）
+  function tbHistMiss(ALL, hitOf) {
+    var N = ALL ? ALL.length : 0, i, cnt = 0, run = 0, mx = 0;
+    for (i = 0; i < N; i++) {
+      if (hitOf(ALL[i], i)) { cnt++; if (run > mx) mx = run; run = 0; }
+      else run++;
+    }
+    if (run > mx) mx = run;
+    return { cnt: cnt, avg: cnt ? Math.round((N - cnt) / cnt) : N, max: mx };
+  }
+  function tbHistMissMany(ALL, keys, hitKeys) {
+    var N = ALL ? ALL.length : 0, i, j, k, h, hs = [];
+    var cnt = {}, run = {}, mx = {}, out = {};
+    for (j = 0; j < keys.length; j++) { cnt[keys[j]] = 0; run[keys[j]] = 0; mx[keys[j]] = 0; }
+    for (i = 0; i < N; i++) {
+      h = hitKeys(ALL[i], i);
+      for (j = 0; j < h.length; j++) hs[h[j]] = 1;
+      for (j = 0; j < keys.length; j++) {
+        k = keys[j];
+        if (hs[k]) { cnt[k]++; if (run[k] > mx[k]) mx[k] = run[k]; run[k] = 0; }
+        else { run[k]++; if (run[k] > mx[k]) mx[k] = run[k]; }
+      }
+      for (j = 0; j < h.length; j++) hs[h[j]] = 0;
+    }
+    for (j = 0; j < keys.length; j++) {
+      k = keys[j];
+      out[k] = cnt[k] ? { cnt: cnt[k], avg: Math.round((N - cnt[k]) / cnt[k]), max: mx[k] } : { cnt: 0, avg: '—', max: '—' };
+    }
+    return out;
+  }
+  function tbHitList(ALL, keyOf) {
+    var out = [], i;
+    for (i = 0; i < ALL.length; i++) out.push(keyOf(ALL[i]));
+    return out;
+  }
+  function tbHitOfList(list, key) {
+    return function (d, i) { return list[i] === key; };
+  }
+  function tbRedStats(rows) {
+    var n = rows.length, k, i, rs, cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [];
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    for (k = 1; k <= 33; k++) { cnt[k] = 0; maxM[k] = 0; maxR[k] = 0; curM[k] = 0; curR[k] = 0; }
+    for (i = 0; i < n; i++) {
+      rs = rows[i][2];
+      for (k = 1; k <= 33; k++) {
+        if (rs.indexOf(k) >= 0) {
+          cnt[k]++; curR[k]++; if (curR[k] > maxR[k]) maxR[k] = curR[k];
+          if (curM[k] > maxM[k]) maxM[k] = curM[k];
+          curM[k] = 0;
+        } else {
+          curM[k]++; if (curM[k] > maxM[k]) maxM[k] = curM[k];
+          curR[k] = 0;
+        }
+      }
+    }
+    var rKeys = [], rk;
+    for (rk = 1; rk <= 33; rk++) rKeys.push(rk);
+    var rHM = tbHistMissMany(ALL, rKeys, function (d) { return d[2]; });
+    for (k = 1; k <= 33; k++) { avg[k] = rHM[k].avg; maxM[k] = rHM[k].max; }
+    return { n: n, cnt: cnt, avg: avg, maxM: maxM, maxR: maxR };
+  }
+  function trSumRows(rows) {
+    var st = tbRedStats(rows), h = '', hl = '';
+    var defs = [['出现次数', st.cnt], ['平均遗漏', st.avg], ['最大遗漏', st.maxM], ['最大连出', st.maxR]];
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (var k = 1; k <= 33; k++) h += '<td class="c sum' + (k % 11 === 0 ? ' zline' : '') + '">' + d[1][k] + '</td>';
+      h += '<td class="st sum" colspan="8"></td></tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  function trSelData() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem('ssq_tpselr') || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ r: [] }, { r: [] }] };
+    v.rows.forEach(function (x) { if (!x.r) x.r = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function trSelSave(v) { try { localStorage.setItem('ssq_tpselr', JSON.stringify(v)); } catch (e) { } }
+  function trSelGrid(W, v) {
+    v = v || trSelData();
+    var out = '<table class="gtb gtb8" style="width:' + W + 'px"><colgroup>' +
+      new Array(34).join('<col style="width:' + TR_CW + 'px">') +
+      '<col style="width:' + TR_SP + 'px"><col style="width:' + TR_AC + 'px">' +
+      '<col style="width:' + TR_ZR + 'px"><col style="width:' + TR_ZO + 'px">' +
+      '<col style="width:' + TR_ZH + 'px"><col style="width:' + TR_RE + 'px">' +
+      '<col style="width:' + TR_LN + 'px"><col style="width:' + TR_GP + 'px">' + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-rsr="' + ri + '">';
+      for (var k = 1; k <= 33; k++) {
+        out += '<td class="rpc' + (k % 11 === 0 ? ' zline' : '') + (row.r.indexOf(k) >= 0 ? ' on' : '') +
+          '" data-rsn="' + k + '"><i>' + pad(k) + '</i></td>';
+      }
+      out += '<td class="rpsp" colspan="8"></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function trSelLabels(FW, v) {
+    v = v || trSelData();
+    var out = '<table class="gtb gtb2 gtb9" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="rpr' + (ri === v.act ? ' act' : '') + '" data-rsr="' + ri + '">' +
+        '<td class="rplb" colspan="2"><i class="rpo"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function trSelBar(v) {
+    v = v || trSelData();
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBRS_ADD()">添加预选</button>' +
+      '<button onclick="TBRS_DEL()">删除</button>' +
+      '<button onclick="TBRS_UP()">上移</button>' +
+      '<button onclick="TBRS_DOWN()">下移</button>' +
+      '<button onclick="TBRS_CLR()">清空</button>' +
+      '<button onclick="TBRS_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  window.TBRS_ADD = function () {
+    var v = trSelData();
+    if (v.rows.length >= TBPS_MAX) { toast('最多 ' + TBPS_MAX + ' 行预选'); return; }
+    v.rows.push({ r: [] }); v.act = v.rows.length - 1; trSelSave(v); tbRRe();
+  };
+  window.TBRS_DEL = function () {
+    var v = trSelData();
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    trSelSave(v); tbRRe();
+  };
+  window.TBRS_UP = function () {
+    var v = trSelData();
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); trSelSave(v); tbRRe();
+  };
+  window.TBRS_DOWN = function () {
+    var v = trSelData();
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); trSelSave(v); tbRRe();
+  };
+  window.TBRS_CLR = function () {
+    var v = trSelData();
+    v.rows[v.act].r = []; trSelSave(v); tbRRe();
+    toast('已清空当前选号行');
+  };
+  window.TBRS_FOLD = function () {
+    var v = trSelData();
+    v.fold = v.fold ? 0 : 1; trSelSave(v); tbRRe();
+  };
+  function tbRRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+
+  function gridBlue(rows, noBar) {
+    rows = rows || trendRows();
     var h = '<div class="gridwrap"><table class="g33"><thead><tr><th class="lh">期号</th>';
     for (var n = 1; n <= 16; n++) h += '<th data-hl="' + n + '">' + pad(n) + '</th>';
     h += '</tr></thead><tbody>';
@@ -9135,6 +11301,2911 @@ window.SET_DOC = function () {
     h += trendMoreBar(rows.length);
     return h;
   }
+
+  // ---------- v1406：基本走势整表 ----------
+  // 参考主流走势图的做法：一期一行 → 期号 | 星期 | 一区/二区/三区 01-33 | 蓝球 01-16 |
+  // 和值 / 跨度 / 区间比 / 奇偶比。开出的号画球，没开出的格子写「距上次开出的期数」，
+  // 蓝球把相邻两期连成折线。表宽约 1240px，手机上横着滑。
+  var TB_CW = 20, TB_RH = 28, TB_LW = 64, TB_WW = 32, TB_SW = 42;
+  function tbZone(n) { return n <= 11 ? 0 : (n <= 22 ? 1 : 2); }
+  // ---------------------------------------------- v1472：和值走势（区间分布 / 和值形态 / 和尾分布）
+  var SUMMB = [[21, 60], [61, 70], [71, 80], [81, 90], [91, 100], [101, 110],
+    [111, 120], [121, 130], [131, 140], [141, 150], [151, 160], [161, 183]];
+  var SMXW = 104, SMXB = 26, SMVW = 44, SMBW = 54, SMPW = 32, SMAW = 34, SMTW = 34, SMDW = 30;
+  function sumBinIdx(s) {
+    for (var b = 0; b < SUMMB.length; b++) if (s >= SUMMB[b][0] && s <= SUMMB[b][1]) return b;
+    return SUMMB.length - 1;
+  }
+  function sumTrend() {
+    var rows = trendRows(), n = rows.length, i, k;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var lastB = [], lastP = [-1, -1], lastW = [], mv = {};
+    for (i = 0; i < SUMMB.length; i++) lastB[i] = -1;
+    for (i = 0; i < 10; i++) lastW[i] = -1;
+    for (i = 0; i < ALL.length; i++) {
+      var dd = ALL[i], s = dSum(dd), p = s % 2, tail = s % 10;
+      if (i >= off) {
+        var o = { s: s, tail: tail, amp: i > 0 ? Math.abs(s - dSum(ALL[i - 1])) : 0, bin: [], pw: [0, 0], w: [] };
+        for (k = 0; k < SUMMB.length; k++) o.bin[k] = (s >= SUMMB[k][0] && s <= SUMMB[k][1]) ? -1 : (i - lastB[k]);
+        o.pw[0] = (p === 1) ? -1 : (i - lastP[0]);
+        o.pw[1] = (p === 0) ? -1 : (i - lastP[1]);
+        for (k = 0; k < 10; k++) o.w[k] = (tail === k) ? -1 : (i - lastW[k]);
+        mv[i] = o;
+      }
+      lastB[sumBinIdx(s)] = i; lastP[p] = i; lastW[tail] = i;
+    }
+    var FW = TB_LW + TB_WW;
+    var W = SMXW + SMXB + SMVW + SUMMB.length * SMBW + 3 * SMPW + SMTW + 10 * SMDW;
+    var cg = '<col style="width:' + SMXW + 'px"><col style="width:' + SMXB + 'px">' +
+      '<col style="width:' + SMVW + 'px">' +
+      new Array(SUMMB.length + 1).join('<col style="width:' + SMBW + 'px">') +
+      '<col style="width:' + SMPW + 'px"><col style="width:' + SMPW + 'px"><col style="width:' + SMAW + 'px">' +
+      '<col style="width:' + SMTW + 'px">' +
+      new Array(11).join('<col style="width:' + SMDW + 'px">');
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtbsum" style="width:' + W + 'px"><colgroup>' + cg + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h" colspan="2">开奖号码</th>' +
+      '<th class="g-h st" rowspan="2">和值</th>' +
+      '<th class="g-h zline" colspan="' + SUMMB.length + '">红球和值区间分布</th>' +
+      '<th class="g-h zline" colspan="3">和值形态</th>' +
+      '<th class="g-h st" rowspan="2">和尾</th>' +
+      '<th class="g-h" colspan="10">和尾分布</th></tr>' +
+      '<tr class="gh2"><th class="ogx">红球</th><th class="ogb">蓝球</th>';
+    for (k = 0; k < SUMMB.length; k++) {
+      htop += '<th' + (k === 0 ? ' class="zline"' : '') + '>' + SUMMB[k][0] + '-' + SUMMB[k][1] + '</th>';
+    }
+    htop += '<th class="zline">奇</th><th>偶</th><th>振幅</th>';
+    for (k = 0; k < 10; k++) htop += '<th' + (k === 0 ? ' class="zline"' : '') + '>' + k + '</th>';
+    htop += '</tr></thead><tbody>';
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var ai = off + i, ov = mv[ai], row = rows[i];
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(row); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + row[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      var reds = row[2].slice().sort(function (a, b2) { return a - b2; });
+      h += '<td class="c ogx">';
+      for (k = 0; k < 6; k++) h += '<b class="xb">' + pad(reds[k]) + '</b>';
+      h += '</td><td class="c ogb"><b class="xbb">' + pad(row[3]) + '</b></td>';
+      h += '<td class="smc sv">' + ov.s + '</td>';
+      for (k = 0; k < SUMMB.length; k++) {
+        h += ov.bin[k] === -1
+          ? '<td class="smc sbin"><b class="sk">' + ov.s + '</b></td>'
+          : '<td class="smc sbin"><i class="om">' + ov.bin[k] + '</i></td>';
+      }
+      h += ov.pw[0] === -1
+        ? '<td class="smc sp"><b class="skp">奇</b></td>'
+        : '<td class="smc sp"><i class="om">' + ov.pw[0] + '</i></td>';
+      h += ov.pw[1] === -1
+        ? '<td class="smc sp"><b class="skp skb">偶</b></td>'
+        : '<td class="smc sp"><i class="om">' + ov.pw[1] + '</i></td>';
+      h += '<td class="smc sam">' + ov.amp + '</td>';
+      h += '<td class="smc stl">' + ov.tail + '</td>';
+      for (k = 0; k < 10; k++) {
+        h += ov.w[k] === -1
+          ? '<td class="smc stw"><b class="skw">' + ov.tail + '</b></td>'
+          : '<td class="smc stw"><i class="om ow">' + ov.w[k] + '</i></td>';
+      }
+      h += '</tr>';
+    }
+    var sm = smSumRows(rows, n, ALL), sv = smSelData();
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:44px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sm.l + '</tbody></table>' +
+      (sv.fold ? '' : smSelLabels(FW, sv)) + '</div>';
+    // v1489：期数统一成「N期 ▾」下拉，与宽表其余页一致；档位仍是 30 / 50 / 100
+    var tnCur = state.trendN || 30;
+    var out = '<div class="trend-tools tp-row" style="margin-bottom:8px"><span class="tt-lab">期数</span>' +
+      '<div class="tpdropw tpd-l">' +
+      '<button class="pill tpdrop-b on" onclick="TB_TP_TOGGLE(event)">' + tnCur + '期' +
+      '<svg class="tpdrop-i" viewBox="0 0 24 24"><path d="M8 11l4 4 4-4"/></svg></button>' +
+      '<div class="tpdrop" id="tpDrop">' +
+      [30, 50, 100].map(function (n) {
+        return '<button class="tpdrop-o' + (tnCur === n ? ' on' : '') + '" onclick="WKN(' + n + ')">' + n + ' 期</button>';
+      }).join('') +
+      '</div></div></div>';
+    out += '<div class="gtbsw">' + hfix + htop + h + sm.h + '</tbody></table>' +
+      (sv.fold ? '' : smSelGrid(W, sv)) + '</div></div></div>';
+    out += smSelBar(sv);
+    out += '<div class="legend"><span><i style="background:#e5484d"></i>本期和值落在这个区间</span>' +
+      '<span><i style="background:#4fb3c2"></i>奇 / 偶</span>' +
+      '<span><i style="background:#d8a24a"></i>和值尾</span>' +
+      '<span>格内数字 = 遗漏期数</span></div>';
+    return out;
+  }
+
+  // ---------------------------------------------- v1477：和尾走势页（和尾分布 / 和尾形态 / 振幅 / 振幅走势）
+  // 参考版式：期号 | 星期 | 开奖号码（红球一格里连排 + 蓝球格） | 和值 | 和尾 |
+  //          和尾分布 0-9 | 和尾形态（奇偶 大小 质合 012路） | 振幅 | 和尾振幅走势 0-9
+  var STVW = 34, STPW = 32, STAW = 34, STWW = 30;
+  var ISS_IDX = null, ISS_N = 0;
+  function issIdx(iss) {
+    if (!ISS_IDX || ISS_N !== D.all.length) {
+      ISS_IDX = {}; for (var q = 0; q < D.all.length; q++) ISS_IDX[D.all[q][0]] = q;
+      ISS_N = D.all.length;
+    }
+    var v = ISS_IDX[iss]; return (v == null) ? -1 : v;
+  }
+  function tailBig(t) { return t >= 5 ? 0 : 1; }                                      // 0 大 / 1 小
+  function tailPri(t) { return (t === 2 || t === 3 || t === 5 || t === 7) ? 0 : 1; }   // 0 质 / 1 合
+  function tailAmpOf(d) {
+    var ai = issIdx(d[0]);
+    if (ai <= 0) return 0;
+    return Math.abs((dSum(d) % 10) - (dSum(D.all[ai - 1]) % 10));
+  }
+  function stStatCol(c) { return (c >= 4 && c <= 13) || (c >= 14 && c <= 22) || (c >= 24 && c <= 33); }
+  function stHitCols(d) {
+    var s = dSum(d), t = s % 10, ap = tailAmpOf(d), o = [];
+    o.push(4 + t);
+    o.push(t % 2 ? 14 : 15);
+    o.push(16 + tailBig(t));
+    o.push(18 + tailPri(t));
+    o.push(20 + (t % 3));
+    o.push(24 + ap);
+    return o;
+  }
+  function stSumRows(rows, n, ALL) {
+    var C = 34, cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [], c, i, k;
+    for (c = 0; c < C; c++) { cnt[c] = 0; maxM[c] = 0; maxR[c] = 0; curM[c] = 0; curR[c] = 0; }
+    for (i = n - 1; i >= 0; i--) {
+      var hs = stHitCols(rows[i]), hid = {};
+      for (k = 0; k < hs.length; k++) hid[hs[k]] = 1;
+      for (c = 0; c < C; c++) {
+        if (!stStatCol(c)) continue;
+        if (hid[c]) {
+          cnt[c]++; curR[c]++; if (curR[c] > maxR[c]) maxR[c] = curR[c];
+          if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curM[c] = 0;
+        } else {
+          curM[c]++; if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curR[c] = 0;
+        }
+      }
+    }
+    if (ALL && ALL.length) {
+      var keys = [], hm;
+      for (c = 0; c < C; c++) if (stStatCol(c)) keys.push(c);
+      hm = tbHistMissMany(ALL, keys, stHitCols);
+      for (c = 0; c < C; c++) if (stStatCol(c)) { avg[c] = hm[c].avg; maxM[c] = hm[c].max; }
+    } else {
+      for (c = 0; c < C; c++) if (stStatCol(c)) avg[c] = cnt[c] ? Math.floor((n - cnt[c]) / cnt[c] + 0.5) : n;
+    }
+    var defs = [['出现次数', cnt], ['平均遗漏', avg], ['最大遗漏', maxM], ['最大连出', maxR]];
+    var h = '', hl = '';
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (var c2 = 0; c2 < C; c2++) {
+        if (!stStatCol(c2)) { h += '<td class="c sum stx"></td>'; continue; }
+        var zl = (c2 === 4 || c2 === 14 || c2 === 24) ? ' zline' : '';
+        h += '<td class="c sum sag' + zl + '">' + d[1][c2] + '</td>';
+      }
+      h += '</tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  function stSelData() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem('ssq_tpseltail') || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ c: [] }, { c: [] }, { c: [] }] };
+    v.rows.forEach(function (x) { if (!x.c) x.c = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function stSelSave(v) { try { localStorage.setItem('ssq_tpseltail', JSON.stringify(v)); } catch (e) { } }
+  function stSelName(c) {
+    if (c >= 4 && c <= 13) return String(c - 4);
+    if (c === 14) return '奇';
+    if (c === 15) return '偶';
+    if (c === 16) return '大';
+    if (c === 17) return '小';
+    if (c === 18) return '质';
+    if (c === 19) return '合';
+    if (c >= 20 && c <= 22) return String(c - 20);
+    if (c >= 24 && c <= 33) return String(c - 24);
+    return '';
+  }
+  function stSelGrid(W, v) {
+    v = v || stSelData();
+    var out = '<table class="gtb gtbstls" style="width:' + W + 'px"><colgroup>' +
+      '<col style="width:' + SMXW + 'px"><col style="width:' + SMXB + 'px">' +
+      '<col style="width:' + SMVW + 'px"><col style="width:' + STVW + 'px">' +
+      new Array(11).join('<col style="width:' + STWW + 'px">') +
+      new Array(7).join('<col style="width:' + STPW + 'px">') +
+      new Array(4).join('<col style="width:' + STPW + 'px">') +
+      '<col style="width:' + STAW + 'px">' +
+      new Array(11).join('<col style="width:' + STWW + 'px">') + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="stsr' + (ri === v.act ? ' act' : '') + '" data-sttr="' + ri + '">';
+      out += '<td class="stsb" colspan="4"></td>';
+      for (var c = 4; c < 34; c++) {
+        if (!stStatCol(c)) { out += '<td class="stsb"></td>'; continue; }
+        var zl = (c === 4 || c === 14 || c === 24) ? ' stz' : '';
+        out += '<td class="stsc' + zl + (row.c.indexOf(c) >= 0 ? ' on' : '') + '" data-stc="' + c + '"><i>' +
+          stSelName(c) + '</i></td>';
+      }
+      out += '</tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function stSelLabels(FW, v) {
+    v = v || stSelData();
+    var out = '<table class="gtb gtb2 gtbstll" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="stsl' + (ri === v.act ? ' act' : '') + '" data-sttr="' + ri + '">' +
+        '<td class="stlb" colspan="2"><i class="stlp"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function stSelBar(v) {
+    v = v || stSelData();
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBST_ADD()">添加预选</button>' +
+      '<button onclick="TBST_DEL()">删除</button>' +
+      '<button onclick="TBST_UP()">上移</button>' +
+      '<button onclick="TBST_DOWN()">下移</button>' +
+      '<button onclick="TBST_CLR()">清空</button>' +
+      '<button onclick="TBST_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  function stRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+  window.TBST_ADD = function () {
+    var v = stSelData();
+    if (v.rows.length >= 5) { toast('最多 5 行预选'); return; }
+    v.rows.push({ c: [] }); v.act = v.rows.length - 1; stSelSave(v); stRe();
+  };
+  window.TBST_DEL = function () {
+    var v = stSelData();
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    stSelSave(v); stRe();
+  };
+  window.TBST_UP = function () {
+    var v = stSelData();
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); stSelSave(v); stRe();
+  };
+  window.TBST_DOWN = function () {
+    var v = stSelData();
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); stSelSave(v); stRe();
+  };
+  window.TBST_CLR = function () {
+    var v = stSelData();
+    v.rows[v.act].c = []; stSelSave(v); stRe();
+    toast('已清空当前选号行');
+  };
+  window.TBST_FOLD = function () {
+    var v = stSelData();
+    v.fold = v.fold ? 0 : 1; stSelSave(v); stRe();
+  };
+  (function () {
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var cell = t.closest('#view .gtbstls td[data-stc]');
+      if (cell) {
+        var row = cell.closest('tr[data-sttr]'), c = +cell.getAttribute('data-stc');
+        var v = stSelData();
+        if (row) {
+          var r2 = +row.getAttribute('data-sttr');
+          if (r2 === v.act) {
+            var arr = v.rows[v.act].c, k = arr.indexOf(c);
+            if (k >= 0) arr.splice(k, 1); else arr.push(c);
+            stSelSave(v); stRe(); return;
+          }
+          v.act = r2; stSelSave(v); stRe(); return;
+        }
+        return;
+      }
+      var lab = t.closest('#view .gtbstll tr[data-sttr]');
+      if (lab) {
+        var v3 = stSelData();
+        v3.act = +lab.getAttribute('data-sttr');
+        stSelSave(v3); stRe();
+      }
+    });
+  })();
+  function tailTrend() {
+    var rows = trendRows(), n = rows.length, i, k;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var lW = [], lP = [-1, -1], lBS = [-1, -1], lZC = [-1, -1], lRD = [-1, -1, -1], lAP = [], mv = {};
+    for (i = 0; i < 10; i++) { lW[i] = -1; lAP[i] = -1; }
+    var prev = -1;
+    for (i = 0; i < ALL.length; i++) {
+      var dd = ALL[i], s = dSum(dd), t = s % 10, ap = (i ? Math.abs(t - prev) : 0);
+      if (i >= off) {
+        var o = { s: s, t: t, ap: ap, w: [], pw: [0, 0], bs: [0, 0], zc: [0, 0], rd: [0, 0, 0], aw: [] };
+        for (k = 0; k < 10; k++) o.w[k] = (t === k) ? -1 : (i - lW[k]);
+        o.pw[0] = (t % 2 === 1) ? -1 : (i - lP[0]);
+        o.pw[1] = (t % 2 === 0) ? -1 : (i - lP[1]);
+        var bg = tailBig(t), pm = tailPri(t), rd = t % 3;
+        o.bs[bg] = -1; o.bs[1 - bg] = i - lBS[1 - bg];
+        o.zc[pm] = -1; o.zc[1 - pm] = i - lZC[1 - pm];
+        for (k = 0; k < 3; k++) o.rd[k] = (rd === k) ? -1 : (i - lRD[k]);
+        for (k = 0; k < 10; k++) o.aw[k] = (ap === k) ? -1 : (i - lAP[k]);
+        mv[i] = o;
+      }
+      lW[t] = i; lP[t % 2] = i; lBS[tailBig(t)] = i; lZC[tailPri(t)] = i; lRD[t % 3] = i; lAP[ap] = i;
+      prev = t;
+    }
+    var FW = TB_LW + TB_WW;
+    var W = SMXW + SMXB + SMVW + STVW + 10 * STWW + 6 * STPW + 3 * STPW + STAW + 10 * STWW;
+    var cg = '<col style="width:' + SMXW + 'px"><col style="width:' + SMXB + 'px">' +
+      '<col style="width:' + SMVW + 'px"><col style="width:' + STVW + 'px">' +
+      new Array(11).join('<col style="width:' + STWW + 'px">') +
+      new Array(7).join('<col style="width:' + STPW + 'px">') +
+      new Array(4).join('<col style="width:' + STPW + 'px">') +
+      '<col style="width:' + STAW + 'px">' +
+      new Array(11).join('<col style="width:' + STWW + 'px">');
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtbtail" style="width:' + W + 'px"><colgroup>' + cg + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h" colspan="2">开奖号码</th>' +
+      '<th class="g-h st" rowspan="2">和值</th>' +
+      '<th class="g-h st" rowspan="2">和尾</th>' +
+      '<th class="g-h zline" colspan="10">和尾分布</th>' +
+      '<th class="g-h zline" colspan="9">和尾形态</th>' +
+      '<th class="g-h st zline" rowspan="2">振幅</th>' +
+      '<th class="g-h zline" colspan="10">和尾振幅走势</th></tr>' +
+      '<tr class="gh2"><th class="ogx">红球</th><th class="ogb">蓝球</th>';
+    for (k = 0; k < 10; k++) htop += '<th' + (k === 0 ? ' class="zline"' : '') + '>' + k + '</th>';
+    htop += '<th class="zline">奇</th><th>偶</th><th>大</th><th>小</th><th>质</th><th>合</th><th>0</th><th>1</th><th>2</th>';
+    for (k = 0; k < 10; k++) htop += '<th' + (k === 0 ? ' class="zline"' : '') + '>' + k + '</th>';
+    htop += '</tr></thead><tbody>';
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var ai = off + i, ov = mv[ai], row = rows[i];
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(row); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + row[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      var reds = row[2].slice().sort(function (a, b2) { return a - b2; });
+      h += '<td class="c ogx">';
+      for (k = 0; k < 6; k++) h += '<b class="xb">' + pad(reds[k]) + '</b>';
+      h += '</td><td class="c ogb"><b class="xbb">' + pad(row[3]) + '</b></td>';
+      h += '<td class="smc sv">' + ov.s + '</td><td class="smc sv stl">' + ov.t + '</td>';
+      for (k = 0; k < 10; k++) {
+        h += ov.w[k] === -1
+          ? '<td class="smc stw' + (k === 0 ? ' zline' : '') + '"><b class="sk">' + ov.t + '</b></td>'
+          : '<td class="smc stw' + (k === 0 ? ' zline' : '') + '"><i class="om ow">' + ov.w[k] + '</i></td>';
+      }
+      h += ov.pw[0] === -1 ? '<td class="smc sp zline"><b class="skp">奇</b></td>' : '<td class="smc sp zline"><i class="om ow">' + ov.pw[0] + '</i></td>';
+      h += ov.pw[1] === -1 ? '<td class="smc sp"><b class="skp">偶</b></td>' : '<td class="smc sp"><i class="om ow">' + ov.pw[1] + '</i></td>';
+      h += ov.bs[0] === -1 ? '<td class="smc sp"><b class="skw">大</b></td>' : '<td class="smc sp"><i class="om ow">' + ov.bs[0] + '</i></td>';
+      h += ov.bs[1] === -1 ? '<td class="smc sp"><b class="skw">小</b></td>' : '<td class="smc sp"><i class="om ow">' + ov.bs[1] + '</i></td>';
+      h += ov.zc[0] === -1 ? '<td class="smc sp"><b class="skp">质</b></td>' : '<td class="smc sp"><i class="om ow">' + ov.zc[0] + '</i></td>';
+      h += ov.zc[1] === -1 ? '<td class="smc sp"><b class="skp">合</b></td>' : '<td class="smc sp"><i class="om ow">' + ov.zc[1] + '</i></td>';
+      for (k = 0; k < 3; k++) {
+        h += ov.rd[k] === -1 ? '<td class="smc sp"><b class="skw">' + k + '</b></td>' : '<td class="smc sp"><i class="om ow">' + ov.rd[k] + '</i></td>';
+      }
+      h += '<td class="smc sam zline">' + ov.ap + '</td>';
+      for (k = 0; k < 10; k++) {
+        h += ov.aw[k] === -1
+          ? '<td class="smc saw' + (k === 0 ? ' zline' : '') + '"><b class="skp">' + ov.ap + '</b></td>'
+          : '<td class="smc saw' + (k === 0 ? ' zline' : '') + '"><i class="om ow">' + ov.aw[k] + '</i></td>';
+      }
+      h += '</tr>';
+    }
+    var sm = stSumRows(rows, n, ALL), sv = stSelData();
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:44px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sm.l + '</tbody></table>' +
+      (sv.fold ? '' : stSelLabels(FW, sv)) + '</div>';
+    // v1489：期数统一成「N期 ▾」下拉，与宽表其余页一致；档位仍是 30 / 50 / 100
+    var tnCur = state.trendN || 30;
+    var out = '<div class="trend-tools tp-row" style="margin-bottom:8px"><span class="tt-lab">期数</span>' +
+      '<div class="tpdropw tpd-l">' +
+      '<button class="pill tpdrop-b on" onclick="TB_TP_TOGGLE(event)">' + tnCur + '期' +
+      '<svg class="tpdrop-i" viewBox="0 0 24 24"><path d="M8 11l4 4 4-4"/></svg></button>' +
+      '<div class="tpdrop" id="tpDrop">' +
+      [30, 50, 100].map(function (n) {
+        return '<button class="tpdrop-o' + (tnCur === n ? ' on' : '') + '" onclick="WKN(' + n + ')">' + n + ' 期</button>';
+      }).join('') +
+      '</div></div></div>';
+    out += '<div class="gtbsw">' + hfix + htop + h + sm.h + '</tbody></table>' +
+      (sv.fold ? '' : stSelGrid(W, sv)) + '</div></div></div>';
+    out += stSelBar(sv);
+    out += '<div class="legend"><span><i style="background:#e5484d"></i>本期和尾命中</span>' +
+      '<span><i style="background:#4fb3c2"></i>奇/偶 · 质/合</span>' +
+      '<span><i style="background:#d8a24a"></i>大/小 · 0-1-2 路</span>' +
+      '<span>格内数字 = 遗漏</span></div>';
+    return out;
+  }
+  // v1477：和尾走势折线（尾分布命中格 / 振幅走势命中格）
+  function tbTailLines() {
+    var tb = document.querySelector('#view .gtbs .gtb.gtbtail');
+    if (!tb || !tb.parentNode) return;
+    var wrap = tb.parentNode;
+    var old = wrap.querySelector('svg.gtlt');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var rows = tb.querySelectorAll('tbody tr');
+    if (rows.length < 2) return;
+    var box = wrap.getBoundingClientRect();
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'gtls gtlt');
+    svg.setAttribute('width', box.width);
+    svg.setAttribute('height', box.height);
+    svg.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:4';
+    [['stw', '#e5484d'], ['saw', '#4fb3c2']].forEach(function (cfg) {
+      var pts = [], i, el, rc;
+      for (i = 0; i < rows.length; i++) {
+        el = rows[i].querySelector('td.' + cfg[0] + ' b');
+        if (!el) { pts.push(null); continue; }
+        rc = el.getBoundingClientRect();
+        pts.push({ x: rc.left - box.left + rc.width / 2, y: rc.top - box.top + rc.height / 2 });
+      }
+      for (i = 0; i < pts.length - 1; i++) {
+        if (!pts[i] || !pts[i + 1]) continue;
+        var ln = document.createElementNS(NS, 'line');
+        ln.setAttribute('x1', pts[i].x.toFixed(1));
+        ln.setAttribute('y1', pts[i].y.toFixed(1));
+        ln.setAttribute('x2', pts[i + 1].x.toFixed(1));
+        ln.setAttribute('y2', pts[i + 1].y.toFixed(1));
+        ln.style.stroke = cfg[1];
+        ln.style.strokeWidth = '1.3';
+        ln.style.strokeLinecap = 'round';
+        svg.appendChild(ln);
+      }
+    });
+    wrap.appendChild(svg);
+  }
+
+  // ---------------------------------------------- v1478：红球 012 路走势页（参照大宽表）
+  // 版式：期号 | 星期 | 开奖号码（红球一格连排 + 蓝球格） | 0 路 11 | 1 路 11 | 2 路 11 |
+  //       红球分析（012 路比 / 奇偶比 / 和值 / 跨度 / AC）
+  var RD_ROADS = [
+    [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33],
+    [1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31],
+    [2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32]
+  ];
+  var RD_XW = 104, RD_XB = 26, RD_NW = 32;
+  var RD_RW = 58, RD_OW = 46, RD_SW = 44, RD_KW = 36, RD_AW = 34;
+  var RD_C = 40;
+  function rdColOf(n) {
+    var r = n % 3, i = (n - r) / 3;
+    if (r === 0) return 2 + (i - 1);
+    if (r === 1) return 13 + i;
+    return 24 + i;
+  }
+  function rdNoOfCol(c) {
+    if (c >= 2 && c <= 12) return pad(3 * (c - 1));
+    if (c >= 13 && c <= 23) return pad(3 * (c - 13) + 1);
+    if (c >= 24 && c <= 34) return pad(3 * (c - 24) + 2);
+    return '';
+  }
+  function rdStatCol(c) { return c >= 2 && c <= 34; }
+  function rdHitCols(d) {
+    var o = [], i;
+    for (i = 0; i < d[2].length; i++) o.push(rdColOf(d[2][i]));
+    return o;
+  }
+  function rdIsZ(c) { return c === 2 || c === 13 || c === 24 || c >= 35; }
+  function rdSumRows(rows, n, ALL) {
+    var cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [], c, i, k;
+    for (c = 0; c < RD_C; c++) { cnt[c] = 0; maxM[c] = 0; maxR[c] = 0; curM[c] = 0; curR[c] = 0; }
+    for (i = n - 1; i >= 0; i--) {
+      var hs = rdHitCols(rows[i]), hid = {};
+      for (k = 0; k < hs.length; k++) hid[hs[k]] = 1;
+      for (c = 0; c < RD_C; c++) {
+        if (!rdStatCol(c)) continue;
+        if (hid[c]) {
+          cnt[c]++; curR[c]++; if (curR[c] > maxR[c]) maxR[c] = curR[c];
+          if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curM[c] = 0;
+        } else {
+          curM[c]++; if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curR[c] = 0;
+        }
+      }
+    }
+    if (ALL && ALL.length) {
+      var keys = [], hm;
+      for (c = 0; c < RD_C; c++) if (rdStatCol(c)) keys.push(c);
+      hm = tbHistMissMany(ALL, keys, rdHitCols);
+      for (c = 0; c < RD_C; c++) if (rdStatCol(c)) { avg[c] = hm[c].avg; maxM[c] = hm[c].max; }
+    } else {
+      for (c = 0; c < RD_C; c++) if (rdStatCol(c)) avg[c] = cnt[c] ? Math.floor((n - cnt[c]) / cnt[c] + 0.5) : n;
+    }
+    var defs = [['出现次数', cnt], ['平均遗漏', avg], ['最大遗漏', maxM], ['最大连出', maxR]];
+    var h = '', hl = '';
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (var c2 = 0; c2 < RD_C; c2++) {
+        if (!rdStatCol(c2)) { h += '<td class="grc grx"></td>'; continue; }
+        h += '<td class="grc grv' + (rdIsZ(c2) ? ' grz' : '') + '">' + d[1][c2] + '</td>';
+      }
+      h += '</tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  function rdSelData() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem('ssq_tpselroad') || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ c: [] }, { c: [] }, { c: [] }] };
+    v.rows.forEach(function (x) { if (!x.c) x.c = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function rdSelSave(v) { try { localStorage.setItem('ssq_tpselroad', JSON.stringify(v)); } catch (e) { } }
+  function rdCols() {
+    var cg = '<col style="width:' + RD_XW + 'px"><col style="width:' + RD_XB + 'px">' +
+      new Array(34).join('<col style="width:' + RD_NW + 'px">') +
+      '<col style="width:' + RD_RW + 'px"><col style="width:' + RD_OW + 'px">' +
+      '<col style="width:' + RD_SW + 'px"><col style="width:' + RD_KW + 'px"><col style="width:' + RD_AW + 'px">';
+    return cg;
+  }
+  function rdSelGrid(W, v) {
+    v = v || rdSelData();
+    var out = '<table class="gtb gtbror" style="width:' + W + 'px"><colgroup>' + rdCols() + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="grsr' + (ri === v.act ? ' act' : '') + '" data-grtr="' + ri + '">';
+      out += '<td class="grsb" colspan="2"></td>';
+      for (var c = 2; c < 35; c++) {
+        out += '<td class="grsc' + (rdIsZ(c) ? ' grz' : '') + (row.c.indexOf(c) >= 0 ? ' on' : '') +
+          '" data-grc="' + c + '"><i>' + rdNoOfCol(c) + '</i></td>';
+      }
+      out += '<td class="grsb" colspan="5"></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function rdSelLabels(FW, v) {
+    v = v || rdSelData();
+    var out = '<table class="gtb gtb2 gtbrol" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="grsl' + (ri === v.act ? ' act' : '') + '" data-grtr="' + ri + '">' +
+        '<td class="grlb" colspan="2"><i class="grlp"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function rdSelBar(v) {
+    v = v || rdSelData();
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBRD_ADD()">添加预选</button>' +
+      '<button onclick="TBRD_DEL()">删除</button>' +
+      '<button onclick="TBRD_UP()">上移</button>' +
+      '<button onclick="TBRD_DOWN()">下移</button>' +
+      '<button onclick="TBRD_CLR()">清空</button>' +
+      '<button onclick="TBRD_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  function rdRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+  window.TBRD_ADD = function () {
+    var v = rdSelData();
+    if (v.rows.length >= 5) { toast('最多 5 行预选'); return; }
+    v.rows.push({ c: [] }); v.act = v.rows.length - 1; rdSelSave(v); rdRe();
+  };
+  window.TBRD_DEL = function () {
+    var v = rdSelData();
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    rdSelSave(v); rdRe();
+  };
+  window.TBRD_UP = function () {
+    var v = rdSelData();
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); rdSelSave(v); rdRe();
+  };
+  window.TBRD_DOWN = function () {
+    var v = rdSelData();
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); rdSelSave(v); rdRe();
+  };
+  window.TBRD_CLR = function () {
+    var v = rdSelData();
+    v.rows[v.act].c = []; rdSelSave(v); rdRe();
+    toast('已清空当前选号行');
+  };
+  window.TBRD_FOLD = function () {
+    var v = rdSelData();
+    v.fold = v.fold ? 0 : 1; rdSelSave(v); rdRe();
+  };
+  (function () {
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var cell = t.closest('#view .gtbror td[data-grc]');
+      if (cell) {
+        var row = cell.closest('tr[data-grtr]'), c = +cell.getAttribute('data-grc');
+        var v = rdSelData();
+        if (row) {
+          var r2 = +row.getAttribute('data-grtr');
+          if (r2 === v.act) {
+            var arr = v.rows[v.act].c, k = arr.indexOf(c);
+            if (k >= 0) arr.splice(k, 1); else arr.push(c);
+            rdSelSave(v); rdRe(); return;
+          }
+          v.act = r2; rdSelSave(v); rdRe(); return;
+        }
+        return;
+      }
+      var lab = t.closest('#view .gtbrol tr[data-grtr]');
+      if (lab) {
+        var v3 = rdSelData();
+        v3.act = +lab.getAttribute('data-grtr');
+        rdSelSave(v3); rdRe();
+      }
+    });
+  })();
+  function roadTrend() {
+    var rows = trendRows(), n = rows.length, i, k, j;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var lastNo = [], mv = {};
+    for (i = 0; i <= 33; i++) lastNo[i] = -1;
+    for (i = 0; i < ALL.length; i++) {
+      var dd = ALL[i];
+      if (i >= off) {
+        var o = { miss: [], hit: {}, c0: 0, c1: 0, c2: 0, od: 0, ev: 0, sum: dSum(dd), span: dSpan(dd), ac: dAC(dd) };
+        for (k = 1; k <= 33; k++) o.miss[k] = (lastNo[k] < 0) ? (i + 1) : (i - lastNo[k]);
+        for (k = 0; k < dd[2].length; k++) {
+          var nn = dd[2][k];
+          o.hit[nn] = 1;
+          if (nn % 3 === 0) o.c0++; else if (nn % 3 === 1) o.c1++; else o.c2++;
+          if (nn % 2) o.od++; else o.ev++;
+        }
+        mv[i] = o;
+      }
+      for (k = 0; k < dd[2].length; k++) lastNo[dd[2][k]] = i;
+    }
+    var FW = TB_LW + TB_WW;
+    var W = RD_XW + RD_XB + 33 * RD_NW + RD_RW + RD_OW + RD_SW + RD_KW + RD_AW;
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtbroad" style="width:' + W + 'px"><colgroup>' + rdCols() + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h" colspan="2">开奖号码</th>' +
+      '<th class="g-h zline" colspan="33">红球号码分布</th>' +
+      '<th class="g-h zline" colspan="5" rowspan="2">红球分析</th></tr>' +
+      '<tr class="gh2"><th class="ogx">红球</th><th class="ogb">蓝球</th>' +
+      '<th class="zline" colspan="11">0 路</th><th class="zline" colspan="11">1 路</th><th class="zline" colspan="11">2 路</th></tr>' +
+      '<tr class="gh3"><th class="ogx ghx"></th><th class="ogb ghb"></th>';
+    for (k = 0; k < 3; k++) for (j = 0; j < 11; j++) {
+      htop += '<th' + (j === 0 ? ' class="zline"' : '') + '>' + pad(RD_ROADS[k][j]) + '</th>';
+    }
+    htop += '<th class="zline gzs">012 路比</th><th class="gzs">奇偶比</th><th class="gzs">和值</th><th class="gzs">跨度</th><th class="gzs">AC</th></tr></thead><tbody>';
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var ai = off + i, ov = mv[ai], row = rows[i];
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(row); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + row[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      var reds = row[2].slice().sort(function (a, b2) { return a - b2; });
+      h += '<td class="c ogx">';
+      for (k = 0; k < 6; k++) h += '<b class="xb">' + pad(reds[k]) + '</b>';
+      h += '</td><td class="c ogb"><b class="xbb">' + pad(row[3]) + '</b></td>';
+      for (k = 0; k < 3; k++) for (j = 0; j < 11; j++) {
+        var num = RD_ROADS[k][j], zl = (j === 0 ? ' grz' : '');
+        h += ov.hit[num]
+          ? '<td class="grc' + zl + '"><b class="grk">' + pad(num) + '</b></td>'
+          : '<td class="grc' + zl + '"><i class="om">' + ov.miss[num] + '</i></td>';
+      }
+      var rb = ov.c0 + ':' + ov.c1 + ':' + ov.c2;
+      var rbC = (ov.c0 === 2 && ov.c1 === 2 && ov.c2 === 2) ? 'grb'
+        : ((ov.c0 === 0 || ov.c1 === 0 || ov.c2 === 0 || ov.c0 >= 5 || ov.c1 >= 5 || ov.c2 >= 5) ? 'gry' : '');
+      h += '<td class="grc gzs grz">' + (rbC ? '<b class="' + rbC + '">' + rb + '</b>' : rb) + '</td>';
+      var ob = ov.od + ':' + ov.ev;
+      h += '<td class="grc gzs">' + (ov.od === 3 ? '<b class="gry">' + ob + '</b>' : ob) + '</td>';
+      h += '<td class="grc gzs">' + ov.sum + '</td><td class="grc gzs">' + ov.span + '</td><td class="grc gzs">' + ov.ac + '</td></tr>';
+    }
+    var sm = rdSumRows(rows, n, ALL), sv = rdSelData();
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:72px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:72px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sm.l + '</tbody></table>' +
+      (sv.fold ? '' : rdSelLabels(FW, sv)) + '</div>';
+    // v1489：期数统一成「N期 ▾」下拉，与宽表其余页一致；档位仍是 30 / 50 / 100
+    var tnCur = state.trendN || 30;
+    var out = '<div class="trend-tools tp-row" style="margin-bottom:8px"><span class="tt-lab">期数</span>' +
+      '<div class="tpdropw tpd-l">' +
+      '<button class="pill tpdrop-b on" onclick="TB_TP_TOGGLE(event)">' + tnCur + '期' +
+      '<svg class="tpdrop-i" viewBox="0 0 24 24"><path d="M8 11l4 4 4-4"/></svg></button>' +
+      '<div class="tpdrop" id="tpDrop">' +
+      [30, 50, 100].map(function (n) {
+        return '<button class="tpdrop-o' + (tnCur === n ? ' on' : '') + '" onclick="WKN(' + n + ')">' + n + ' 期</button>';
+      }).join('') +
+      '</div></div></div>';
+    out += '<div class="gtbsw">' + hfix + htop + h + sm.h + '</tbody></table>' +
+      (sv.fold ? '' : rdSelGrid(W, sv)) + '</div></div></div>';
+    out += rdSelBar(sv);
+    out += '<div class="legend"><span><i style="background:#e5484d"></i>本期开出的号</span>' +
+      '<span><i style="background:#d8a24a"></i>三路失衡</span>' +
+      '<span><i style="background:#4fb3c2"></i>2:2:2 均衡</span>' +
+      '<span>格内数字 = 遗漏期数</span></div>';
+    return out;
+  }
+
+  // ---------------------------------------------- v1479：红球质合走势页（参照大宽表）
+  // 版式：期号 | 星期 | 开奖号码（红球一格连排 + 蓝球格） | 质数区（左 6 / 右 6） | 合数区（左 10 / 右 11）
+  var PR_P = [1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
+  var PR_C = [4, 6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 22, 24, 25, 26, 27, 28, 30, 32, 33];
+  var PR_SEQ = PR_P.concat(PR_C);
+  var PR_XW = 104, PR_XB = 26, PR_NW = 32, PR_COLS = 35;
+  var PR_GRP = [0, 6, 12, 22, 33];   // 四组起点（组内下标）
+  function prColOf(n) { return 2 + PR_SEQ.indexOf(n); }
+  function prNoOfCol(c) {
+    var i = c - 2;
+    return (i >= 0 && i < 33) ? pad(PR_SEQ[i]) : '';
+  }
+  function prIsZ(c) {
+    var i = c - 2;
+    return i === 0 || i === 6 || i === 12 || i === 22 || i === 33;
+  }
+  function prStatCol(c) { return c >= 2 && c <= 34; }
+  function prHitCols(d) {
+    var o = [], i;
+    for (i = 0; i < d[2].length; i++) o.push(prColOf(d[2][i]));
+    return o;
+  }
+  function prSumRows(rows, n, ALL) {
+    var cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [], c, i, k;
+    for (c = 0; c < PR_COLS; c++) { cnt[c] = 0; maxM[c] = 0; maxR[c] = 0; curM[c] = 0; curR[c] = 0; }
+    for (i = n - 1; i >= 0; i--) {
+      var hs = prHitCols(rows[i]), hid = {};
+      for (k = 0; k < hs.length; k++) hid[hs[k]] = 1;
+      for (c = 0; c < PR_COLS; c++) {
+        if (!prStatCol(c)) continue;
+        if (hid[c]) {
+          cnt[c]++; curR[c]++; if (curR[c] > maxR[c]) maxR[c] = curR[c];
+          if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curM[c] = 0;
+        } else {
+          curM[c]++; if (curM[c] > maxM[c]) maxM[c] = curM[c];
+          curR[c] = 0;
+        }
+      }
+    }
+    if (ALL && ALL.length) {
+      var keys = [], hm;
+      for (c = 0; c < PR_COLS; c++) if (prStatCol(c)) keys.push(c);
+      hm = tbHistMissMany(ALL, keys, prHitCols);
+      for (c = 0; c < PR_COLS; c++) if (prStatCol(c)) { avg[c] = hm[c].avg; maxM[c] = hm[c].max; }
+    } else {
+      for (c = 0; c < PR_COLS; c++) if (prStatCol(c)) avg[c] = cnt[c] ? Math.floor((n - cnt[c]) / cnt[c] + 0.5) : n;
+    }
+    var defs = [['出现次数', cnt], ['平均遗漏', avg], ['最大遗漏', maxM], ['最大连出', maxR]];
+    var h = '', hl = '';
+    defs.forEach(function (d, si) {
+      h += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (var c2 = 0; c2 < PR_COLS; c2++) {
+        if (!prStatCol(c2)) { h += '<td class="grc grx"></td>'; continue; }
+        h += '<td class="grc grv' + (prIsZ(c2) ? ' grz' : '') + '">' + d[1][c2] + '</td>';
+      }
+      h += '</tr>';
+      hl += '<tr class="suml"><td class="summ" colspan="2">' + d[0] + '</td></tr>';
+    });
+    return { h: h, l: hl };
+  }
+  function prSelData() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem('ssq_tpselprime') || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ c: [] }, { c: [] }, { c: [] }] };
+    v.rows.forEach(function (x) { if (!x.c) x.c = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function prSelSave(v) { try { localStorage.setItem('ssq_tpselprime', JSON.stringify(v)); } catch (e) { } }
+  function prCols() {
+    return '<col style="width:' + PR_XW + 'px"><col style="width:' + PR_XB + 'px">' +
+      new Array(34).join('<col style="width:' + PR_NW + 'px">');
+  }
+  function prSelGrid(W, v) {
+    v = v || prSelData();
+    var out = '<table class="gtb gtbror gtbpro" style="width:' + W + 'px"><colgroup>' + prCols() + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="grsr' + (ri === v.act ? ' act' : '') + '" data-ptr="' + ri + '">';
+      out += '<td class="grsb" colspan="2"></td>';
+      for (var c = 2; c <= 34; c++) {
+        out += '<td class="grsc gpsc' + (prIsZ(c) ? ' grz' : '') + (row.c.indexOf(c) >= 0 ? ' on' : '') +
+          '" data-pc="' + c + '"><i>' + prNoOfCol(c) + '</i></td>';
+      }
+      out += '</tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function prSelLabels(FW, v) {
+    v = v || prSelData();
+    var out = '<table class="gtb gtb2 gtbrol" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="grsl' + (ri === v.act ? ' act' : '') + '" data-ptr="' + ri + '">' +
+        '<td class="grlb" colspan="2"><i class="grlp"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function prSelBar(v) {
+    v = v || prSelData();
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBP_ADD()">添加预选</button>' +
+      '<button onclick="TBP_DEL()">删除</button>' +
+      '<button onclick="TBP_UP()">上移</button>' +
+      '<button onclick="TBP_DOWN()">下移</button>' +
+      '<button onclick="TBP_CLR()">清空</button>' +
+      '<button onclick="TBP_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  function prRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+  window.TBP_ADD = function () {
+    var v = prSelData();
+    if (v.rows.length >= 5) { toast('最多 5 行预选'); return; }
+    v.rows.push({ c: [] }); v.act = v.rows.length - 1; prSelSave(v); prRe();
+  };
+  window.TBP_DEL = function () {
+    var v = prSelData();
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    prSelSave(v); prRe();
+  };
+  window.TBP_UP = function () {
+    var v = prSelData();
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); prSelSave(v); prRe();
+  };
+  window.TBP_DOWN = function () {
+    var v = prSelData();
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); prSelSave(v); prRe();
+  };
+  window.TBP_CLR = function () {
+    var v = prSelData();
+    v.rows[v.act].c = []; prSelSave(v); prRe();
+    toast('已清空当前选号行');
+  };
+  window.TBP_FOLD = function () {
+    var v = prSelData();
+    v.fold = v.fold ? 0 : 1; prSelSave(v); prRe();
+  };
+  (function () {
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var cell = t.closest('#view .gtbpro td[data-pc]');
+      if (cell) {
+        var row = cell.closest('tr[data-ptr]'), c = +cell.getAttribute('data-pc');
+        var v = prSelData();
+        if (row) {
+          var r2 = +row.getAttribute('data-ptr');
+          if (r2 === v.act) {
+            var arr = v.rows[v.act].c, k = arr.indexOf(c);
+            if (k >= 0) arr.splice(k, 1); else arr.push(c);
+            prSelSave(v); prRe(); return;
+          }
+          v.act = r2; prSelSave(v); prRe(); return;
+        }
+        return;
+      }
+      var lab2 = t.closest('#view .gtbrol tr[data-ptr]');
+      if (lab2) {
+        var v3 = prSelData();
+        v3.act = +lab2.getAttribute('data-ptr');
+        prSelSave(v3); prRe();
+      }
+    });
+  })();
+  function primeTrend() {
+    var rows = trendRows(), n = rows.length, i, k, j;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var lastNo = [], mv = {};
+    for (i = 0; i <= 33; i++) lastNo[i] = -1;
+    for (i = 0; i < ALL.length; i++) {
+      var dd = ALL[i];
+      if (i >= off) {
+        var o = { miss: [], hit: {} };
+        for (k = 1; k <= 33; k++) o.miss[k] = (lastNo[k] < 0) ? (i + 1) : (i - lastNo[k]);
+        for (k = 0; k < dd[2].length; k++) o.hit[dd[2][k]] = 1;
+        mv[i] = o;
+      }
+      for (k = 0; k < dd[2].length; k++) lastNo[dd[2][k]] = i;
+    }
+    var FW = TB_LW + TB_WW;
+    var W = PR_XW + PR_XB + 33 * PR_NW;
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtbroad gtbprime" style="width:' + W + 'px"><colgroup>' + prCols() + '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h" colspan="2">开奖号码</th>' +
+      '<th class="g-h zline pzq" colspan="12">质数区</th>' +
+      '<th class="g-h zline hzq" colspan="21">合数区</th></tr>' +
+      '<tr class="gh2"><th class="ogx">红球</th><th class="ogb">蓝球</th>' +
+      '<th class="zline pzq2" colspan="6">质数左区</th><th class="pzq2" colspan="6">质数右区</th>' +
+      '<th class="zline hzq2" colspan="10">合数左区</th><th class="hzq2" colspan="11">合数右区</th></tr>' +
+      '<tr class="gh3"><th class="ogx ghx"></th><th class="ogb ghb"></th>';
+    for (i = 0; i < 33; i++) {
+      htop += '<th' + (prIsZ(i + 2) ? ' class="zline"' : '') + '>' + pad(PR_SEQ[i]) + '</th>';
+    }
+    htop += '</tr></thead><tbody>';
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var ai = off + i, ov = mv[ai], row = rows[i];
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(row); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + row[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      var reds = row[2].slice().sort(function (a, b2) { return a - b2; });
+      h += '<td class="c ogx">';
+      for (k = 0; k < 6; k++) h += '<b class="xb">' + pad(reds[k]) + '</b>';
+      h += '</td><td class="c ogb"><b class="xbb">' + pad(row[3]) + '</b></td>';
+      for (j = 0; j < 33; j++) {
+        var num = PR_SEQ[j], zl = (prIsZ(j + 2) ? ' grz' : '');
+        h += ov.hit[num]
+          ? '<td class="grc' + zl + '"><b class="grk">' + pad(num) + '</b></td>'
+          : '<td class="grc' + zl + '"><i class="om">' + ov.miss[num] + '</i></td>';
+      }
+      h += '</tr>';
+    }
+    var sm = prSumRows(rows, n, ALL), sv = prSelData();
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:72px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:72px">星期</th></tr></thead>' +
+      '<tbody>' + hf + sm.l + '</tbody></table>' +
+      (sv.fold ? '' : prSelLabels(FW, sv)) + '</div>';
+    // v1489：期数统一成「N期 ▾」下拉，与宽表其余页一致；档位仍是 30 / 50 / 100
+    var tnCur = state.trendN || 30;
+    var out = '<div class="trend-tools tp-row" style="margin-bottom:8px"><span class="tt-lab">期数</span>' +
+      '<div class="tpdropw tpd-l">' +
+      '<button class="pill tpdrop-b on" onclick="TB_TP_TOGGLE(event)">' + tnCur + '期' +
+      '<svg class="tpdrop-i" viewBox="0 0 24 24"><path d="M8 11l4 4 4-4"/></svg></button>' +
+      '<div class="tpdrop" id="tpDrop">' +
+      [30, 50, 100].map(function (n) {
+        return '<button class="tpdrop-o' + (tnCur === n ? ' on' : '') + '" onclick="WKN(' + n + ')">' + n + ' 期</button>';
+      }).join('') +
+      '</div></div></div>';
+    out += '<div class="gtbsw">' + hfix + htop + h + sm.h + '</tbody></table>' +
+      (sv.fold ? '' : prSelGrid(W, sv)) + '</div></div></div>';
+    out += prSelBar(sv);
+    out += '<div class="legend"><span><i style="background:#e5484d"></i>本期开出的号</span>' +
+      '<span><i style="background:#f0d9a8"></i>质数区 · 12 个</span>' +
+      '<span><i style="background:#cfe1f7"></i>合数区 · 21 个</span>' +
+      '<span>格内数字 = 遗漏期数</span></div>';
+    return out;
+  }
+
+  // ---------------------------------------------- v1480：数值分布大宽表引擎（AC值 / 跨度走势共用）
+  var NVP = { key: '' };
+  function dZone(d) {
+    var a = 0, b = 0, c = 0, i, n;
+    for (i = 0; i < d[2].length; i++) { n = d[2][i]; if (n <= 11) a++; else if (n <= 22) b++; else c++; }
+    return a + ':' + b + ':' + c;
+  }
+  function dConn(d) {
+    var r = d[2].slice().sort(function (x, y) { return x - y; }), g = 0, i;
+    for (i = 1; i < r.length; i++) {
+      if (r[i] - r[i - 1] === 1 && (i < 2 || r[i - 1] - r[i - 2] !== 1)) g++;
+    }
+    return g;
+  }
+  function dParity(d) {
+    var o = 0, i;
+    for (i = 0; i < d[2].length; i++) if (d[2][i] % 2) o++;
+    return o + ':' + (6 - o);
+  }
+  function isPrimeN(v) {
+    if (v < 2) return false;
+    for (var i = 2; i * i <= v; i++) if (v % i === 0) return false;
+    return true;
+  }
+  function nvData(key) {
+    var K = 'ssq_tpsel' + key, v = null;
+    try { v = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) v = { act: 0, fold: 0, rows: [{ c: [] }, { c: [] }, { c: [] }] };
+    v.rows.forEach(function (x) { if (!x.c) x.c = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function nvSave(key, v) { try { localStorage.setItem('ssq_tpsel' + key, JSON.stringify(v)); } catch (e) { } }
+  function nvModel(cfg) {
+    var m = [{ kind: 'ogx', w: 104 }, { kind: 'ogb', w: 26 }];
+    (cfg.nums || []).forEach(function (g, gi) {
+      g.items.forEach(function (n) { m.push({ kind: 'num', gi: gi, n: n, w: g.w, g: g, nk: (g.tail ? 'w' : 'n') + n, pad: g.tail ? String(n) : pad(n) }); });
+    });
+    (cfg.left || []).forEach(function (c) { m.push({ kind: 'left', w: c.w, c: c }); });
+    cfg.dist.seq.forEach(function (v, i) { m.push({ kind: 'dist', i: i, w: cfg.dist.w, nk: 'd' + i, pad: cfg.dist.pad(v) }); });
+    (cfg.groups || []).forEach(function (g, gi) {
+      g.items.forEach(function (it, ii) {
+        m.push({ kind: 'grp', gi: gi, ii: ii, w: g.w, g: g, it: it, pad: it.t,
+          nk: g.stat ? ('g' + gi + '_' + it.k) : '' });
+      });
+    });
+    (cfg.plain || []).forEach(function (c) { m.push({ kind: 'plain', w: c.w, c: c }); });
+    return m;
+  }
+  function nvSelGrid(cfg, model, W, v) {
+    var out = '<table class="gtb gtbror gtbnv" style="width:' + W + 'px"><colgroup>';
+    model.forEach(function (m) { out += '<col style="width:' + m.w + 'px">'; });
+    out += '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="grsr' + (ri === v.act ? ' act' : '') + '" data-ntr="' + ri + '">';
+      model.forEach(function (m) {
+        if (!m.nk) { out += '<td class="grsb"></td>'; return; }
+        out += '<td class="grsc' + (row.c.indexOf(m.nk) >= 0 ? ' on' : '') + '" data-nk="' + m.nk + '"><i>' + m.pad + '</i></td>';
+      });
+      out += '</tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function nvSelLabels(FW, v) {
+    var out = '<table class="gtb gtb2 gtbrol" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="grsl' + (ri === v.act ? ' act' : '') + '" data-ntr="' + ri + '">' +
+        '<td class="grlb" colspan="2"><i class="grlp"></i><span>选号</span></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function nvSelBar(v) {
+    return '<div class="bsbar rsbar">' +
+      '<button onclick="TBN_ADD()">添加预选</button>' +
+      '<button onclick="TBN_DEL()">删除</button>' +
+      '<button onclick="TBN_UP()">上移</button>' +
+      '<button onclick="TBN_DOWN()">下移</button>' +
+      '<button onclick="TBN_CLR()">清空</button>' +
+      '<button onclick="TBN_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
+      '</div>';
+  }
+  function nvRe() {
+    var key = NVP.key;
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+    NVP.key = key;
+  }
+  window.TBN_ADD = function () {
+    var v = nvData(NVP.key);
+    if (v.rows.length >= 5) { toast('最多 5 行预选'); return; }
+    v.rows.push({ c: [] }); v.act = v.rows.length - 1; nvSave(NVP.key, v); nvRe();
+  };
+  window.TBN_DEL = function () {
+    var v = nvData(NVP.key);
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    nvSave(NVP.key, v); nvRe();
+  };
+  window.TBN_UP = function () {
+    var v = nvData(NVP.key);
+    if (v.act <= 0) { toast('已经在最上面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act - 1; v.rows.splice(v.act, 0, t); nvSave(NVP.key, v); nvRe();
+  };
+  window.TBN_DOWN = function () {
+    var v = nvData(NVP.key);
+    if (v.act >= v.rows.length - 1) { toast('已经在最下面'); return; }
+    var t = v.rows.splice(v.act, 1)[0];
+    v.act = v.act + 1; v.rows.splice(v.act, 0, t); nvSave(NVP.key, v); nvRe();
+  };
+  window.TBN_CLR = function () {
+    var v = nvData(NVP.key);
+    v.rows[v.act].c = []; nvSave(NVP.key, v); nvRe();
+    toast('已清空当前选号行');
+  };
+  window.TBN_FOLD = function () {
+    var v = nvData(NVP.key);
+    v.fold = v.fold ? 0 : 1; nvSave(NVP.key, v); nvRe();
+  };
+  (function () {
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var cell = t.closest('#view .gtbnv td[data-nk]');
+      if (cell) {
+        var row = cell.closest('tr[data-ntr]'), c = String(cell.getAttribute('data-nk'));
+        var v = nvData(NVP.key);
+        if (row) {
+          var r2 = +row.getAttribute('data-ntr');
+          if (r2 === v.act) {
+            var arr = v.rows[v.act].c, k = arr.indexOf(c);
+            if (k >= 0) arr.splice(k, 1); else arr.push(c);
+            nvSave(NVP.key, v); nvRe(); return;
+          }
+          v.act = r2; nvSave(NVP.key, v); nvRe(); return;
+        }
+        return;
+      }
+      var lab = t.closest('#view .gtbrol tr[data-ntr]');
+      if (lab) {
+        var v3 = nvData(NVP.key);
+        v3.act = +lab.getAttribute('data-ntr');
+        nvSave(NVP.key, v3); nvRe();
+      }
+    });
+  })();
+  function nvCells(cfg, model) {
+    var out = [];
+    model.forEach(function (m, idx) {
+      if (m.kind === 'dist') {
+        out.push({ idx: idx, hit: function (d, v) { return cfg.dist.seq.indexOf(v) === m.i; } });
+      } else if (m.kind === 'grp' && m.g.stat) {
+        out.push({ idx: idx, hit: function (d, v) { return m.g.keyOf(d, v) === m.it.k; } });
+      } else if (m.kind === 'num') {
+        var tl = !!(m.g && m.g.tail);
+        out.push({
+          idx: idx, hit: function (d) {
+            var q;
+            if (tl) {
+              for (q = 0; q < d[2].length; q++) if (d[2][q] % 10 === m.n) return true;
+              return false;
+            }
+            return d[2].indexOf(m.n) >= 0;
+          }
+        });
+      }
+    });
+    return out;
+  }
+  function nvSumRows(cfg, model, rows, n, ALL) {
+    var cells = nvCells(cfg, model), L = cells.length, i, j;
+    var cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [], keys = [];
+    for (j = 0; j < L; j++) { cnt[j] = 0; maxM[j] = 0; maxR[j] = 0; curM[j] = 0; curR[j] = 0; keys.push(cells[j].idx); }
+    for (i = n - 1; i >= 0; i--) {
+      var d = rows[i], v = cfg.valOf ? cfg.valOf(d) : null;
+      for (j = 0; j < L; j++) {
+        if (cells[j].hit(d, v)) {
+          cnt[j]++; curR[j]++; if (curR[j] > maxR[j]) maxR[j] = curR[j];
+          if (curM[j] > maxM[j]) maxM[j] = curM[j];
+          curM[j] = 0;
+        } else {
+          curM[j]++; if (curM[j] > maxM[j]) maxM[j] = curM[j];
+          curR[j] = 0;
+        }
+      }
+    }
+    if (ALL && ALL.length) {
+      var ks = [], hm;
+      for (j = 1; j <= L; j++) ks.push(j);
+      hm = tbHistMissMany(ALL, ks, function (d) {
+        var vv = cfg.valOf ? cfg.valOf(d) : null, o = [], q;
+        for (q = 0; q < L; q++) if (cells[q].hit(d, vv)) o.push(q + 1);
+        return o;
+      });
+      for (j = 0; j < L; j++) { avg[j] = hm[j + 1].avg; maxM[j] = hm[j + 1].max; }
+    } else {
+      for (j = 0; j < L; j++) avg[j] = cnt[j] ? Math.floor((n - cnt[j]) / cnt[j] + 0.5) : n;
+    }
+    return { cnt: cnt, avg: avg, maxM: maxM, maxR: maxR, keys: keys };
+  }
+  function nvPage(cfg) {
+    NVP.key = cfg.key;
+    var model = nvModel(cfg), C = model.length;
+    var rows = trendRows(), n = rows.length, i, j;
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    var seq = cfg.dist.seq, dc = seq.length;
+    var lastD = [], lastG = [], lastN = {}, lastT = [];
+    for (j = 1; j <= 33; j++) lastN[j] = -1;
+    for (j = 0; j <= 9; j++) lastT[j] = -1;
+    for (j = 0; j < dc; j++) lastD[j] = -1;
+    (cfg.groups || []).forEach(function (g) {
+      var o = {}; g.items.forEach(function (it) { o[it.k] = -1; }); lastG.push(o);
+    });
+    var mv = {};
+    for (i = 0; i < ALL.length; i++) {
+      var dd = ALL[i], v = cfg.valOf ? cfg.valOf(dd) : null, di = seq.indexOf(v);
+      if (i >= off) {
+        var rec = { di: di, dmiss: [], gmiss: [], gk: [], nmiss: [], tmiss: [] };
+        for (j = 0; j < dc; j++) rec.dmiss[j] = (lastD[j] < 0) ? '—' : (i - lastD[j]);
+        for (j = 0; j <= 9; j++) rec.tmiss[j] = (lastT[j] < 0) ? (i + 1) : (i - lastT[j]);
+        (cfg.nums || []).forEach(function (g) {
+          var o = {};
+          g.items.forEach(function (n2) { o[n2] = (lastN[n2] < 0) ? (i + 1) : (i - lastN[n2]); });
+          rec.nmiss.push(o);
+        });
+        (cfg.groups || []).forEach(function (g, gj) {
+          var k = g.keyOf(dd, v), o = {};
+          g.items.forEach(function (it) { o[it.k] = (lastG[gj][it.k] < 0) ? (i + 1) : (i - lastG[gj][it.k]); });
+          rec.gmiss.push(o); rec.gk.push(k);
+        });
+        mv[i] = rec;
+      }
+      if (di >= 0) lastD[di] = i;
+      for (j = 0; j < dd[2].length; j++) { lastN[dd[2][j]] = i; lastT[dd[2][j] % 10] = i; }
+      (cfg.groups || []).forEach(function (g, gj) {
+        var k = g.keyOf(dd, v);
+        if (lastG[gj][k] !== undefined) lastG[gj][k] = i;
+      });
+    }
+    var cg = '', W = 0;
+    model.forEach(function (m) { cg += '<col style="width:' + m.w + 'px">'; W += m.w; });
+    var h = '', hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var ai = off + i, row = rows[i], rec = mv[ai];
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(row); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + row[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      var reds = row[2].slice().sort(function (a, b) { return a - b; });
+      h += '<td class="c ogx">';
+      for (j = 0; j < 6; j++) h += '<b class="xb">' + pad(reds[j]) + '</b>';
+      h += '</td><td class="c ogb"><b class="xbb">' + pad(row[3]) + '</b></td>';
+      (cfg.nums || []).forEach(function (g, gj) {
+        g.items.forEach(function (n2) {
+          if (g.tail) {
+            var tq = 0, q3;
+            for (q3 = 0; q3 < row[2].length; q3++) if (row[2][q3] % 10 === n2) tq++;
+            h += tq
+              ? '<td class="grc" data-nk="w' + n2 + '"><b class="grkb wtb">' + n2 + (tq > 1 ? '<sup>' + tq + '</sup>' : '') + '</b></td>'
+              : '<td class="grc" data-nk="w' + n2 + '"><i class="om">' + rec.tmiss[n2] + '</i></td>';
+            return;
+          }
+          var nc = 'grc' + (g.cls ? ' ' + g.cls : ''), rx2 = reds.indexOf(n2);
+          var nl = (g.ln && rx2 >= 0) ? ' data-ln="p' + rx2 + '"' : '';
+          h += (row[2].indexOf(n2) >= 0)
+            ? '<td class="' + nc + '"' + nl + ' data-nk="n' + n2 + '"><b class="grk">' + pad(n2) + '</b></td>'
+            : '<td class="' + nc + '" data-nk="n' + n2 + '"><i class="om">' + rec.nmiss[gj][n2] + '</i></td>';
+        });
+      });
+      (cfg.left || []).forEach(function (c) {
+        h += '<td class="grc gzs' + (c.z ? ' grz' : '') + '">' + c.html(row, ai, ALL) + '</td>';
+      });
+      for (j = 0; j < dc; j++) {
+        h += (rec.di === j)
+          ? '<td class="grc" data-nk="d' + j + '" data-ln="' + (cfg.dist.ln || 'x') + '"><b class="' + (cfg.dist.ball || 'grk') + '">' + cfg.dist.pad(seq[j]) + '</b></td>'
+          : '<td class="grc" data-nk="d' + j + '"><i class="om">' + rec.dmiss[j] + '</i></td>';
+      }
+      (cfg.groups || []).forEach(function (g, gj) {
+        var k = rec.gk[gj];
+        g.items.forEach(function (it) {
+          var nk = (g.stat ? (' data-nk="g' + gj + '_' + it.k + '"') : '');
+          var nlk = (g.items.length >= 5) ? (' data-ln="' + (g.lnk || ('g' + gj)) + '"') : '';
+          h += (k === it.k)
+            ? '<td class="grc"' + nk + nlk + '><b class="' + (g.ball ? 'grk' : (it.tone || 'gry')) + '">' + it.t + '</b></td>'
+            : '<td class="grc"' + nk + '><i class="om">' + rec.gmiss[gj][it.k] + '</i></td>';
+        });
+      });
+      (cfg.plain || []).forEach(function (c) { h += '<td class="grc gzs">' + c.html(row, ai, ALL) + '</td>'; });
+      h += '</tr>';
+    }
+    var sm = nvSumRows(cfg, model, rows, n, ALL), CPOS = [];
+    sm.keys.forEach(function (k, i) { CPOS[k] = i; });
+    function sumRow(arr, si) {
+      var s = '';
+      model.forEach(function (m, idx) {
+        s += (CPOS[idx] !== undefined)
+          ? '<td class="grc grv">' + arr[CPOS[idx]] + '</td>'
+          : '<td class="grc grx"></td>';
+      });
+      return '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">' + s + '</tr>';
+    }
+    var hsum = sumRow(sm.cnt, 0) + sumRow(sm.avg, 1) + sumRow(sm.maxM, 2) + sumRow(sm.maxR, 3);
+    var hl = '<tr class="suml"><td class="summ" colspan="2">出现次数</td></tr>' +
+      '<tr class="suml"><td class="summ" colspan="2">平均遗漏</td></tr>' +
+      '<tr class="suml"><td class="summ" colspan="2">最大遗漏</td></tr>' +
+      '<tr class="suml"><td class="summ" colspan="2">最大连出</td></tr>';
+    var FW = TB_LW + TB_WW, sv = nvData(cfg.key), HH = cfg.headH || 44;
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:' + HH + 'px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:' + HH + 'px">星期</th></tr></thead>' +
+      '<tbody>' + hf + hl + '</tbody></table>' +
+      (sv.fold ? '' : nvSelLabels(FW, sv)) + '</div>';
+    // v1487：期数改成「N期 ▾」下拉，和参照页一致；档位仍是 30 / 50 / 100
+    var curN = state.trendN || 30;
+    var out = '<div class="trend-tools tp-row" style="margin-bottom:8px"><span class="tt-lab">期数</span>' +
+      '<div class="tpdropw tpd-l">' +
+      '<button class="pill tpdrop-b on" onclick="TB_TP_TOGGLE(event)">' + curN + '期' +
+      '<svg class="tpdrop-i" viewBox="0 0 24 24"><path d="M8 11l4 4 4-4"/></svg></button>' +
+      '<div class="tpdrop" id="tpDrop">' +
+      [30, 50, 100].map(function (n) {
+        return '<button class="tpdrop-o' + (curN === n ? ' on' : '') + '" onclick="WKN(' + n + ')">' + n + ' 期</button>';
+      }).join('') +
+      '</div></div></div>';
+    out += '<div class="gtbsw">' + hfix +
+      '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb gtbroad gtbnvt" style="width:' + W + 'px"><colgroup>' + cg + '</colgroup><thead>' +
+      '<tr class="gh">' + cfg.head1 + '</tr><tr class="gh2">' + cfg.head2 + '</tr></thead><tbody>' +
+      h + hsum + '</tbody></table>' +
+      (sv.fold ? '' : nvSelGrid(cfg, model, W, sv)) + '</div></div></div>';
+    out += nvSelBar(sv);
+    out += '<div class="legend">' + cfg.legend + '</div>';
+    return out;
+  }
+  function acTrend() {
+    var heads = '', i;
+    for (i = 0; i <= 10; i++) heads += '<th' + (i === 0 ? ' class="zline"' : '') + '>' + i + '</th>';
+    return nvPage({
+      key: 'ac',
+      valOf: function (d) { return dAC(d); },
+      dist: { seq: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], w: 34, pad: function (v) { return String(v); } },
+      left: [
+        { w: 44, html: function (d) { return dSum(d); } },
+        { w: 40, z: 1, html: function (d) { return dSpan(d); } },
+        { w: 36, html: function (d) { return dConn(d); } },
+        { w: 58, html: function (d) { return dZone(d); } },
+        { w: 46, html: function (d) { return dParity(d); } },
+        { w: 40, z: 1, html: function (d) { return dAC(d); } }
+      ],
+      groups: [
+        { w: 30, stat: 1, items: [{ t: '奇', k: 1, tone: 'gry' }, { t: '偶', k: 0, tone: 'grb' }], keyOf: function (d, v) { return v % 2; } },
+        { w: 30, stat: 1, items: [{ t: '大', k: 1, tone: 'gry' }, { t: '小', k: 0, tone: 'grb' }], keyOf: function (d, v) { return v >= 6 ? 1 : 0; } },
+        { w: 30, stat: 1, items: [{ t: '质', k: 1, tone: 'gry' }, { t: '合', k: 0, tone: 'grb' }], keyOf: function (d, v) { return isPrimeN(v) ? 1 : 0; } },
+        { w: 30, stat: 1, items: [{ t: '0', k: 0, tone: 'gry' }, { t: '1', k: 1, tone: 'gry' }, { t: '2', k: 2, tone: 'gry' }], keyOf: function (d, v) { return v % 3; } }
+      ],
+      head1: '<th class="g-h" colspan="2">开奖号码</th>' +
+        '<th class="g-h zline" colspan="5">红球分析</th>' +
+        '<th class="g-h zline" rowspan="2">AC值</th>' +
+        '<th class="g-h zline" colspan="11">AC值走势</th>' +
+        '<th class="g-h zline" colspan="9">AC值分析</th>',
+      head2: '<th class="ogx">红球</th><th class="ogb">蓝球</th>' +
+        '<th class="zline">和值</th><th>跨度</th><th>连号</th><th>区间比</th><th>奇偶比</th>' +
+        heads +
+        '<th class="zline">奇</th><th>偶</th><th>大</th><th>小</th><th>质</th><th>合</th>' +
+        '<th class="zline">0</th><th>1</th><th>2</th>',
+      legend: '<span><i style="background:#e5484d"></i>本期 AC 值</span>' +
+        '<span>AC 值范围 0–10</span><span>格内数字 = 遗漏期数</span>'
+    });
+  }
+  function spanTrend() {
+    var seq = [], heads = '', i;
+    for (i = 5; i <= 32; i++) { seq.push(i); heads += '<th' + (i === 5 ? ' class="zline"' : '') + '>' + pad(i) + '</th>'; }
+    return nvPage({
+      key: 'span',
+      valOf: function (d) { return dSpan(d); },
+      dist: { seq: seq, w: 34, pad: function (v) { return pad(v); } },
+      left: [{ w: 40, z: 1, html: function (d) { return dSpan(d); } }],
+      groups: [
+        { w: 30, stat: 1, items: [{ t: '奇', k: 1, tone: 'gry' }, { t: '偶', k: 0, tone: 'grb' }], keyOf: function (d, v) { return v % 2; } },
+        { w: 30, stat: 1, items: [{ t: '大', k: 1, tone: 'gry' }, { t: '小', k: 0, tone: 'grb' }], keyOf: function (d, v) { return v >= 19 ? 1 : 0; } },
+        { w: 30, stat: 1, items: [{ t: '质', k: 1, tone: 'gry' }, { t: '合', k: 0, tone: 'grb' }], keyOf: function (d, v) { return isPrimeN(v) ? 1 : 0; } }
+      ],
+      plain: [{
+        w: 34, html: function (d, ai, ALL) { return ai > 0 ? Math.abs(dSpan(d) - dSpan(ALL[ai - 1])) : '—'; }
+      }],
+      head1: '<th class="g-h" colspan="2">开奖号码</th>' +
+        '<th class="g-h zline" rowspan="2">跨度</th>' +
+        '<th class="g-h zline" colspan="28">跨度走势分布</th>' +
+        '<th class="g-h zline" colspan="7">跨度形态</th>',
+      head2: '<th class="ogx">红球</th><th class="ogb">蓝球</th>' + heads +
+        '<th class="zline">奇</th><th>偶</th><th>大</th><th>小</th><th>质</th><th>合</th><th class="zline">振幅</th>',
+      legend: '<span><i style="background:#e5484d"></i>本期跨度</span>' +
+        '<span>跨度 = 最大号 − 最小号，5–32</span><span>格内数字 = 遗漏期数</span>'
+    });
+  }
+
+  function headTrend() {
+    var h2 = '', i;
+    var SEG = [[1, 11, 'rhd'], [12, 22, 'rmd'], [23, 33, 'rtt']];
+    SEG.forEach(function (s, si) {
+      for (i = s[0]; i <= s[1]; i++) h2 += '<th' + (si && i === s[0] ? ' class="zline"' : '') + '>' + pad(i) + '</th>';
+    });
+    var nums = SEG.map(function (s) {
+      var it = [], k;
+      for (k = s[0]; k <= s[1]; k++) it.push(k);
+      return { w: 34, cls: s[2], ln: 1, items: it };
+    });
+    return nvPage({
+      key: 'head',
+      nums: nums,
+      dist: { seq: [], w: 0, pad: function (v) { return ''; } },
+      head1: '<th class="g-h" colspan="2">开奖号码</th>' +
+        '<th class="g-h zline" colspan="11">红球头号 01–11</th>' +
+        '<th class="g-h" colspan="11">中间号 12–22</th>' +
+        '<th class="g-h zline" colspan="11">红球尾号 23–33</th>',
+      head2: '<th class="ogx">红球</th><th class="ogb">蓝球</th>' + h2,
+      legend: '<span><i style="background:#e5484d"></i>本期开出的红球</span>' +
+        '<span>头号 01–11 / 中间 12–22 / 尾号 23–33，橙底一段是中间号</span>' +
+        '<span>格内数字 = 遗漏期数</span>'
+    });
+  }
+  function bwtTrend() {
+    var seq = [], h2 = '', i;
+    for (i = 0; i <= 9; i++) { seq.push(i); h2 += '<th' + (i === 0 ? ' class="zline"' : '') + '>' + i + '</th>'; }
+    return nvPage({
+      key: 'bluetail',
+      valOf: function (d) { return d[3] % 10; },
+      dist: { seq: seq, w: 34, pad: function (v) { return String(v); }, ball: 'grkb', ln: 'bb' },
+      groups: [
+        { w: 30, stat: 1, items: [{ t: '奇', k: 1, tone: 'grbp' }, { t: '偶', k: 0, tone: 'grbp' }], keyOf: function (d, v) { return v % 2; } },
+        { w: 30, stat: 1, items: [{ t: '大', k: 1, tone: 'grbp' }, { t: '小', k: 0, tone: 'grbp' }], keyOf: function (d, v) { return v >= 5 ? 1 : 0; } },
+        { w: 30, stat: 1, items: [{ t: '质', k: 1, tone: 'grbp' }, { t: '合', k: 0, tone: 'grbp' }], keyOf: function (d, v) { return isPrimeN(v) ? 1 : 0; } },
+        { w: 32, stat: 1, items: [{ t: '0路', k: 0, tone: 'grbp' }, { t: '1路', k: 1, tone: 'grbp' }, { t: '2路', k: 2, tone: 'grbp' }], keyOf: function (d, v) { return v % 3; } }
+      ],
+      head1: '<th class="g-h" colspan="2">开奖号码</th>' +
+        '<th class="g-h zline" colspan="10">蓝球尾数分布</th>' +
+        '<th class="g-h zline bwg" colspan="9">蓝球尾数属性分布</th>',
+      head2: '<th class="ogx">红球</th><th class="ogb">蓝球</th>' + h2 +
+        '<th class="zline">奇</th><th>偶</th><th class="zline">大</th><th>小</th>' +
+        '<th class="zline">质</th><th>合</th><th class="zline">0路</th><th>1路</th><th>2路</th>',
+      legend: '<span><i style="background:#2f6fed"></i>本期蓝球尾数</span>' +
+        '<span>尾数 0–9；属性段看奇偶 / 大小（尾数 ≥5 为大）/ 质合 / 012 路</span>' +
+        '<span>格内数字 = 遗漏期数</span>'
+    });
+  }
+  var WX_SET = [[9, 10, 21, 22, 33], [3, 4, 15, 16, 27, 28], [1, 12, 13, 24, 25], [6, 7, 18, 19, 30, 31], [2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32]];
+  var WX_TXT = ['金', '木', '水', '火', '土'], WX_KY = ['j', 'm', 's', 'h', 't'];
+  function wxIdx(n) {
+    for (var q = 0; q < 5; q++) if (WX_SET[q].indexOf(n) >= 0) return q;
+    return 4;
+  }
+  function wxPos(d, gi) {
+    var r = d[2], s6 = (r[0] <= r[5]) ? r : r.slice().sort(function (a, b) { return a - b; });
+    return s6[gi];
+  }
+  function wxTrend() {
+    var POS = ['红一', '红二', '红三', '红四', '红五', '红六'];
+    var h1 = '', h2 = '', groups = [];
+    POS.forEach(function (pz, gi) {
+      h1 += '<th class="g-h' + (gi ? '' : ' zline') + '" colspan="5">' + pz + '</th>';
+      WX_TXT.forEach(function (t, ti) { h2 += '<th' + (ti ? '' : ' class="zline"') + '>' + t + '</th>'; });
+      groups.push({
+        w: 34, stat: 1,
+        items: WX_TXT.map(function (t, ti) { return { t: t, k: WX_KY[ti], tone: 'wxq wxq-' + WX_KY[ti] }; }),
+        keyOf: function (d) { return WX_KY[wxIdx(wxPos(d, gi))]; }
+      });
+    });
+    return nvPage({
+      key: 'wx',
+      dist: { seq: [], w: 0, pad: function (v) { return ''; } },
+      groups: groups,
+      head1: '<th class="g-h" colspan="2">开奖号码</th>' + h1,
+      head2: '<th class="ogx">红球</th><th class="ogb">蓝球</th>' + h2,
+      legend: '<span><i style="background:#e5484d"></i>本期开出的红球</span>' +
+        '<span><i style="background:#a97a17"></i>金 09 10 21 22 33</span>' +
+        '<span><i style="background:#2f8f5b"></i>木 03 04 15 16 27 28</span>' +
+        '<span><i style="background:#2f6fed"></i>水 01 12 13 24 25</span>' +
+        '<span><i style="background:#dd2229"></i>火 06 07 18 19 30 31</span>' +
+        '<span><i style="background:#8a6134"></i>土 02 05 08 11 14 17 20 23 26 29 32</span>' +
+        '<span>红一–红六 = 每期红球升序第 1–6 位；每个位置一条连线；格内数字 = 遗漏期数</span>'
+    });
+  }
+  function wtTrend() {
+    function tailCnt(d) {
+      var s = {}, c = 0, i, t;
+      for (i = 0; i < d[2].length; i++) s[d[2][i] % 10] = 1;
+      for (t = 0; t <= 9; t++) if (s[t]) c++;
+      return c;
+    }
+    var nums = [], tails = [], t, n, q;
+    for (t = 0; t <= 9; t++) tails.push(t);
+    nums.push({ w: 26, items: tails, tail: 1 });
+    var h1 = '<th class="g-h zline" colspan="10">尾数分布</th>';
+    var h2 = '<th class="zline">0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th>';
+    for (t = 0; t <= 9; t++) {
+      var items = [];
+      for (n = 1; n <= 33; n++) if (n % 10 === t) items.push(n);
+      nums.push({ w: 34, items: items });
+      h1 += '<th class="g-h zline" colspan="' + items.length + '">尾数' + t + '</th>';
+      for (q = 0; q < items.length; q++) h2 += '<th class="' + (q === 0 ? 'zline' : '') + '">' + pad(items[q]) + '</th>';
+    }
+    h2 += '<th class="zline">2</th><th>3</th><th>4</th><th>5</th><th>6</th>';
+    return nvPage({
+      key: 'tail',
+      valOf: tailCnt,
+      dist: { seq: [2, 3, 4, 5, 6], w: 34, pad: function (v) { return String(v); } },
+      nums: nums,
+      left: [
+        { w: 44, html: function (dd, ai) { return '<i class="sn">' + (ai + 1) + '</i>'; } },
+        { w: 34, z: 1, html: function (d) { return tailCnt(d); } }
+      ],
+      head1: '<th class="g-h" colspan="2">开奖号码</th>' + h1 +
+        '<th class="g-h zline" rowspan="2">序号</th>' +
+        '<th class="g-h zline" rowspan="2">尾数个数</th>' +
+        '<th class="g-h zline" colspan="5">尾数个数分布</th>',
+      head2: '<th class="ogx">红球</th><th class="ogb">蓝球</th>' + h2,
+      legend: '<span><i style="background:#2f6fed"></i>尾数命中（右上角小字 = 本期该尾出现几个）</span>' +
+        '<span>尾数 0–9 之后按组排号码，格内数字 = 遗漏期数</span>' +
+        '<span>尾数个数 = 本期 6 个红球的尾数种类数（2–6）</span>'
+    });
+  }
+  function zoneTrend() {
+    function cntZone(d, lo, hi) {
+      var c = 0, i, n;
+      for (i = 0; i < d[2].length; i++) { n = d[2][i]; if (n >= lo && n <= hi) c++; }
+      return c;
+    }
+    function numsOf(d, lo, hi) {
+      var r = d[2].slice().sort(function (a, b) { return a - b; }), o = [], i;
+      for (i = 0; i < r.length; i++) if (r[i] >= lo && r[i] <= hi) o.push(pad(r[i]));
+      return o.join(' ');
+    }
+    function items7() {
+      var a = [], k;
+      for (k = 0; k <= 6; k++) a.push({ t: String(k), k: k });
+      return a;
+    }
+    return nvPage({
+      key: 'zone',
+      dist: { seq: [], w: 0, pad: function (v) { return String(v); } },
+      left: [
+        { w: 114, z: 1, html: function (d) { return numsOf(d, 1, 11); } },
+        { w: 114, z: 1, html: function (d) { return numsOf(d, 12, 22); } },
+        { w: 114, z: 1, html: function (d) { return numsOf(d, 23, 33); } }
+      ],
+      groups: [
+        { w: 34, stat: 1, ball: 1, items: items7(), keyOf: function (d) { return cntZone(d, 1, 11); } },
+        { w: 34, stat: 1, ball: 1, items: items7(), keyOf: function (d) { return cntZone(d, 12, 22); } },
+        { w: 34, stat: 1, ball: 1, items: items7(), keyOf: function (d) { return cntZone(d, 23, 33); } }
+      ],
+      plain: [
+        { w: 58, html: function (d) { return cntZone(d, 1, 11) + ':' + cntZone(d, 12, 22) + ':' + cntZone(d, 23, 33); } },
+        { w: 46, html: function (d) { return dParity(d); } }
+      ],
+      head1: '<th class="g-h" colspan="2">开奖号码</th>' +
+        '<th class="g-h zline" colspan="3">红球号码（小大顺序）</th>' +
+        '<th class="g-h zline" colspan="7">一区个数</th>' +
+        '<th class="g-h zline" colspan="7">二区个数</th>' +
+        '<th class="g-h zline" colspan="7">三区个数</th>' +
+        '<th class="g-h zline" colspan="1" rowspan="2">三区比</th>' +
+        '<th class="g-h zline" colspan="1" rowspan="2">奇偶比</th>',
+      head2: '<th class="ogx">红球</th><th class="ogb">蓝球</th>' +
+        '<th class="zline">一区 01–11</th><th class="zline">二区 12–22</th><th class="zline">三区 23–33</th>' +
+        '<th class="zline">0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th>' +
+        '<th class="zline">0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th>' +
+        '<th class="zline">0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th>',
+      legend: '<span><i style="background:#e5484d"></i>当期该区开出个数</span>' +
+        '<span>一区 01–11 · 二区 12–22 · 三区 23–33</span><span>格内数字 = 遗漏期数</span>'
+    });
+  }
+
+  // v1481：遗漏三页共用 —— 红球 / 蓝球 / 和值档，一行一个「样本」，列是同一套指标
+  var SUMBAN = [[21, 60], [61, 70], [71, 80], [81, 90], [91, 100], [101, 110], [111, 120], [121, 130], [131, 140], [141, 150], [151, 183]];
+  var SUMCOMB = null;
+  function sumComb6() {
+    if (SUMCOMB) return SUMCOMB;
+    var dp = [], n, k, s, prev, cur, key;
+    dp[0] = { 0: 1 };
+    for (n = 1; n <= 33; n++) {
+      for (k = Math.min(n, 6); k >= 1; k--) {
+        cur = dp[k] || (dp[k] = {});
+        prev = dp[k - 1] || {};
+        for (key in prev) {
+          s = (+key) + n;
+          cur[s] = (cur[s] || 0) + prev[key];
+        }
+      }
+    }
+    var total = 0, out = dp[6] || {}, q;
+    for (q in out) total += out[q];
+    SUMCOMB = { m: out, total: total };
+    return SUMCOMB;
+  }
+  // v1495：遗漏页的样本定义（红球 / 蓝球 / 和值档 / 大小比 / 奇偶比 / 跨度 / 质合比）
+  function cmbN(n, k) {
+    if (k < 0 || k > n) return 0;
+    var r = 1, i;
+    for (i = 1; i <= k; i++) r = r * (n - k + i) / i;
+    return Math.round(r);
+  }
+  function zhPrime(n) { return n === 1 || isPrimeN(n); }
+  function missDefs(kind) {
+    var defs = [], q, C6 = 1107568;   // C(33,6)
+    var RATIO = {
+      dxb: {
+        first: '大小比', n1: 17, n2: 16,
+        hitN: function (d) { var c = 0, i; for (i = 0; i < 6; i++) if (d[2][i] >= 17) c++; return c; },
+        unit: '大小比（大 17–33 共 17 个，小 01–16 共 16 个；理论概率按组合数占比，循环周期 = 1/p）'
+      },
+      job: {
+        first: '奇偶比', n1: 17, n2: 16,
+        hitN: function (d) { var c = 0, i; for (i = 0; i < 6; i++) if (d[2][i] % 2) c++; return c; },
+        unit: '奇偶比（奇 17 个，偶 16 个；理论概率按组合数占比）'
+      },
+      zhb: {
+        first: '质合比', n1: 12, n2: 21,
+        hitN: function (d) { var c = 0, i; for (i = 0; i < 6; i++) if (zhPrime(d[2][i])) c++; return c; },
+        unit: '质合比（质 12 个：01 02 03 05 07 11 13 17 19 23 29 31，合 21 个；理论概率按组合数占比）'
+      }
+    };
+    if (kind === 'blue') {
+      for (q = 1; q <= 16; q++) defs.push({ t: pad(q), p: 1 / 16, hit: (function (nn) { return function (d) { return d[3] === nn; }; })(q) });
+      return { defs: defs, first: '蓝球', unit: '蓝球（16 个号，每号理论概率 1/16）' };
+    }
+    if (kind === 'sum') {
+      var sc = sumComb6();
+      SUMBAN.forEach(function (bn) {
+        var c = 0, s2;
+        for (s2 = bn[0]; s2 <= bn[1]; s2++) c += (sc.m[s2] || 0);
+        defs.push({
+          t: bn[0] + '-' + bn[1], p: c / sc.total,
+          hit: (function (lo, hi) { return function (d) { var v = dSum(d); return v >= lo && v <= hi; }; })(bn[0], bn[1])
+        });
+      });
+      return { defs: defs, first: '和值', unit: '和值 11 档（21–60 到 151–183，理论概率按各档号码组合数占比）' };
+    }
+    if (kind === 'kdyl') {
+      for (q = 5; q <= 32; q++) dSpanDef(defs, q, C6);
+      return { defs: defs, first: '跨度', unit: '跨度 05–32（跨度 = 最大号 − 最小号，理论概率按组合数占比；05 / 06 历史上没开出过）' };
+    }
+    if (RATIO[kind]) {
+      var rg = RATIO[kind], k, p;
+      for (k = 6; k >= 0; k--) {
+        p = cmbN(rg.n1, k) * cmbN(rg.n2, 6 - k) / C6;
+        defs.push({ t: k + ':' + (6 - k), p: p, hit: (function (kk, fn) { return function (d) { return fn(d) === kk; }; })(k, rg.hitN) });
+      }
+      return { defs: defs, first: rg.first, unit: rg.unit };
+    }
+    for (q = 1; q <= 33; q++) defs.push({ t: pad(q), p: 6 / 33, hit: (function (nn) { return function (d) { return d[2].indexOf(nn) >= 0; }; })(q) });
+    return { defs: defs, first: '红球', unit: '红球（33 个号，每号理论概率 6/33）' };
+  }
+  // 跨度 s：最小号 a 可取 1..33-s，中间 4 个号从 s-1 个号里选
+  function dSpanDef(defs, s, C6) {
+    var cnt = (33 - s) * cmbN(s - 1, 4);
+    defs.push({ t: String(s), p: cnt / C6, hit: (function (ss) { return function (d) { return dSpan(d) === ss; }; })(s) });
+  }
+  function missGrid(kind) {
+    var ALL = (D && D.all && D.all.length) ? D.all : [];
+    var nAll = ALL.length, i, j, q;
+    var winN = state.missN ? Math.min(state.missN, nAll) : nAll;
+    var from = nAll - winN;
+    var MD = missDefs(kind);
+    var defs = MD.defs, first = MD.first, unit = MD.unit;
+    var L = defs.length, st = [];
+    for (q = 0; q < L; q++) {
+      st.push({ cntA: 0, cntW: 0, pairA: 0, pairW: 0, miss: 0, prevMiss: 0, maxMissA: 0, maxMissW: 0,
+        run: 0, prevRun: 0, maxRun: 0, runW: 0, maxRunW: 0, prevHit: 0, prevHitW: 0,
+        lastRunEnd: -1, gapCur: 0, gapMax: 0 });
+    }
+    for (i = 0; i < nAll; i++) {
+      var d = ALL[i];
+      for (j = 0; j < L; j++) {
+        var s2 = st[j], hh = defs[j].hit(d);
+        if (hh) {
+          s2.cntA++;
+          if (s2.prevHit) s2.pairA++;
+          if (i >= from) s2.cntW++;
+          s2.run = s2.prevHit ? (s2.prevRun + 1) : 1;
+          if (s2.run > s2.maxRun) s2.maxRun = s2.run;
+          s2.miss = 0;
+          s2.gapCur = 0;
+        } else {
+          if (s2.prevHit && s2.prevRun >= 2) s2.lastRunEnd = i - 1;
+          s2.run = 0;
+          s2.miss++;
+          if (s2.miss > s2.maxMissA) s2.maxMissA = s2.miss;
+          if (i >= from && s2.miss > s2.maxMissW) s2.maxMissW = s2.miss;
+          s2.gapCur = (s2.lastRunEnd >= 0) ? (i - s2.lastRunEnd) : (i + 1);
+          if (s2.gapCur > s2.gapMax) s2.gapMax = s2.gapCur;
+        }
+        if (i >= from) {
+          if (hh) {
+            if (s2.prevHitW) { s2.pairW++; s2.runW++; } else { s2.runW = 1; }
+            if (s2.runW > s2.maxRunW) s2.maxRunW = s2.runW;
+          } else {
+            s2.runW = 0;
+          }
+          s2.prevHitW = hh ? 1 : 0;
+        }
+        if (i === nAll - 2) s2.prevMiss = s2.miss;
+        s2.prevHit = hh ? 1 : 0;
+        s2.prevRun = s2.run;
+      }
+    }
+    function f2(x) {
+      var v = Math.floor(x * 100 + 0.5) / 100;
+      if (v === 0) v = 0;
+      return v.toFixed(2);
+    }
+    function cyc(p) {
+      var c = Math.round((1 / p) * 100) / 100, fr = c - Math.floor(c);
+      if (fr === 0) return String(c);
+      if (fr === 0.5) return c.toFixed(1);
+      return c.toFixed(2);
+    }
+    var fw = (kind === 'sum') ? 104 : 88;
+    var DEF = [
+      [first, fw], ['循环周期', fw], ['实出次数<br>理论次数', 132], ['出现概率', 96],
+      ['平均遗漏', 78], ['最大遗漏', 78], ['历史最大<br>遗漏', 92], ['上期遗漏', 78],
+      ['本期遗漏', 78], ['欲出机率', 84], ['投资价值', 84], ['回补机率', 84],
+      ['连出概率', 84], ['最大连出<br>次数', 92], ['最大连出<br>遗漏', 96], ['当前连出<br>遗漏', 96], ['当前连出<br>机率', 96]
+    ];
+    var W = 0, FW = DEF[0][1], cg2 = '', hd2 = '';
+    DEF.forEach(function (c, ci) {
+      W += c[1];
+      if (ci) { cg2 += '<col style="width:' + c[1] + 'px">'; hd2 += '<th>' + c[0] + '</th>'; }
+    });
+    var bodyL = '', bodyR = '';
+    for (q = 0; q < L; q++) {
+      var st2 = st[q], pp0 = defs[q].p, avgA = st2.cntA ? (nAll - st2.cntA) / st2.cntA : 0;
+      var pp = nAll ? (st2.cntA / nAll) : 0, con = st2.cntA ? (st2.pairA / st2.cntA) : 0;
+      var ppW = winN ? (st2.cntW / winN) : 0, conW = st2.cntW ? (st2.pairW / st2.cntW) : 0;
+      // 一次都没开出过的档（跨度 05/06 这类）：遗漏类指标没有观测值，记 —
+      var emp = st2.cntA ? '' : '—';
+      var alt = (q % 2) ? ' class="alt"' : '';
+      bodyL += '<tr' + alt + '><td class="mn">' + defs[q].t + '</td></tr>';
+      bodyR += '<tr' + alt + '>' +
+        '<td>' + cyc(pp0) + '</td>' +
+        '<td class="mi">' + st2.cntW + ' <i>|</i> ' + Math.floor(winN * pp0 + 0.5) + '</td>' +
+        '<td class="mr">' + (ppW * 100).toFixed(2) + '%</td>' +
+        '<td>' + (emp || f2(avgA)) + '</td>' +
+        '<td>' + (emp || st2.maxMissA) + '</td>' +
+        '<td>' + (emp || st2.maxMissA) + '</td>' +
+        '<td>' + (emp || st2.prevMiss) + '</td>' +
+        '<td class="mr">' + st2.miss + '</td>' +
+        '<td class="mr">' + f2(avgA ? st2.miss / avgA : 0) + '</td>' +
+        '<td class="mr">' + f2(st2.miss * ppW) + '</td>' +
+        '<td class="mr">' + (emp || f2(st2.miss - avgA)) + '</td>' +
+        '<td>' + f2(conW) + '</td>' +
+        '<td>' + st2.maxRunW + '</td>' +
+        '<td>' + (emp || st2.gapMax) + '</td>' +
+        '<td>' + (emp || st2.gapCur) + '</td>' +
+        '<td class="mr">' + f2(con * (avgA ? st2.gapCur / avgA : 0)) + '</td>' +
+        '</tr>';
+    }
+    var cur = state.missN || 0;
+    var h = '<div class="trend-tools tp-row" style="margin-bottom:8px"><span class="tt-lab">期数</span>' +
+      [0, 50, 80, 120, 300, 500].map(function (x) {
+        return '<button class="pill' + (cur === x ? ' on' : '') + '" onclick="WKM(' + x + ')">' + (x ? x + '期' : '全部') + '</button>';
+      }).join('') + '</div>';
+    var RW = W - FW;
+    h += '<div class="gtbsw misbsw">' +
+      '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2 gtbml gtbmis" style="width:' + FW + 'px"><colgroup><col style="width:' + FW + 'px"></colgroup>' +
+      '<thead><tr class="gh"><th class="h0">' + first + '</th></tr></thead><tbody>' + bodyL + '</tbody></table>' +
+      '</div>' +
+      '<div class="gtbs"><div class="gtbi" style="width:' + RW + 'px">' +
+      '<table class="gtb gtbmis" style="width:' + RW + 'px"><colgroup>' + cg2 + '</colgroup>' +
+      '<thead><tr class="gh">' + hd2 + '</tr></thead><tbody>' + bodyR + '</tbody></table>' +
+      '</div></div></div>';
+    h += '<div class="legend">' +
+      '<span>' + unit + '</span>' +
+      '<span>实出次数 / 理论次数 / 出现概率 / 连出概率 / 最大连出次数 / 投资价值 = ' + ((winN >= nAll) ? ('全部 ' + nAll + ' 期') : ('当前窗口 ' + winN + ' 期')) + '（点上面期数切换）</span>' +
+      '<span>平均遗漏 / 最大遗漏 / 历史最大遗漏 = 全量 ' + nAll + ' 期；上期 / 本期遗漏 = 距上次开出多少期，跟着最新数据走</span>' +
+      '<span>回补机率 = 本期遗漏 − 平均遗漏（负数说明比平均出得勤）</span>' +
+      '<span>实出 0 次的档（如跨度 05 / 06）还没出现过，平均遗漏 / 最大遗漏 / 上期遗漏 / 连出遗漏都记 —，本期遗漏照实记至今多少期</span>' +
+      '<span>不作预测，只做历史回看</span></div>';
+    return h;
+  }
+
+  // v1480：宽表里各分布列的命中折线 —— 一次性按真实 DOM 位置画进 SVG，跟表格同层随滚动平移
+  function nvLines() {
+    var tb = document.querySelector('#view table.gtbnvt');
+    if (!tb || !tb.parentNode) return;
+    var wrap = tb.parentNode;
+    var old = wrap.querySelector('svg.gtln');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var rows = tb.querySelectorAll('tbody tr[data-ti]');
+    if (rows.length < 2) return;
+    var box = wrap.getBoundingClientRect();
+    if (!box.width) return;
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'gtln');
+    svg.setAttribute('width', Math.round(box.width));
+    svg.setAttribute('height', Math.round(box.height));
+    svg.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:4';
+    var order = [], gmap = {}, i, j, tds, g;
+    for (i = 0; i < rows.length; i++) {
+      tds = rows[i].querySelectorAll('td[data-ln]');
+      for (j = 0; j < tds.length; j++) {
+        g = tds[j].getAttribute('data-ln');
+        if (!gmap[g]) { gmap[g] = { row: [] }; order.push(g); }
+        if (!gmap[g].row[i]) gmap[g].row[i] = [];
+        gmap[g].row[i].push(tds[j]);
+      }
+    }
+    if (!order.length) return;
+    function lnSeg(ax, ay, bx2, by2, col) {
+      var ln = document.createElementNS(NS, 'line');
+      ln.setAttribute('x1', ax.toFixed(1));
+      ln.setAttribute('y1', ay.toFixed(1));
+      ln.setAttribute('x2', bx2.toFixed(1));
+      ln.setAttribute('y2', by2.toFixed(1));
+      ln.style.stroke = col;
+      ln.style.strokeWidth = '1.2';
+      ln.style.opacity = '0.9';
+      ln.style.strokeLinecap = 'round';
+      svg.appendChild(ln);
+    }
+    order.forEach(function (gk) {
+      var rw = gmap[gk].row, arr = [], q, k, rc, cell, n = 0, multi = false, segs = [];
+      for (q = 0; q < rw.length; q++) {
+        if (!rw[q]) { arr.push(null); continue; }
+        cell = rw[q].length > 1
+          ? rw[q].slice().sort(function (a, b) { return a.getBoundingClientRect().left - b.getBoundingClientRect().left; })
+          : rw[q];
+        if (cell.length > 1) multi = true;
+        var seg = [];
+        for (k = 0; k < cell.length; k++) {
+          rc = cell[k].getBoundingClientRect();
+          var pp = { x: rc.left - box.left + rc.width / 2, y: rc.top - box.top + rc.height / 2 };
+          arr.push(pp); seg.push(pp); n++;
+        }
+        if (seg.length > 1) segs.push(seg);
+      }
+      if (n < 2) return;
+      var col = (gk === 'bb') ? '#2f6fed' : ((gk === 'x' || gk.charAt(0) === 'p') ? '#e5484d' : '#d8a24a');
+      if (multi) {
+        segs.forEach(function (sg) {
+          for (var t = 0; t < sg.length - 1; t++) lnSeg(sg[t].x, sg[t].y, sg[t + 1].x, sg[t + 1].y, col);
+        });
+        return;
+      }
+      for (q = 0; q < arr.length - 1; q++) {
+        if (!arr[q] || !arr[q + 1]) continue;
+        lnSeg(arr[q].x, arr[q].y, arr[q + 1].x, arr[q + 1].y, col);
+      }
+    });
+    if (!svg.childNodes.length) return;
+    wrap.appendChild(svg);
+  }
+
+  function trendBase(opt) {
+    opt = opt || {};
+    var rows = trendRows();               // 旧 → 新（仅展示窗口）
+    var n = rows.length, i, k, r;
+    // v1410：遗漏与空心都要「往前多看几期」才准 —— 窗口第一行的遗漏不能从 0 起算，
+    //        连开 3 期的判定也可能跨过窗口边界，所以统计跑全量历史，只回填窗口内的值。
+    var ALL = (D && D.all && D.all.length) ? D.all : rows;
+    var off = ALL.length - n; if (off < 0) { ALL = rows; off = 0; }
+    // v1471：开奖日走势复用本表 —— 只取出该开奖日的期次，遗漏/空心/形态仍按全量历史算
+    var absIdx = [], selMap = {}, wdMode = (opt.wd != null);
+    for (i = 0; i < n; i++) { absIdx[i] = off + i; selMap[off + i] = 1; }
+    if (wdMode) {
+      var fR = [], fA = [];
+      for (i = 0; i < n; i++) if (wdOf(rows[i]) === opt.wd) { fR.push(rows[i]); fA.push(off + i); }
+      rows = fR; absIdx = fA; n = rows.length;
+      selMap = {};
+      for (i = 0; i < absIdx.length; i++) selMap[absIdx[i]] = 1;
+    }
+    var cnt = [], bc = [];
+    for (i = 0; i <= 33; i++) cnt[i] = 0;
+    for (i = 0; i <= 16; i++) bc[i] = 0;
+    var cellv = [], bcellv = [];
+    for (i = 0; i < ALL.length; i++) {
+      var d = ALL[i], rs = d[2], bl = d[3], vr = [], vb = [], put = !!selMap[i];
+      for (k = 1; k <= 33; k++) {
+        if (rs.indexOf(k) >= 0) { cnt[k] = 0; if (put) vr[k] = -1; }     // -1 = 本期开出
+        else { cnt[k]++; if (put) vr[k] = cnt[k]; }
+      }
+      for (k = 1; k <= 16; k++) {
+        if (bl === k) { bc[k] = 0; if (put) vb[k] = -1; }
+        else { bc[k]++; if (put) vb[k] = bc[k]; }
+      }
+      if (put) { cellv[i] = vr; bcellv[i] = vb; }
+    }
+    // v1410：空心球口径 —— ①同一号码连续开 3 期及以上；②当期红球出现 3 连号（含 4 连、5 连）
+    var hollow = [];
+    for (i = 0; i < n; i++) hollow[absIdx[i]] = {};
+    for (k = 1; k <= 33; k++) {
+      var runS = -1;
+      for (i = 0; i <= ALL.length; i++) {
+        var hit = (i < ALL.length && ALL[i][2].indexOf(k) >= 0);
+        if (hit && runS < 0) runS = i;
+        if (!hit && runS >= 0) {
+          if (i - runS >= 3) {
+            for (var h1 = Math.max(runS, 0); h1 < i; h1++) { if (selMap[h1]) { if (!hollow[h1]) hollow[h1] = {}; hollow[h1][k] = 1; } }
+          }
+          runS = -1;
+        }
+      }
+    }
+    for (i = 0; i < n; i++) {
+      var rs2 = rows[i][2].slice().sort(function (a, b) { return a - b; });
+      var s3 = 0;
+      for (var q = 1; q <= rs2.length; q++) {
+        if (q === rs2.length || rs2[q] !== rs2[q - 1] + 1) {
+          if (q - s3 >= 3) { for (var h2 = s3; h2 < q; h2++) hollow[absIdx[i]][rs2[h2]] = 1; }
+          s3 = q;
+        }
+      }
+    }
+    // v1413：形态标记 —— 重号 / 连号 / 边号 / 孤号 / 斜3连+ / 斜4连+
+    var shape = [];
+    for (i = 0; i < n; i++) shape[absIdx[i]] = {};
+    var rowAt = function (abs) { return (abs >= 0 && abs < ALL.length) ? ALL[abs][2] : null; };
+    for (i = 0; i < n; i++) {
+      var ai = absIdx[i], cur = rowAt(ai) || rows[i][2];
+      var prevR = rowAt(ai - 1), r1 = rowAt(ai - 1), r2 = rowAt(ai - 2), r3 = rowAt(ai - 3);
+      var sos = cur.slice().sort(function (a, b) { return a - b; });
+      var ln = {};
+      for (var q2 = 1; q2 < sos.length; q2++) {
+        if (sos[q2] === sos[q2 - 1] + 1) { ln[sos[q2]] = 1; ln[sos[q2 - 1]] = 1; }
+      }
+      for (k = 0; k < sos.length; k++) {
+        var num = sos[k], f = {};
+        if (prevR && prevR.indexOf(num) >= 0) f.rep = 1;
+        if (ln[num]) f.lian = 1;
+        if (prevR) {
+          for (var p2 = 0; p2 < prevR.length; p2++) {
+            if (Math.abs(prevR[p2] - num) === 1) { f.bian = 1; break; }
+          }
+        }
+        if (!f.rep && !f.lian && !f.bian) f.gu = 1;
+        for (var ds = -1; ds <= 1; ds += 2) {
+          if (r1 && r2 && r1.indexOf(num - ds) >= 0 && r2.indexOf(num - 2 * ds) >= 0) {
+            f.x3 = 1;
+            if (r3 && r3.indexOf(num - 3 * ds) >= 0) f.x4 = 1;
+          }
+        }
+        shape[ai][num] = f;
+      }
+    }
+    // v1446：底部统计四行（出现总次数 / 平均遗漏 / 最大遗漏 / 最大连出），按当前窗口算
+    var sCnt = [], sMM = [], sRun = [], bCnt = [], bMM = [], bRun = [];
+    for (k = 1; k <= 33; k++) { sCnt[k] = 0; sMM[k] = 0; sRun[k] = 0; }
+    for (k = 1; k <= 16; k++) { bCnt[k] = 0; bMM[k] = 0; bRun[k] = 0; }
+    for (k = 1; k <= 33; k++) {
+      var msR = 0, rnR = 0;
+      for (i = 0; i < n; i++) {
+        if (rows[i][2].indexOf(k) >= 0) {
+          sCnt[k]++; rnR++; if (rnR > sRun[k]) sRun[k] = rnR;
+          if (msR > sMM[k]) sMM[k] = msR; msR = 0;
+        } else { msR++; rnR = 0; }
+      }
+      if (msR > sMM[k]) sMM[k] = msR;
+    }
+    for (k = 1; k <= 16; k++) {
+      var msB = 0, rnB = 0;
+      for (i = 0; i < n; i++) {
+        if (rows[i][3] === k) {
+          bCnt[k]++; rnB++; if (rnB > bRun[k]) bRun[k] = rnB;
+          if (msB > bMM[k]) bMM[k] = msB; msB = 0;
+        } else { msB++; rnB = 0; }
+      }
+      if (msB > bMM[k]) bMM[k] = msB;
+    }
+    // v1464：平均遗漏 / 最大遗漏改走全量历史（原 (n-c)/(c+1) 窗口算法作废）
+    var ALLB = (D && D.all && D.all.length) ? D.all : rows;
+    var hKeys = [], bKeys = [], hk, bk;
+    for (hk = 1; hk <= 33; hk++) hKeys.push(hk);
+    for (bk = 1; bk <= 16; bk++) bKeys.push(bk);
+    var sHMx = tbHistMissMany(ALLB, hKeys, function (d) { return d[2]; });
+    var bHMx = tbHistMissMany(ALLB, bKeys, function (d) { return [d[3]]; });
+    var sHM = sHMx, bHM = bHMx;
+    var sumDef = [
+      ['出现总次数', function (k2) { return sCnt[k2]; }, function (k2) { return bCnt[k2]; }],
+      ['平均遗漏值', function (k2) { return sHM[k2].avg; }, function (k2) { return bHM[k2].avg; }],
+      ['最大遗漏值', function (k2) { return sHM[k2].max; }, function (k2) { return bHM[k2].max; }],
+      ['最大连出数', function (k2) { return sRun[k2]; }, function (k2) { return bRun[k2]; }]
+    ];
+    var hsum = '', hsumL = '';
+    sumDef.forEach(function (sd, si) {
+      hsum += '<tr class="sumr' + (si % 2 ? ' alt' : '') + '">';
+      for (var kr = 1; kr <= 33; kr++) hsum += '<td class="c sum' + (kr % 11 === 0 ? ' zline' : '') + '">' + sd[1](kr) + '</td>';
+      for (var kb = 1; kb <= 16; kb++) hsum += '<td class="c bb sum' + (kb === 16 ? ' zline' : '') + '">' + sd[2](kb) + '</td>';
+      hsum += '<td class="st sum" colspan="4"></td></tr>';
+      hsumL += '<tr class="suml"><td class="summ" colspan="2">' + sd[0] + '</td></tr>';
+    });
+
+    // v1440：期号/星期 从主表里彻底拆出去，成为左侧独立固定栏（flex 并排），
+    //        横滑只滚右侧号码区 —— 固定栏不参与滚动，iOS 上不会再抖。
+    var W = 33 * TB_CW + 16 * TB_CW + 4 * TB_SW;
+    var FW = TB_LW + TB_WW;
+    var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
+      '<table class="gtb" style="width:' + W + 'px"><colgroup>' +
+      new Array(33 + 1).join('<col style="width:' + TB_CW + 'px">') +
+      new Array(16 + 1).join('<col style="width:' + TB_CW + 'px">') +
+      new Array(4 + 1).join('<col style="width:' + TB_SW + 'px">') +
+      '</colgroup><thead>' +
+      '<tr class="gh">' +
+      '<th class="g-h zline" colspan="11">一区</th><th class="g-h zline" colspan="11">二区</th>' +
+      '<th class="g-h zline" colspan="11">三区</th><th class="g-hb zline" colspan="16">蓝球</th>' +
+      '<th class="g-h st" rowspan="2">和值</th><th class="g-h st" rowspan="2">跨度</th>' +
+      '<th class="g-h st" rowspan="2">区间比</th><th class="g-h st" rowspan="2">奇偶比</th></tr>' +
+      '<tr class="gh2">';
+    for (k = 1; k <= 33; k++) htop += '<th' + (k % 11 === 0 ? ' class="zline"' : '') + '>' + pad(k) + '</th>';
+    for (k = 1; k <= 16; k++) htop += '<th class="hb' + (k === 16 ? ' zline' : '') + '">' + pad(k) + '</th>';
+    htop += '</tr></thead><tbody>';
+    var h = '';
+    var hf = '';
+    for (i = n - 1; i >= 0; i--) {
+      var dd = rows[i], aii = absIdx[i], vr = cellv[aii], vb = bcellv[aii];
+      var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
+      var wdn = wdOf(dd); if (wdn === 0) wdn = 7;
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + dd[0] + '</span></td>' +
+        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      h += '<tr' + altc + ' data-ti="' + i + '">';
+      for (k = 1; k <= 33; k++) {
+        var zl = (k % 11 === 0) ? ' zline' : '';
+        if (vr[k] === -1) {
+          var sf = shape[aii][k] || {}, cx = '';
+          if (sf.rep) cx += ' srep'; if (sf.lian) cx += ' slian'; if (sf.bian) cx += ' sbian';
+          if (sf.gu) cx += ' sgu'; if (sf.x3) cx += ' sx3'; if (sf.x4) cx += ' sx4';
+          h += '<td class="c' + zl + cx + '"><b class="ball' + ((hollow[aii] && hollow[aii][k]) ? ' holl' : '') + '">' + pad(k) + '</b></td>';
+        } else {
+          h += '<td class="c' + zl + '"><i class="om">' + vr[k] + '</i></td>';
+        }
+      }
+      for (k = 1; k <= 16; k++) {
+        var zlb = (k === 16) ? ' zline' : '';
+        h += vb[k] === -1
+          ? '<td class="c bb' + zlb + '"><b class="ball blue">' + pad(k) + '</b></td>'
+          : '<td class="c bb' + zlb + '"><i class="om ob">' + vb[k] + '</i></td>';
+      }
+      var z1 = 0, z2 = 0, z3 = 0, odd = 0;
+      dd[2].forEach(function (x) {
+        var z = tbZone(x); if (z === 0) z1++; else if (z === 1) z2++; else z3++;
+        if (x % 2) odd++;
+      });
+      h += '<td class="st">' + dSum(dd) + '</td><td class="st">' + dSpan(dd) + '</td>' +
+        '<td class="st">' + z1 + ':' + z2 + ':' + z3 + '</td>' +
+        '<td class="st">' + odd + ':' + (6 - odd) + '</td></tr>';
+    }
+    var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
+      '<table class="gtb gtb2" style="width:' + FW + 'px"><colgroup>' +
+      '<col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px"></colgroup><thead>' +
+      '<tr class="gh"><th class="h0" style="width:' + TB_LW + 'px;height:44px">期号</th>' +
+      '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
+      '<tbody>' + hf + hsumL + '</tbody></table>' + tbselLabels(FW) + '</div>';
+    h = '<div class="gtbsw">' + hfix + htop + h + hsum + '</tbody></table>' +
+      tbselGrid(W) + '</div></div></div>';
+    h += tpSelBar() + tbAstBox();
+    h += '<div class="legend"><span><i style="background:var(--red)"></i>红球开出</span>' +
+      '<span><i style="background:var(--blue)"></i>蓝球开出</span>' +
+      '<span>格内数字 = 遗漏期数</span>' +
+      (/[?&]vd=1/.test(location.search)
+        ? '<span class="dbgv" style="color:#a99;font-size:10px">css ' + tbDbgV('style.css') +
+          ' / app ' + tbDbgV('app.js') + '</span>' +
+          '<div id="gtDbg" style="position:fixed;left:4px;bottom:150px;z-index:9999;'
+          + 'background:rgba(0,0,0,.82);color:#5f5;font:10px/1.35 monospace;padding:5px 7px;'
+          + 'border-radius:6px;white-space:pre;-webkit-user-select:none"></div>'
+        : '') + '</div>';
+    h += '<div class="tb-dock" id="tbDock" data-tab="' + tbDockTab() + '">' +
+      '<div class="dock-h">' +
+      '<div class="dock-tabs"><b class="dock-tab" data-tabc="shape">形态</b><b class="dock-tab" data-tabc="line">画线</b></div>' +
+      '<b class="dock-t" data-dock="toggle">收起</b></div>' +
+      '<div class="dock-b dock-pane" data-pane="shape">' + tbShapeBar() + '</div>' +
+      '<div class="dock-b dock-pane" data-pane="line">' + tbBar() + '</div>' +
+      '</div>' +
+      '<div class="dock-gap"></div>';
+    if (!wdMode) h += trendMoreBar(n);
+    return h;
+  }
+
+  // ---------------------------------------------- v1446：预选行 + 助选工具
+  var TBPS_MAX = 5;
+  function tbselData() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem('ssq_tpsel') || 'null'); } catch (e) { }
+    if (!v || !v.rows || !v.rows.length) {
+      v = { act: 0, rows: [{ r: [], b: [] }, { r: [], b: [] }, { r: [], b: [] }] };
+    }
+    v.rows.forEach(function (x) { if (!x.r) x.r = []; if (!x.b) x.b = []; });
+    if (v.act == null || v.act >= v.rows.length) v.act = 0;
+    return v;
+  }
+  function tbselSave(v) { try { localStorage.setItem('ssq_tpsel', JSON.stringify(v)); } catch (e) { } }
+  function tbselGrid(W) {
+    var v = tbselData(), out = '<table class="gtb gtb3" style="width:' + W + 'px"><colgroup>' +
+      new Array(34).join('<col style="width:' + TB_CW + 'px">') +
+      new Array(17).join('<col style="width:' + TB_CW + 'px">') +
+      new Array(5).join('<col style="width:' + TB_SW + 'px">') + '</colgroup><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="tpr' + (ri === v.act ? ' act' : '') + '" data-tpr="' + ri + '">';
+      for (var k = 1; k <= 33; k++) {
+        out += '<td class="tpc' + (k % 11 === 0 ? ' zline' : '') + (row.r.indexOf(k) >= 0 ? ' on' : '') +
+          '" data-tpk="r" data-tpn="' + k + '"><i>' + pad(k) + '</i></td>';
+      }
+      for (var j = 1; j <= 16; j++) {
+        out += '<td class="tpc bb2' + (j === 16 ? ' zline' : '') + (row.b.indexOf(j) >= 0 ? ' on' : '') +
+          '" data-tpk="b" data-tpn="' + j + '"><i>' + pad(j) + '</i></td>';
+      }
+      out += '<td class="tpsp" colspan="4"></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function tbselLabels(FW) {
+    var v = tbselData(), out = '<table class="gtb gtb2 gtb4" style="width:' + FW + 'px"><tbody>';
+    v.rows.forEach(function (row, ri) {
+      out += '<tr class="tpr' + (ri === v.act ? ' act' : '') + '" data-tpr="' + ri + '">' +
+        '<td class="tplb" colspan="2"><span>预选行' + (ri + 1) + '</span><i class="tprd"></i></td></tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function tpSelBar() {
+    return '<div class="tpbar">' +
+      '<button onclick="TBPS_ADD()">添加预选行</button>' +
+      '<button onclick="TBPS_DEL()">删除</button>' +
+      '<button onclick="TBPS_CP()">复制</button>' +
+      '</div>';
+  }
+  function tbAstBox() {
+    return '<div class="astbox">' +
+      '<div class="astbox-h"><b>助选工具</b>' +
+      '<button class="astbox-more" onclick="GO(\'toolbox\')">使用更多工具<i>›</i></button></div>' +
+      '<div class="astbox-g">' +
+      '<button class="astbtn" onclick="ACT(\'diag\')">' + IC.search + '<span>号码诊断</span></button>' +
+      '<button class="astbtn" onclick="ACT(\'follow\')">' + IC.follow + '<span>历史跟随</span></button>' +
+      '<button class="astbtn" onclick="ACT(\'shrink\')">' + IC.funnel + '<span>缩水过滤</span></button>' +
+      '<button class="astbtn" onclick="ACT(\'distsel\')">' + IC.grid + '<span>选号分布</span></button>' +
+      '</div></div>';
+  }
+  function tbRe() {
+    var gs = document.querySelector('#view .gtbs');
+    var sl = gs ? gs.scrollLeft : 0, sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+  }
+  window.TBPS_ADD = function () {
+    var v = tbselData();
+    if (v.rows.length >= TBPS_MAX) { toast('最多 ' + TBPS_MAX + ' 行预选'); return; }
+    v.rows.push({ r: [], b: [] }); v.act = v.rows.length - 1; tbselSave(v); tbRe();
+  };
+  window.TBPS_DEL = function () {
+    var v = tbselData();
+    if (v.rows.length <= 1) { toast('至少留 1 行预选'); return; }
+    v.rows.splice(v.act, 1);
+    if (v.act >= v.rows.length) v.act = v.rows.length - 1;
+    tbselSave(v); tbRe();
+  };
+  window.TBPS_CP = function () {
+    var v = tbselData();
+    if (v.rows.length >= TBPS_MAX) { toast('最多 ' + TBPS_MAX + ' 行预选'); return; }
+    v.rows.splice(v.act + 1, 0, { r: v.rows[v.act].r.slice(), b: v.rows[v.act].b.slice() });
+    v.act = v.act + 1; tbselSave(v); tbRe();
+  };
+  window.TB_RULE = function () {
+    try { localStorage.setItem('ssq_tbdock', 'shape'); } catch (e) { }
+    window.TB_DOCK_TAB('shape');
+    toast('已切到形态底舱：重号 / 连号 / 边号 / 孤号 / 斜连都在表里标出来');
+  };
+  // 预选行点选（一次绑定，避免整页重绘）
+  (function () {
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var sqCell = t.closest('[data-sqn]');
+      if (sqCell) {
+        var sRow = sqCell.closest('[data-sqr]');
+        var sri = sRow ? +sRow.getAttribute('data-sqr') : 0;
+        var sdk = tsKindNow(), sv2 = tsSelData(sdk), snum = +sqCell.getAttribute('data-sqn');
+        if (!sv2.rows[sri]) return;
+        var sat = sv2.rows[sri].q.indexOf(snum);
+        if (sat >= 0) sv2.rows[sri].q.splice(sat, 1); else sv2.rows[sri].q.push(snum);
+        sv2.act = sri; tsSelSave(sv2, sdk);
+        sqCell.classList.toggle('on', sat < 0);
+        [].forEach.call(document.querySelectorAll('#view .rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-sqr') === sri);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var sqRow = t.closest('[data-sqr]');
+      if (sqRow) {
+        var sri2 = +sqRow.getAttribute('data-sqr'), sdk3 = tsKindNow(), sv3 = tsSelData(sdk3);
+        sv3.act = sri2; tsSelSave(sv3, sdk3);
+        [].forEach.call(document.querySelectorAll('#view .rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-sqr') === sri2);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var rsCell = t.closest('[data-rsn]');
+      if (rsCell) {
+        var rRow = rsCell.closest('[data-rsr]');
+        var rri = rRow ? +rRow.getAttribute('data-rsr') : 0;
+        var rv = trSelData(), rnum = +rsCell.getAttribute('data-rsn');
+        if (!rv.rows[rri]) return;
+        var rat = rv.rows[rri].r.indexOf(rnum);
+        if (rat >= 0) rv.rows[rri].r.splice(rat, 1); else rv.rows[rri].r.push(rnum);
+        rv.act = rri; trSelSave(rv);
+        rsCell.classList.toggle('on', rat < 0);
+        [].forEach.call(document.querySelectorAll('#view .rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-rsr') === rri);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var rsRow = t.closest('[data-rsr]');
+      if (rsRow) {
+        var rri2 = +rsRow.getAttribute('data-rsr'), rv2 = trSelData();
+        rv2.act = rri2; trSelSave(rv2);
+        [].forEach.call(document.querySelectorAll('#view .rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-rsr') === rri2);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var bsCell = t.closest('[data-bsn]');
+      if (bsCell) {
+        var bri = bsCell.closest('[data-bsr]');
+        var ri0 = bri ? +bri.getAttribute('data-bsr') : 0;
+        var v0 = tbBSelData(), num0 = +bsCell.getAttribute('data-bsn');
+        if (!v0.rows[ri0]) return;
+        var at0 = v0.rows[ri0].b.indexOf(num0);
+        if (at0 >= 0) v0.rows[ri0].b.splice(at0, 1); else v0.rows[ri0].b.push(num0);
+        v0.act = ri0; tbBSelSave(v0);
+        bsCell.classList.toggle('on', at0 < 0);
+        [].forEach.call(document.querySelectorAll('.bsr, #view .gtbb tr.rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-bsr') === ri0);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var bsRow = t.closest('[data-bsr]');
+      if (bsRow) {
+        var ri1 = +bsRow.getAttribute('data-bsr'), v1 = tbBSelData();
+        v1.act = ri1; tbBSelSave(v1);
+        [].forEach.call(document.querySelectorAll('.bsr, #view .gtbb tr.rpr'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-bsr') === ri1);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var td0 = t.closest('[data-td]');
+      if (td0) {
+        var ti0 = td0.getAttribute('data-td');
+        var on0 = !td0.classList.contains('on');
+        [].forEach.call(document.querySelectorAll('#view .gtb tr[data-ti]'), function (el) {
+          el.classList.toggle('hl', on0 && el.getAttribute('data-ti') === ti0);
+        });
+        [].forEach.call(document.querySelectorAll('#view .gtb td.lh'), function (el) {
+          el.classList.toggle('on', on0 && el.getAttribute('data-td') === ti0);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var cell = t.closest('[data-tpk]');
+      if (cell) {
+        var tr = cell.closest('[data-tpr]');
+        var ri = tr ? +tr.getAttribute('data-tpr') : 0;
+        var v = tbselData();
+        var kind = cell.getAttribute('data-tpk'), num = +cell.getAttribute('data-tpn');
+        var arr = (kind === 'r' ? v.rows[ri].r : v.rows[ri].b);
+        var at = arr.indexOf(num);
+        if (at >= 0) arr.splice(at, 1); else arr.push(num);
+        v.act = ri; tbselSave(v);
+        cell.classList.toggle('on', at < 0);
+        [].forEach.call(document.querySelectorAll('#view [data-tpr]'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-tpr') === ri);
+        });
+        ev.stopPropagation();
+        return;
+      }
+      var lb = t.closest('.tplb');
+      if (lb) {
+        var tr2 = lb.closest('[data-tpr]');
+        if (!tr2) return;
+        var v2 = tbselData();
+        v2.act = +tr2.getAttribute('data-tpr'); tbselSave(v2);
+        [].forEach.call(document.querySelectorAll('#view [data-tpr]'), function (el) {
+          el.classList.toggle('act', +el.getAttribute('data-tpr') === v2.act);
+        });
+      }
+    }, false);
+  })();
+
+  // v1415：形态/画线浮动底舱 + 表头贴顶所需的版面变量
+  function tbDbgV(name) {
+    var el = document.querySelector(name === 'style.css'
+      ? 'link[href*="style.css"]' : 'script[src*="app.js"]');
+    var m = el && (el.getAttribute('href') || el.getAttribute('src') || '').match(/v=(\d+)/);
+    return m ? m[1] : '?';
+  }
+  function tbDockTab() {
+    var v = 'shape';
+    try { v = localStorage.getItem('ssq_tbdock') || 'shape'; } catch (e) { }
+    if (v === '1') v = 'mini';
+    if (v === '0') v = 'shape';
+    if (v !== 'shape' && v !== 'line' && v !== 'mini') v = 'shape';
+    return v;
+  }
+  function tbDockLast() {
+    try { return localStorage.getItem('ssq_tbdock_last') === 'line' ? 'line' : 'shape'; } catch (e) { return 'shape'; }
+  }
+  function tbDockSync() {
+    var d = document.querySelector('#view .tb-dock');
+    if (!d) return;
+    var tab = tbDockTab();
+    // v1461：红球/蓝球页只有画线面板，没有形态 —— 存的还是 shape 时按 line 处理
+    if (tab === 'shape' && !d.querySelector('.dock-pane[data-pane="shape"]')) tab = 'line';
+    var mini = (tab === 'mini');
+    d.setAttribute('data-tab', tab);
+    d.classList.toggle('mini', mini);
+    var t = d.querySelector('.dock-t'); if (t) t.textContent = mini ? '展开' : '收起';
+    var ts = d.querySelectorAll('.dock-tab');
+    for (var i = 0; i < ts.length; i++) ts[i].classList.toggle('on', !mini && ts[i].getAttribute('data-tabc') === tab);
+    try {
+      var bb = document.querySelector('#view .backbar') || document.querySelector('.backbar');
+      if (bb) {
+        var bh = Math.round(bb.getBoundingClientRect().height);
+        if (bh > 0) document.documentElement.style.setProperty('--gt-top', bh + 'px');
+      }
+      var tb = document.querySelector('.tabbar');
+      if (tb) {
+        var th = Math.round(tb.getBoundingClientRect().height);
+        if (th > 0) document.documentElement.style.setProperty('--dock-bot', (th + 8) + 'px');
+      }
+      var dg = document.querySelector('#view .dock-gap');
+      if (dg) dg.style.height = (mini ? 44 : (Math.round(d.getBoundingClientRect().height) + 16)) + 'px';
+    } catch (e) { }
+  }
+  window.TB_DOCK_TOGGLE = function () {
+    var cur = tbDockTab();
+    try { localStorage.setItem('ssq_tbdock', cur === 'mini' ? tbDockLast() : 'mini'); } catch (e) { }
+    tbDockSync();
+  };
+  window.TB_DOCK_TAB = function (name) {
+    if (name !== 'shape' && name !== 'line') return;
+    // v1461：这一页没有形态面板时，shape 一律按 line 走
+    if (name === 'shape' && !document.querySelector('#view .dock-pane[data-pane="shape"]')) name = 'line';
+    try {
+      localStorage.setItem('ssq_tbdock', name);
+      localStorage.setItem('ssq_tbdock_last', name);
+    } catch (e) { }
+    if (name === 'shape') tbDropTool();
+    tbDockSync();
+  };
+  function tbDropTool() {
+    var on = document.querySelector('#view .tbdbar .tbd-b.on');
+    if (on) { on.click(); return; }
+    if (window.TBD && TBD.tool) {
+      TBD.tool = '';
+      var cv = document.querySelector('#view canvas.tbc');
+      if (cv) { cv.style.pointerEvents = 'none'; cv.style.zIndex = '7'; }
+      document.body.classList.remove('tbdraw');
+    }
+  }
+
+  // v1417：表头贴顶 —— 独立浮层复制表头，横向滚动时同步冻结期号/星期
+  function tbHeadSync() {
+    try { tbColSync(); } catch (e) { }
+    var box = document.getElementById('gtFloat');
+    var gw = document.querySelector('#view .gtbs');
+    if (!box || !gw) return;
+    var bb0 = document.querySelector('#view .backbar') || document.querySelector('.backbar');
+    var top = bb0 ? Math.round(bb0.getBoundingClientRect().height)
+      : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gt-top')) || 0);
+    var r = gw.getBoundingClientRect();
+    var fx = document.querySelector('#view .gtfix');
+    var fw = fx ? Math.round(fx.getBoundingClientRect().width) : 96;
+    var hh = box.__hh || 44;
+    var show = (r.top < top && r.bottom > top + hh);
+    box.classList.toggle('on', show);
+    box.style.top = top + 'px';
+    if (!show) return;
+    box.style.left = Math.round(r.left - fw) + 'px';
+    box.style.width = Math.round(r.width + fw) + 'px';
+    var sl = gw.scrollLeft;
+    var t2 = box.querySelector('.fl-r table');
+    if (t2) t2.style.transform = 'translateX(' + (-sl) + 'px)';
+  }
+  // v1428：iOS Safari 下 border-collapse 表格的 sticky 单元格不生效，改用固定覆盖列兜底
+  // v1436：覆盖列改为「锚定真实表头单元格」——位置取 th.h0 的实测左沿/底沿，
+  //        宽高也取实测值，避免 iOS 把列宽算成别的数时对不上。
+  // v1437：iOS 上 sticky 对 td 失效，改为把滚动量写进 CSS 变量 --gtsl，
+  //        由 td.lh / td.lw / th.h0 / th.h1 各自 translateX 抵消，等价于冻结列。
+  function tbColSync() {
+    var gw = document.querySelector('#view .gtbs');
+    if (!gw) return;
+    var sl = gw.scrollLeft || 0;
+    if (gw.__gtsl !== sl) {
+      gw.__gtsl = sl;
+      gw.style.setProperty('--gtsl', sl + 'px');
+    }
+    var d = document.getElementById('gtDbg');
+    if (!d) return;
+    var tb = gw.querySelector('table.gtb');
+    if (!tb) return;
+    var h0 = tb.querySelector('thead th.h0'), h1 = tb.querySelector('thead th.h1');
+    var row = tb.querySelectorAll('tbody tr')[1];
+    var lh = row ? row.querySelector('td.lh') : null;
+    var lw = row ? row.querySelector('td.lw') : null;
+    var g = gw.getBoundingClientRect();
+    d.textContent = [
+      'sl=' + Math.round(sl) + ' gtsl=' + gw.style.getPropertyValue('--gtsl'),
+      'gw ' + Math.round(g.width) + '/' + gw.scrollWidth + ' x' + Math.round(g.left),
+      'tbW=' + Math.round(tb.getBoundingClientRect().width) + ' rw=' + document.documentElement.clientWidth,
+      'h0=' + (h0 ? Math.round(h0.getBoundingClientRect().width) + '@' + Math.round(h0.getBoundingClientRect().left) : '?') +
+        ' h1=' + (h1 ? Math.round(h1.getBoundingClientRect().width) + '@' + Math.round(h1.getBoundingClientRect().left) : '?'),
+      'lh=' + (lh ? Math.round(lh.getBoundingClientRect().width) + '@' + Math.round(lh.getBoundingClientRect().left) : '?') +
+        ' lw=' + (lw ? Math.round(lw.getBoundingClientRect().width) + '@' + Math.round(lw.getBoundingClientRect().left) : '?'),
+      'fix=' + (function () {
+        var fx0 = document.querySelector('#view .gtfix');
+        return fx0 ? Math.round(fx0.getBoundingClientRect().width) + '@' + Math.round(fx0.getBoundingClientRect().left) : '?';
+      })(),
+      'fs=' + (lh ? getComputedStyle(lh).fontSize : '?') + ' fss=' + getComputedStyle(document.documentElement).getPropertyValue('--fss')
+    ].join('\n');
+  }
+  function tbHeadMake() {
+    var old = document.getElementById('gtFloat');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var wrap = document.querySelector('#view .gtbs .gtbi');
+    var tb = wrap && wrap.querySelector('table.gtb');
+    if (!tb) return;
+    var box = document.createElement('div');
+    box.id = 'gtFloat'; box.className = 'gt-float' + (tb.classList.contains('gtbmis') ? ' misf' : '');
+    var hd = tb.querySelector('thead');
+    var fx = document.querySelector('#view .gtfix');
+    var ftb = fx && fx.querySelector('table.gtb2');
+    var fl = document.createElement('div');
+    fl.className = 'fl-l';
+    if (ftb) {
+      var fw = Math.round(ftb.getBoundingClientRect().width);
+      var f2 = document.createElement('table');
+      f2.className = 'gtb gtb2';
+      f2.style.width = fw + 'px'; f2.style.tableLayout = 'fixed';
+      var cg0 = ftb.querySelector('colgroup');
+      if (cg0) f2.appendChild(cg0.cloneNode(true));
+      var ft2 = document.createElement('thead');
+      var fh = ftb.querySelector('thead');
+      ft2.innerHTML = fh ? fh.innerHTML : '';
+      f2.appendChild(ft2);
+      fl.style.width = fw + 'px';
+      fl.appendChild(f2);
+    }
+    var fr = document.createElement('div');
+    fr.className = 'fl-r';
+    var t2 = document.createElement('table');
+    t2.className = 'gtb';
+    t2.style.width = (tb.style.width || (tb.getBoundingClientRect().width + 'px'));
+    t2.style.tableLayout = 'fixed';
+    var cg = tb.querySelector('colgroup');
+    if (cg) t2.appendChild(cg.cloneNode(true));
+    var th2 = document.createElement('thead');
+    th2.innerHTML = hd ? hd.innerHTML : '';
+    t2.appendChild(th2);
+    fr.appendChild(t2);
+    box.appendChild(fl); box.appendChild(fr);
+    document.body.appendChild(box);
+    try { box.__hh = Math.round(hd.getBoundingClientRect().height); box.style.height = box.__hh + 'px'; } catch (e) { }
+    if (!window.__gtScrollB) {
+      window.__gtScrollB = 1;
+      window.addEventListener('scroll', function () { tbHeadSync(); }, { passive: true });
+    }
+    var gw = document.querySelector('#view .gtbs');
+    if (gw && !gw.__gtScrollB2) { gw.__gtScrollB2 = 1; gw.addEventListener('scroll', function () { tbHeadSync(); }, { passive: true }); }
+    tbHeadSync();
+  }
+
+  // v1413：形态高亮条（可多选叠加）
+  var SH_KEYS = ['rep', 'lian', 'bian', 'gu', 'x3', 'x4'];
+  var SH_LABELS = { rep: '重号', lian: '连号', bian: '边号', gu: '孤号', x3: '斜3连+', x4: '斜4连+' };
+  function shStore(v) {
+    try {
+      if (v === undefined) return JSON.parse(localStorage.getItem('ssq_tbshape') || '{}') || {};
+      localStorage.setItem('ssq_tbshape', JSON.stringify(v));
+    } catch (e) { }
+    return {};
+  }
+  function tbShapeIco(k) {
+    if (k === 'rep') return '<svg viewBox="0 0 24 24"><circle cx="12" cy="7.6" r="3.2"/><circle cx="12" cy="16.4" r="3.2"/></svg>';
+    if (k === 'lian') return '<svg viewBox="0 0 24 24"><circle cx="7.6" cy="12" r="3.3"/><circle cx="16.4" cy="12" r="3.3"/></svg>';
+    if (k === 'bian') return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M5.4 8.6v6.8"/><path d="M18.6 8.6v6.8"/></svg>';
+    if (k === 'gu') return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.6"/><path d="M5.6 5.6l2.6 2.6"/><path d="M18.4 5.6l-2.6 2.6"/><path d="M5.6 18.4l2.6-2.6"/><path d="M18.4 18.4l-2.6-2.6"/></svg>';
+    if (k === 'x3') return '<svg viewBox="0 0 24 24"><circle cx="6.8" cy="17.2" r="2.5"/><circle cx="12" cy="12" r="2.5"/><circle cx="17.2" cy="6.8" r="2.5"/></svg>';
+    if (k === 'x4') return '<svg viewBox="0 0 24 24"><circle cx="5.6" cy="18.4" r="2.1"/><circle cx="9.9" cy="14.1" r="2.1"/><circle cx="14.1" cy="9.9" r="2.1"/><circle cx="18.4" cy="5.6" r="2.1"/></svg>';
+    return '';
+  }
+  function tbShapeBar() {
+    if (!state.tbShape) state.tbShape = shStore();
+    var b = '<div class="shpbar">';
+    for (var i = 0; i < SH_KEYS.length; i++) {
+      var k = SH_KEYS[i];
+      b += '<b class="shp-b' + (state.tbShape[k] ? ' on' : '') + '" data-sh="' + k + '" title="' + SH_LABELS[k] + '" aria-label="' + SH_LABELS[k] + '">' +
+        tbShapeIco(k) + SH_LABELS[k] + '</b>';
+    }
+    return b + '</div>';
+  }
+  // v1460：形态开关的点击绑定（之前只定义了 tbShapeBar，没绑事件，点了完全没反应）
+  function tbShapeBind(bar) {
+    if (!bar || bar.__shBound) return;
+    bar.__shBound = 1;
+    bar.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-sh]') : null;
+      if (!t) return;
+      e.stopPropagation();
+      var k = t.getAttribute('data-sh');
+      window.TB_SHAPE(k);
+      if (state.tbShape[k]) {
+        var cnt = document.querySelectorAll('#view .gtb td.s' + k).length;
+        if (!cnt) toast('这 ' + trendRows().length + ' 期里没有「' + SH_LABELS[k] + '」，可以多开几期再看');
+      }
+    });
+  }
+  function tbShapeSync() {
+    if (!state.tbShape) state.tbShape = shStore();
+    var bar = document.querySelector('#view .shpbar');
+    if (!bar) return;
+    var bs = bar.querySelectorAll('[data-sh]');
+    for (var i = 0; i < bs.length; i++) {
+      var k = bs[i].getAttribute('data-sh');
+      bs[i].className = 'shp-b' + (state.tbShape[k] ? ' on' : '');
+    }
+    for (var j = 0; j < SH_KEYS.length; j++) {
+      var sk = SH_KEYS[j];
+      if (state.tbShape[sk]) document.body.classList.add('sh-' + sk);
+      else document.body.classList.remove('sh-' + sk);
+    }
+  }
+  window.TB_SHAPE = function (key) {
+    if (!state.tbShape) state.tbShape = shStore();
+    state.tbShape[key] = state.tbShape[key] ? 0 : 1;
+    shStore(state.tbShape);
+    tbShapeSync();
+  };
+
+  // v1412：基本走势「画线」标注 —— 笔 / 箭头 / 矩形 / 圆 / 文字 / 橡皮 / 撤销 / 重做 / 清空 / 换色
+  var TBD = { tool: '', color: '#e5484d', items: [], redo: [], ink: null, cv: null, ctx: null };
+  window.TBD = TBD;   // 诊断用：外部脚本要看当前工具状态
+  var TB_COLORS = ['#e5484d', '#2f6fed', '#17a06a', '#e6a100', '#8a4cf0'];
+
+  function tbBarIco(k) {
+    if (k === 'pen') return '<svg viewBox="0 0 24 24"><path d="M4.2 19.8l1.2-4.4L15.6 5.2a2.7 2.7 0 0 1 3.8 3.8L9.2 19.2 4.2 19.8z"/><path d="M13.8 7l3.4 3.4"/></svg>';
+    if (k === 'arrow') return '<svg viewBox="0 0 24 24"><path d="M5 19L18.6 5.4"/><path d="M11.6 5.4h7v7"/></svg>';
+    if (k === 'rect') return '<svg viewBox="0 0 24 24"><rect x="4.2" y="6.6" width="15.6" height="10.8" rx="2"/></svg>';
+    if (k === 'circle') return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.4"/></svg>';
+    if (k === 'text') return '<svg viewBox="0 0 24 24"><path d="M5.2 6.6h13.6"/><path d="M12 6.6v12.6"/><path d="M9.2 19.2h5.6"/></svg>';
+    if (k === 'eraser') return '<svg viewBox="0 0 24 24"><g transform="rotate(-30 12 11)"><rect x="4.4" y="8.5" width="15.2" height="6.2" rx="1.6"/><path d="M11.4 8.5v6.2"/></g><path d="M7.4 20.2h9.2"/></svg>';
+    if (k === 'undo') return '<svg viewBox="0 0 24 24"><path d="M9 6.6L5 10.6l4 4"/><path d="M5 10.6h9.6a3.6 3.6 0 0 1 0 7.2H9.4"/></svg>';
+    if (k === 'redo') return '<svg viewBox="0 0 24 24"><path d="M15 6.6l4 4-4 4"/><path d="M19 10.6H9.4a3.6 3.6 0 0 0 0 7.2H15"/></svg>';
+    if (k === 'clear') return '<svg viewBox="0 0 24 24"><path d="M4.8 7h14.4"/><path d="M9.4 7V4.6h5.2V7"/><path d="M7.2 7l.9 12.6h7.8L16.8 7"/><path d="M10.4 10.4v6"/><path d="M13.6 10.4v6"/></svg>';
+    return '';
+  }
+  function tbBar() {
+    var list = [
+      ['pen', '笔'], ['arrow', '箭头'], ['rect', '矩形'], ['circle', '圆'], ['text', '文字'],
+      ['eraser', '橡皮'], ['undo', '撤销'], ['redo', '重做'], ['clear', '清空']
+    ];
+    var b = '<div class="tbdbar">';
+    for (var i = 0; i < list.length; i++) {
+      b += '<b class="tbd-b" data-tb="' + list[i][0] + '" title="' + list[i][1] + '" aria-label="' + list[i][1] + '">' + tbBarIco(list[i][0]) + '</b>';
+    }
+    b += '<b class="tbd-b tbd-c" data-tb="color" title="换色" aria-label="换色"><s class="tbd-dot" style="background:' + TBD.color + '"></s></b>';
+    return b + '</div>';
+  }
+
+  // v1461：红球/蓝球走势页的底舱 —— 只保留「画线」，不带形态
+  function tbDockLine() {
+    var mini = (tbDockTab() === 'mini');
+    return '<div class="tb-dock" id="tbDock" data-tab="' + (mini ? 'mini' : 'line') + '">' +
+      '<div class="dock-h">' +
+      '<div class="dock-tabs"><b class="dock-tab on" data-tabc="line">画线</b></div>' +
+      '<b class="dock-t" data-dock="toggle">' + (mini ? '展开' : '收起') + '</b></div>' +
+      '<div class="dock-b dock-pane" data-pane="line">' + tbBar() + '</div>' +
+      '</div>' +
+      '<div class="dock-gap"></div>';
+  }
+
+  function tbBarSync() {
+    var bar = document.querySelector('#view .tbdbar'); if (!bar) return;
+    var bs = bar.querySelectorAll('[data-tb]');
+    for (var i = 0; i < bs.length; i++) {
+      var k = bs[i].getAttribute('data-tb');
+      if (k === 'undo' || k === 'redo' || k === 'clear' || k === 'color') continue;
+      if (k === TBD.tool) bs[i].className = 'tbd-b on'; else bs[i].className = 'tbd-b';
+    }
+    var dot = bar.querySelector('.tbd-dot'); if (dot) dot.style.background = TBD.color;
+    // v1461：换页后 TBD.cv 可能还指着上一页的旧画布，统一取当前页这块
+    var cvNow = document.querySelector('#view canvas.tbc');
+    if (cvNow) TBD.cv = cvNow;
+    if (TBD.cv) { TBD.cv.style.pointerEvents = TBD.tool ? 'auto' : 'none'; TBD.cv.style.zIndex = TBD.tool ? 10 : 7; }
+    if (TBD.tool) document.body.classList.add('tbdraw'); else document.body.classList.remove('tbdraw');
+  }
+
+  function tbBarBind(bar) {
+    if (bar.__tbBound) return;
+    bar.__tbBound = 1;
+    bar.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-tb]') : null;
+      if (!t) return;
+      var k = t.getAttribute('data-tb');
+      if (k === 'undo') { if (TBD.items.length) { TBD.redo.push(TBD.items.pop()); tbPaint(); tbSaveMarks(); } }
+      else if (k === 'redo') { if (TBD.redo.length) { TBD.items.push(TBD.redo.pop()); tbPaint(); tbSaveMarks(); } }
+      else if (k === 'clear') { if (TBD.items.length) { TBD.items = []; TBD.redo = []; tbPaint(); tbSaveMarks(); } }
+      else if (k === 'color') {
+        var ci = TB_COLORS.indexOf(TBD.color); TBD.color = TB_COLORS[(ci + 1) % TB_COLORS.length];
+        tbBarSync(); tbSaveMarks();
+      } else {
+        TBD.tool = (TBD.tool === k) ? '' : k;
+        if (TBD.cv) TBD.cv.style.pointerEvents = TBD.tool ? 'auto' : 'none';
+        tbBarSync();
+      }
+      e.preventDefault();
+    }, { passive: false });
+  }
+
+  function tbNewItem(t, p) {
+    if (t === 'pen') return { t: 'pen', c: TBD.color, p: [[p.x, p.y]] };
+    if (t === 'text') return { t: 'text', c: TBD.color, x: p.x, y: p.y, s: '' };
+    return { t: t, c: TBD.color, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+  }
+
+  function tbPaint() {
+    var ctx = TBD.ctx; if (!ctx) return;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    ctx.clearRect(0, 0, (TBD.cv.width / dpr) + 2, (TBD.cv.height / dpr) + 2);
+    var list = TBD.items.concat(TBD.ink ? [TBD.ink] : []);
+    for (var i = 0; i < list.length; i++) tbPaintOne(ctx, list[i]);
+  }
+
+  function tbPaintOne(ctx, it) {
+    ctx.save();
+    ctx.strokeStyle = it.c; ctx.lineWidth = 2; ctx.fillStyle = it.c;
+    if (it.t === 'pen') {
+      var ps = it.p || [];
+      if (ps.length === 1) { ctx.beginPath(); ctx.arc(ps[0][0], ps[0][1], 1.4, 0, 6.283); ctx.fill(); }
+      else {
+        ctx.beginPath(); ctx.moveTo(ps[0][0], ps[0][1]);
+        for (var i = 1; i < ps.length; i++) ctx.lineTo(ps[i][0], ps[i][1]);
+        ctx.stroke();
+      }
+    } else if (it.t === 'arrow') {
+      ctx.beginPath(); ctx.moveTo(it.x1, it.y1); ctx.lineTo(it.x2, it.y2); ctx.stroke();
+      var a = Math.atan2(it.y2 - it.y1, it.x2 - it.x1), L = 9;
+      ctx.beginPath();
+      ctx.moveTo(it.x2, it.y2); ctx.lineTo(it.x2 - L * Math.cos(a - .42), it.y2 - L * Math.sin(a - .42));
+      ctx.moveTo(it.x2, it.y2); ctx.lineTo(it.x2 - L * Math.cos(a + .42), it.y2 - L * Math.sin(a + .42));
+      ctx.stroke();
+    } else if (it.t === 'rect') {
+      ctx.strokeRect(Math.min(it.x1, it.x2), Math.min(it.y1, it.y2), Math.abs(it.x2 - it.x1), Math.abs(it.y2 - it.y1));
+    } else if (it.t === 'circle') {
+      var cx = (it.x1 + it.x2) / 2, cy = (it.y1 + it.y2) / 2;
+      var rx = Math.abs(it.x2 - it.x1) / 2, ry = Math.abs(it.y2 - it.y1) / 2;
+      ctx.beginPath(); ctx.ellipse(cx, cy, Math.max(rx, .5), Math.max(ry, .5), 0, 0, 6.283); ctx.stroke();
+    } else if (it.t === 'text') {
+      ctx.font = '600 12px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(it.s || '', it.x + 2, it.y + 8);
+    }
+    ctx.restore();
+  }
+
+  function tbBBox(it) {
+    if (it.t === 'pen') {
+      var ps = it.p || [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (var i = 0; i < ps.length; i++) {
+        if (ps[i][0] < x0) x0 = ps[i][0]; if (ps[i][0] > x1) x1 = ps[i][0];
+        if (ps[i][1] < y0) y0 = ps[i][1]; if (ps[i][1] > y1) y1 = ps[i][1];
+      }
+      return [x0, y0, x1, y1];
+    }
+    if (it.t === 'text') return [it.x, it.y - 2, it.x + Math.max(30, (it.s || '').length * 12), it.y + 18];
+    return [Math.min(it.x1, it.x2), Math.min(it.y1, it.y2), Math.max(it.x1, it.x2), Math.max(it.y1, it.y2)];
+  }
+
+  function tbEraseAt(p) {
+    var R = 12, ch = 0;
+    for (var i = TBD.items.length - 1; i >= 0; i--) {
+      var b = tbBBox(TBD.items[i]);
+      if (p.x >= b[0] - R && p.x <= b[2] + R && p.y >= b[1] - R && p.y <= b[3] + R) {
+        TBD.items.splice(i, 1); ch++;
+      }
+    }
+    if (ch) { TBD.redo = []; tbPaint(); tbSaveMarks(); }
+  }
+
+  function tbTextAt(p, cv) {
+    var wrap = cv.parentNode;
+    var inp = document.createElement('input');
+    inp.type = 'text'; inp.maxLength = 24; inp.className = 'tbd-inp';
+    inp.style.left = Math.round(p.x) + 'px';
+    inp.style.top = Math.round(p.y) + 'px';
+    inp.style.borderColor = TBD.color;
+    inp.setAttribute('placeholder', '输入文字');
+    wrap.appendChild(inp);
+    setTimeout(function () { try { inp.focus(); } catch (e) { } }, 30);
+    var done = function () {
+      if (!inp.parentNode) return;
+      var v = (inp.value || '').replace(/\s+/g, ' ').trim();
+      inp.parentNode.removeChild(inp);
+      if (v) {
+        TBD.items.push({ t: 'text', c: TBD.color, x: p.x, y: p.y, s: v.slice(0, 16) });
+        TBD.redo = []; tbPaint(); tbSaveMarks();
+      }
+    };
+    inp.addEventListener('blur', done);
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); done(); }
+      if (e.key === 'Escape') { inp.value = ''; done(); }
+      e.stopPropagation();
+    });
+    inp.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
+  }
+
+  function tbPointer(cv) {
+    var drawing = false;
+    var pt = function (e) {
+      var r = cv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    cv.addEventListener('pointerdown', function (e) {
+      if (!TBD.tool) return;
+      var p = pt(e);
+      if (TBD.tool === 'eraser') { drawing = true; tbEraseAt(p); e.preventDefault(); return; }
+      if (TBD.tool === 'text') { tbTextAt(p, cv); e.preventDefault(); return; }
+      try { cv.setPointerCapture(e.pointerId); } catch (e1) { }
+      drawing = true;
+      TBD.ink = tbNewItem(TBD.tool, p);
+      tbPaint();
+      e.preventDefault();
+    }, { passive: false });
+    cv.addEventListener('pointermove', function (e) {
+      if (!drawing) return;
+      var p = pt(e);
+      if (TBD.tool === 'eraser') { tbEraseAt(p); e.preventDefault(); return; }
+      var it = TBD.ink; if (!it) return;
+      if (it.t === 'pen') it.p.push([p.x, p.y]);
+      else { it.x2 = p.x; it.y2 = p.y; }
+      tbPaint();
+      e.preventDefault();
+    }, { passive: false });
+    var end = function () {
+      if (!drawing) return;
+      drawing = false;
+      if (TBD.ink) { TBD.items.push(TBD.ink); TBD.ink = null; TBD.redo = []; tbPaint(); tbSaveMarks(); }
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('pointerleave', end);
+  }
+
+  // v1413：标注按「期数档 + 显示行数」落盘，重进页面仍在
+  function tbKeyNow() {
+    var n = document.querySelectorAll('#view .gtbs .gtb tbody tr').length || 0;
+    var m = state.trendMode || 'base';
+    var k = 'ssq_tbm_' + m + '_' + (state.trendN || 30) + '_' + n;
+    // v1456：画线标注按走势模式隔离（基本走势/红球/蓝球 表宽不同，共用坐标会错位）；
+    //        基本走势沿用旧键内容做一次性拷贝，旧键保留不删。
+    if (m === 'base') {
+      try {
+        if (!localStorage.getItem(k)) {
+          var ok = 'ssq_tbm_' + (state.trendN || 30) + '_' + n;
+          var ov = localStorage.getItem(ok);
+          if (ov) localStorage.setItem(k, ov);
+        }
+      } catch (e) { }
+    }
+    return k;
+  }
+  function tbSaveMarks() {
+    if (!TBD.key) return;
+    try { localStorage.setItem(TBD.key, JSON.stringify({ c: TBD.color, it: TBD.items })); } catch (e) { }
+  }
+  function tbLoadMarks() {
+    TBD.items = []; TBD.redo = []; TBD.ink = null;
+    var raw = null;
+    try { raw = localStorage.getItem(TBD.key); } catch (e) { }
+    if (raw) {
+      try {
+        var o = JSON.parse(raw);
+        if (o && o.c) TBD.color = o.c;
+        if (o && o.it && o.it.length) TBD.items = o.it;
+      } catch (e) { }
+    }
+    tbPaint();
+  }
+
+  function tbDrawMount() {
+    var wrap = document.querySelector('#view .gtbs .gtbi');
+    if (!wrap) return;
+    var tb = wrap.querySelector('table.gtb');
+    if (!tb) return;
+    var bar = document.querySelector('#view .tbdbar');
+    if (bar) { tbBarBind(bar); tbBarSync(); }
+    var shbar = document.querySelector('#view .shpbar');
+    if (shbar) tbShapeBind(shbar);
+    tbShapeSync();
+    tbDockSync();
+    tbHeadMake();
+    tbColSync();
+    if (!window.__gtcolRz) { window.__gtcolRz = 1; window.addEventListener('resize', tbColSync); }
+    var dockT = document.querySelector('#view .dock-t');
+    if (dockT && !dockT.__bound) { dockT.__bound = 1; dockT.addEventListener('click', function () { window.TB_DOCK_TOGGLE(); }); }
+    var dockH = document.querySelector('#view .dock-h');
+    if (dockH && !dockH.__bound) {
+      dockH.__bound = 1;
+      dockH.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && (e.target.closest('.dock-t') || e.target.closest('.dock-tab'))) return;
+        window.TB_DOCK_TOGGLE();
+      });
+    }
+    var tabs = document.querySelectorAll('#view .dock-tab');
+    for (var ti = 0; ti < tabs.length; ti++) {
+      if (tabs[ti].__bound) continue;
+      tabs[ti].__bound = 1;
+      tabs[ti].addEventListener('click', function (e) {
+        e.stopPropagation();
+        var nm = this.getAttribute('data-tabc');
+        if (tbDockTab() === nm) { window.TB_DOCK_TOGGLE(); return; }
+        window.TB_DOCK_TAB(nm);
+      });
+    }
+    var mkey = tbKeyNow();
+    if (mkey !== TBD.key) { TBD.key = mkey; tbLoadMarks(); }
+    var old = wrap.querySelector('canvas.tbc');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var w = Math.round(wrap.clientWidth) || 1244;
+    var h = Math.round(tb.getBoundingClientRect().height);
+    if (!w || !h) return;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var cv = document.createElement('canvas');
+    cv.className = 'tbc';
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    cv.style.touchAction = 'none';
+    cv.style.pointerEvents = TBD.tool ? 'auto' : 'none';
+    cv.style.zIndex = TBD.tool ? 10 : 7;
+    wrap.appendChild(cv);
+    TBD.cv = cv; TBD.ctx = cv.getContext('2d');
+    TBD.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    tbPaint();
+    tbPointer(cv);
+    try { tbOddLines(); } catch (eOL) { }
+  }
+
+  // v1408：蓝球相邻两期连线（按真实 DOM 位置画，避免估算出错）
+  function tbDrawLines() {
+    var tb = document.querySelector('#view .gtbs .gtb');
+    if (!tb || !tb.parentNode) return;
+    var wrap = tb.parentNode;
+    var old = wrap.querySelector('svg.gtbl');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var rows = tb.querySelectorAll('tbody tr');
+    if (rows.length < 2) return;
+    var box = wrap.getBoundingClientRect();
+    var pts = [], i, bl, rc;
+    for (i = 0; i < rows.length; i++) {
+      bl = rows[i].querySelector('td.bb .ball.blue');
+      if (!bl) { pts.push(null); continue; }
+      rc = bl.getBoundingClientRect();
+      pts.push({ x: rc.left - box.left + rc.width / 2, y: rc.top - box.top + rc.height / 2 });
+    }
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'gtbl');
+    svg.setAttribute('width', box.width);
+    svg.setAttribute('height', box.height);
+    svg.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:4';
+    for (i = 0; i < pts.length - 1; i++) {
+      if (!pts[i] || !pts[i + 1]) continue;
+      var ln = document.createElementNS(NS, 'line');
+      ln.setAttribute('x1', pts[i].x.toFixed(1));
+      ln.setAttribute('y1', pts[i].y.toFixed(1));
+      ln.setAttribute('x2', pts[i + 1].x.toFixed(1));
+      ln.setAttribute('y2', pts[i + 1].y.toFixed(1));
+      svg.appendChild(ln);
+    }
+    wrap.appendChild(svg);
+    try { tbBlueLines(); } catch (eBL) { }
+    try { tbSumLines(); } catch (eSL) { }
+    try { tbTailLines(); } catch (eTL) { }
+    try { nvLines(); } catch (eNL) { }
+  }
+  try { window.TB_LINES = tbDrawLines; } catch (eEX) { }
 
   function missView() {
     var ms = D.stats.miss, bs = D.stats.bmiss;
@@ -11990,9 +17061,20 @@ window.SET_DOC = function () {
   // ---------- 浏览器/系统返回键：一级页切换、二级页进出的每一跳都压一条历史 ----------
   // 独立 App（套壳 / PWA 独立窗口）里安卓返回键就是 history.back()，所以这里压全了它才退得回来
   var HISTKEY = '';
-  function navKey() {
+  function navKey(noSub) {
+    // v1401：走势图 / 工具箱 共用 tab=tools、tool 都为空，光靠前五段两页是同一个 key，
+    // 页面栈会把上一页的 DOM 直接搬过来 —— 点「走势图」却看到「工具箱」就是这么来的。
+    // 把 toolTab 并进 key，两页各存一份。
+    // v1404：图表面板里的每张图共用 tools|chart 这段 key，页面栈会把上一张图的 DOM
+    // 原样搬过来 —— 点十张图看到的都是同一张。把当前图（及走势图的页签）也拼进 key。
+    // v1405：页签只进页面栈的 key（每档各自缓存一份 DOM），不进历史 —— 红球/蓝球来回切
+    // 若也各压一条历史，返回要按好几次才回得到目录。syncHist() 传 true 走无页签版本。
+    var sub = '';
+    if (!noSub && state.tool === 'chart') sub = 'c:' + (state.chart || '');
+    else if (!noSub && state.tool === 'trend') sub = 't:' + (state.trendMode || '');
     return [state.tab || '', state.tool || '', state.detail || '',
-            state.comm ? '1' : '0', state.cmTopic || ''].join('|');
+            state.comm ? '1' : '0', state.cmTopic || '',
+            state.tool ? '' : (state.toolTab || ''), sub].join('|');
   }
   function navRestore(k) {
     var p = String(k).split('|');
@@ -12002,6 +17084,11 @@ window.SET_DOC = function () {
     state.detail = p[2] || '';
     state.comm = p[3] === '1';
     state.cmTopic = p[4] || '';
+    // 只有拆页后的工具容器带第 6 段；老的历史条目没有这一段，退回图表页
+    if (state.tab === 'tools' && !state.tool) state.toolTab = (p[5] === 'tool') ? 'tool' : 'chart';
+    var sub = p[6] || '';
+    if (state.tool === 'chart' && sub.indexOf('c:') === 0) state.chart = sub.slice(2);
+    if (state.tool === 'trend' && sub.indexOf('t:') === 0) state.trendMode = sub.slice(2);
   }
   // ---------- v971：上一页快照 ----------
   // 滑返时要把「上一页」原样铺出来，主流做法是真页跟随而不是占位骨架。
@@ -12112,7 +17199,8 @@ window.SET_DOC = function () {
   })();
 
   function syncHist() {
-    var k = navKey();
+    // v1405：走势图页签不占历史（见 navKey(noSub) 注释）
+    var k = navKey(state.tool === 'trend');
     if (k === HISTKEY) return;
     var firstInit = (HISTKEY === '');
     HISTKEY = k;
@@ -12173,11 +17261,11 @@ window.SET_DOC = function () {
   // 每次起手都把「要回哪一页」算出来贴在预览层上，用户拖到一半就知道会回到哪。
   function swToolName(k) {
     for (var i = 0; i < TILES.length; i++) if (TILES[i].go === k) return TILES[i].t;
-    var m = { tools: '图表工具', member: '会员专区', community: '社区互动', my: '我的', mine: '我的' };
+    var m = { tools: '走势图', charts: '走势图', toolbox: '工具箱', member: '会员专区', community: '社区互动', my: '我的', mine: '我的' };
     return m[k] || '上一页';
   }
   function swTabName(t) {
-    var m = { home: '首页', draw: '开奖', rec: '推荐', tools: '图表工具', mine: '我的' };
+    var m = { home: '首页', draw: '开奖', rec: '推荐', tools: '走势图', mine: '我的' };
     return m[t] || '上一页';
   }
   function swPageName(tab, tool, detail, comm, cmTopic) {
@@ -12185,7 +17273,8 @@ window.SET_DOC = function () {
     if (detail) return '开奖详情';
     if (tool) return swToolName(tool);
     if (comm) return '社区互动';
-    if (tab === 'tools') return '图表工具';
+    // 图表 / 工具拆页后，同一个容器按 toolTab 起名
+    if (tab === 'tools') return state.toolTab === 'tool' ? '工具箱' : '走势图';
     return swTabName(tab);
   }
 
@@ -12209,7 +17298,7 @@ window.SET_DOC = function () {
   function initSwipe() {
     if (window.__swipeBound) return;
     window.__swipeBound = 1;
-    var SCR = '.live-strip,.gridwrap,.trend-tools,.asst-list,.strip,.tk-shot,.tbl-wrap';
+    var SCR = '.live-strip,.gridwrap,.gtbs,.gtfix,.trend-tools,.asst-list,.strip,.tk-shot,.tbl-wrap';
     var BLK = '.skc-machine,.skc-drum,.skc-hole,.calc-pad,textarea,select,input';
     var RM = false;
     try { RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { }
@@ -14409,7 +19498,7 @@ window.SET_DOC = function () {
         // 往右滑又因为 scrollLeft 还是 0 被判成返回，直接退出了图表页。
         // 这里单独拎出来：起手落在图里就直接交给浏览器滚，只有最左 12px 仍归返回。
         var hardScroll = hsHold && hsHold.classList &&
-          (hsHold.classList.contains('gridwrap') || hsHold.classList.contains('tbl-wrap'));
+          (hsHold.classList.contains('gridwrap') || hsHold.classList.contains('tbl-wrap') || hsHold.classList.contains('gtbs') || hsHold.classList.contains('gtfix'));
         if (hardScroll && x0 > 12) {
           swLog('  ✗ 让位：走势图/宽表，横向交给容器滚（' + (hsHold.className.split(' ')[0] || '?') +
             ' 左' + Math.round(hsHold.scrollLeft) + 'px）');
@@ -14757,6 +19846,11 @@ if (skinNow === 'ob') {
     // v1171：页面栈复用会把返回胶囊的文字留在旧来路上，挂完 DOM 按真实来路对一遍
     //        预换页的 DOM 有时在 render 返回后才挂上去，所以几帧内再补几刀
     syncBackLabels();
+    var __gf = document.getElementById('gtFloat');
+    if (!document.querySelector('#view .gtbs .gtb') && __gf && __gf.parentNode) __gf.parentNode.removeChild(__gf);
+    try { tbDrawLines(); } catch (eTL) { }
+    try { tbDrawMount(); } catch (eTM) { }
+    if (window.requestAnimationFrame) requestAnimationFrame(function () { try { tbDrawLines(); } catch (eTL) { } try { tbDrawMount(); } catch (eTM) { } });
     if (window.requestAnimationFrame) requestAnimationFrame(syncBackLabels);
     setTimeout(syncBackLabels, 60);
     setTimeout(syncBackLabels, 180);

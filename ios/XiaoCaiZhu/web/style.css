@@ -9834,3 +9834,560 @@ html.mgold-page.mgold-page.mgold-page.mgold-page .star-fv.on{
   color:#fbf0d8 !important;
   box-shadow:inset 0 .32px 0 rgba(255,250,236,.70),inset 0 -.32px 0 rgba(255,253,246,.32),inset .32px 0 0 rgba(206,170,126,.40),inset -.32px 0 0 rgba(206,170,126,.40) !important;
 }
+/* ================= v1403：走势图目录对齐 —— 分类走势（flex 行走势表） ================= */
+.ct-h,.ct-r{display:flex;align-items:center}
+.ct-h{height:30px;background:#f7f9fc;border-bottom:1px solid var(--line);font-size:calc(10px * var(--fss));color:var(--dim2);font-weight:600;position:sticky;top:0;z-index:5}
+.ct-h i{flex:1;text-align:center;font-style:normal;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-lh{flex:0 0 66px;width:66px;padding-left:8px;font-size:calc(10px * var(--fss));color:var(--dim);text-align:left;white-space:nowrap}
+.ct-r{height:26px;border-bottom:1px solid rgba(17,24,39,.045);font-size:calc(11px * var(--fss))}
+.ct-r.alt{background:#fbfcfe}
+.ct-r b{flex:1;min-width:0;text-align:center;height:20px;line-height:20px;margin:0 7px;border-radius:6px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-r b.on{background:rgba(229,72,77,.10);color:var(--red)}
+.ct-r b.off{color:rgba(17,24,39,.20);font-weight:500}
+.ct-r b.miss{color:#8a93a6;font-weight:600;background:#f4f6fa}
+.ct-r b.miss.deep{color:var(--red);background:rgba(229,72,77,.08)}
+.ct-r b.v{color:#16203a}
+.ct-r b.v.hot{color:var(--red)}
+.ct-r b.dim2{color:var(--dim2);font-weight:500;font-size:calc(10px * var(--fss))}
+.ct-r b.num{color:var(--dim);font-weight:600;font-size:calc(10px * var(--fss));letter-spacing:.6px}
+.spark-h{display:flex;justify-content:space-between;align-items:baseline;margin:10px 2px 4px;font-size:calc(11px * var(--fss));color:var(--dim2)}
+.spark-h em{font-style:normal;color:#16203a;font-weight:600}
+.spark{display:flex;gap:1px;padding:0 2px 2px;color:var(--red);font-size:calc(15px * var(--fss));line-height:1.15;overflow-x:auto}
+.spark i{font-style:normal;flex:0 0 auto}
+/* ===== v1406：基本走势整表（期号/星期/三区红球/蓝球/和值等列） ===== */
+.gtbsw{display:flex;align-items:flex-start;position:relative;background:#fff;border:1px solid #e9edf3;border-radius:12px;overflow:hidden}
+.gtfix{flex:0 0 auto;position:relative;z-index:3;background:#fff;box-shadow:1px 0 0 #ebeff5,5px 0 8px rgba(60,80,110,.05)}
+.gtbs{overflow-x:auto;overflow-y:hidden;background:#fff;min-width:0;flex:1 1 auto;-webkit-overflow-scrolling:touch}
+.gtbi{position:relative}
+.gtb{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:calc(10px * var(--fss));color:#3a3f4a;background:transparent}
+.gtb th,.gtb td{height:28px;padding:0;text-align:center;border-bottom:1px solid #eceff4;white-space:nowrap;background:transparent}
+.gtb tr.gh th,.gtb tr.gh2 th{height:22px;background:#f2f4f8;color:#6b7484;font-weight:600;border-bottom:1px solid #e6eaf1}
+.gtb tr.gh2 th{font-size:calc(9.5px * var(--fss))}
+.gtb th.g-hb,.gtb th.hb{background:#eaf2fe;color:#3d6bb3}
+.gtb td.lh,.gtb th.lh{position:relative;z-index:8;background:#fff;color:#20242b;font-weight:600;font-size:calc(10.5px * var(--fss));text-align:center}
+.gtb td.lw,.gtb th.lw{position:relative;z-index:8;background:#fff;color:#79808c}
+.gtb tr.alt td.lh,.gtb tr.alt td.lw{background:#fafbfc}
+.gtb td.c{padding:0;line-height:1}
+.gtb td.bb{background:#f4f8ff}
+.gtb .ball{display:inline-flex;width:19px;height:19px;border-radius:50%;background:#e5484d;color:#fff;align-items:center;justify-content:center;font-size:calc(10.5px * var(--fss));font-weight:600;line-height:1;position:relative;z-index:6}
+.gtb .ball.blue{background:#2f6fed}
+.gtb .om{font-style:normal;font-size:calc(9.5px * var(--fss));color:rgba(229,72,77,.5);position:relative;z-index:6}
+.gtb .om.ob{color:rgba(47,111,237,.48)}
+.gtb td.st{color:#7b8391;font-size:calc(10px * var(--fss))}
+.gtb th.st{color:#6b7484}
+.gtbl{position:absolute;left:0;pointer-events:none;z-index:4}
+.gtbl line{stroke:rgba(47,111,237,.7);stroke-width:1.1;stroke-linecap:round}
+.gtb tr.alt{background:#fafbfc}
+.gtb th.h0,.gtb th.h1{position:relative;z-index:9;background:#f2f4f8;color:#6b7484;font-weight:600}
+.gtb .ball.holl{background:transparent;color:#e5484d;box-shadow:inset 0 0 0 1.6px #e5484d}
+/* v1412：基本走势画线工具条 + 标注层 */
+.trend-tools .tt-lab{flex:0 0 auto;font-size:12px;color:#6b7484;font-weight:600;padding:0 2px 0 0;align-self:center}
+.tbdbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 2px;padding:8px 10px;background:#fffdf6;border:1px solid rgba(120,100,40,.14);border-radius:12px}
+.tbdbar .tbd-l{font-size:12px;color:#8b7a45;font-weight:600;margin-right:2px}
+.tbdbar .tbd-b{flex:0 0 auto;padding:5px 9px;border-radius:9px;background:#fff;border:1px solid rgba(120,100,40,.2);font-size:12px;color:#5b5340;line-height:1.15;font-weight:500}
+.tbdbar .tbd-b.on{background:#e5484d;border-color:#e5484d;color:#fff}
+.tbdbar .tbd-c s{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.tbc{position:absolute;left:0;top:0;z-index:7;pointer-events:none}
+.tbd-inp{position:absolute;z-index:30;width:96px;height:24px;padding:0 6px;font-size:12px;border:1.5px dashed #e5484d;border-radius:6px;background:rgba(255,255,255,.94);color:#3b3527;outline:none}
+body.tbdraw .gtbs{-webkit-user-select:none;user-select:none}
+body.tbdraw .gtb .ball,body.tbdraw .gtb .om,body.tbdraw .gtb .ob,body.tbdraw .gtb th{pointer-events:none}
+/* v1414：形态高亮条与单元格底色 */
+.shpbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 2px;padding:8px 10px;background:#f6f8fb;border:1px solid rgba(40,60,120,.12);border-radius:12px}
+.shpbar .tbd-l{font-size:12px;color:#5a6274;font-weight:600;margin-right:2px}
+.shpbar .shp-b{flex:0 0 auto;padding:5px 9px;border-radius:9px;background:#fff;border:1px solid rgba(40,60,120,.18);font-size:12px;color:#4d566a;line-height:1.15;font-weight:500}
+.shpbar .shp-b.on{background:#3b4a67;border-color:#3b4a67;color:#fff}
+body.sh-rep .gtb td.srep{background:#fbe6c6}
+body.sh-lian .gtb td.slian{background:#d8f3e2}
+body.sh-bian .gtb td.sbian{background:#e9dcff}
+body.sh-gu .gtb td.sgu{background:#e9edf3}
+body.sh-x3 .gtb td.sx3{background:#d9e6ff}
+body.sh-x4 .gtb td.sx4{background:#ffd9e6}
+/* v1415：表头贴顶 + 形态/画线浮动底舱 */
+.tb-dock{position:fixed;left:8px;right:8px;bottom:var(--dock-bot,82px);z-index:70;background:#fffdf6;border:1px solid rgba(120,100,40,.14);border-radius:14px;box-shadow:0 -8px 24px rgba(40,30,10,.10);max-height:52vh;overflow:auto}
+.tb-dock .dock-h{display:flex;align-items:center;justify-content:space-between;padding:7px 11px 2px;font-size:12px;color:#8b7a45;font-weight:600}
+.tb-dock .dock-h .dock-t{color:#5b5340;background:#fff;border:1px solid rgba(120,100,40,.2);border-radius:8px;padding:3px 9px;font-size:12px;font-weight:500}
+.tb-dock .dock-b{padding:0 4px 6px}
+.tb-dock.mini .dock-b{display:none}
+.tb-dock .shpbar,.tb-dock .tbdbar{margin:4px 4px 2px;background:#fff;border-color:rgba(120,100,40,.10)}
+.dock-gap{height:140px}
+/* v1416：表头压住球与底舱单行化 */
+.tb-dock .shpbar,.tb-dock .tbdbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none}
+.tb-dock .shpbar::-webkit-scrollbar,.tb-dock .tbdbar::-webkit-scrollbar{display:none}
+.tb-dock .shp-b,.tb-dock .tbd-b{flex:0 0 auto;white-space:nowrap}
+.tb-dock{padding-bottom:2px}
+/* v1417：表头贴顶浮层（避开 sticky 表格重绘问题） */
+.gt-float{position:fixed;top:var(--gt-top,0px);z-index:20;height:44px;overflow:hidden;display:none;background:#f2f4f8;box-shadow:0 6px 12px rgba(120,100,40,.12);border-radius:0}
+.gt-float.on{display:flex}
+.gt-float table.gtb{width:auto;border-collapse:separate;border-spacing:0;table-layout:fixed}
+.gt-float .gtb th{position:static !important;top:auto !important;left:auto !important;right:auto !important;z-index:auto !important}
+.gt-float .gtb th.h0,.gt-float .gtb th.h1{box-shadow:none}
+.gt-float .gtb tr.gh th{background:#f2f4f8 !important}
+.gt-float .gtb tr.gh2 th{background:#fff !important}
+.gt-float .gtb tr.gh th.g-hb,.gt-float .gtb tr.gh2 th.hb{background:#eaf2fe !important}
+.tb-dock .dock-h{cursor:pointer}
+.tb-dock .dock-h .dock-t{padding:4px 10px;pointer-events:auto}
+.tb-dock .dock-tabs{display:flex;gap:7px;align-items:center}
+.tb-dock .dock-tab{font-size:12px;font-weight:600;color:#8b7a45;background:#fff;border:1px solid rgba(120,100,40,.2);border-radius:999px;padding:4px 13px;line-height:1.2}
+.tb-dock .dock-tab.on{background:#e5484d;border-color:#e5484d;color:#fff}
+.tb-dock[data-tab="shape"] .dock-pane[data-pane="line"]{display:none}
+.tb-dock[data-tab="line"] .dock-pane[data-pane="shape"]{display:none}
+.tb-dock[data-tab="mini"] .dock-pane{display:none}
+.tb-dock .tbd-b{width:33px;height:31px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.tb-dock .tbd-b svg{width:17px;height:17px;display:block}
+.tb-dock .tbd-b svg *{fill:none;stroke:#5b5340;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tb-dock .tbd-b.on svg *{stroke:#fff}
+.tb-dock .tbd-c s{width:14px;height:14px;margin:0;border-radius:50%;box-shadow:inset 0 0 0 1.6px rgba(255,255,255,.9),0 0 0 1px rgba(120,100,40,.28)}
+.tb-dock .tbdbar{gap:4px;justify-content:space-between}
+.tb-dock .tbd-b{width:30px;height:30px}
+.tb-dock .tbd-b svg{width:16px;height:16px}
+.tb-dock .shpbar{gap:4px;justify-content:space-between}
+.tb-dock .shp-b{display:inline-flex;align-items:center;gap:4px;padding:5px 7px;font-size:11px}
+.tb-dock .shp-b svg{width:14px;height:14px;display:block}
+.tb-dock .shp-b svg *{fill:none;stroke:#4d566a;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tb-dock .shp-b.on svg *{stroke:#fff}
+.tb-dock .shpbar{gap:3px}
+.tb-dock .shp-b{gap:3px;padding:4px 6px;font-size:10.5px}
+.tb-dock .shp-b svg{width:12px;height:12px}
+/* v1429 覆盖列存在时，底层期号/星期文字隐藏，彻底消除重影（iOS sticky 失效但 z-index 仍会透出） */
+/* v1437 冻结列改为 JS 位移（iOS 不支持 td sticky） */
+.gtbsw .gtb td.lh,.gtbsw .gtb td.lw{color:#20242b}
+/* v1439 关掉 iOS 文字自动放大，避免表格数字被放大后撑破固定列宽 */
+html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* v1440：固定栏与贴顶浮层的两段式排布 */
+.gt-float .fl-l{flex:0 0 auto;overflow:hidden;background:#f2f4f8}
+.gt-float .fl-r{flex:1 1 auto;min-width:0;overflow:hidden;background:#fff}
+.gt-float .gtb td.lh,.gt-float .gtb td.lw{color:transparent}
+/* v1443：期号列 td 的 text-align 在 fixed 表格里不生效，靠块级 span 居中 */
+.gtb .iss{display:block;width:100%;text-align:center}
+/* v1444：更多期数下拉 */
+.tpdropw{position:relative;display:inline-flex;flex:0 0 auto}
+.tpdrop-b{gap:0}
+.tpdrop-i{width:13px;height:13px;margin-left:3px;vertical-align:-3px;opacity:.55;flex:0 0 auto}
+.tpdrop-i path{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.tpdrop{position:absolute;top:calc(100% + 7px);right:0;min-width:126px;padding:6px;background:#fff;
+  border:1px solid #eceff4;border-radius:11px;box-shadow:0 12px 28px rgba(20,30,50,.13);z-index:14;display:none}
+.tpdrop.on{display:block}
+.tpdrop-h{display:flex;align-items:center;justify-content:space-between;padding:2px 8px 6px;
+  font-size:calc(10px * var(--fss));color:#9aa3b2}
+.tpdrop-lk{font-style:normal;font-size:calc(9px * var(--fss));line-height:1;padding:3px 6px;border-radius:8px;
+  background:#f7e6c4;color:#8a6b25}
+.tpdrop-o{display:flex;align-items:center;justify-content:space-between;width:100%;height:34px;padding:0 10px;
+  border:0;border-radius:8px;background:none;font-family:inherit;font-size:calc(12px * var(--fss));
+  color:#3a3f4a;text-align:left;cursor:pointer}
+.tpdrop-o.on{background:#fdeef0;color:#e5484d;font-weight:600}
+.trend-tools.tp-row{overflow:visible}
+/* v1446：底部统计四行 + 预选行 + 助选工具 */
+.gtb tr.sumr td.c.sum{background:#f7f9fc;color:#6b7484;font-weight:600;
+  font-size:calc(9.5px * var(--fss));font-variant-numeric:tabular-nums}
+.gtb tr.sumr.alt td.c.sum{background:#f1f4f9}
+.gtb tr.sumr td.st.sum{background:#f7f9fc}
+.gtb tr.suml td.summ{background:#f2f4f8;color:#6b7484;font-weight:600;
+  font-size:calc(9px * var(--fss));text-align:center;white-space:nowrap;height:28px}
+.gtb.gtb3{border-top:1px solid #eceff4}
+.gtb.gtb3 td.tpc{height:28px;padding:0;text-align:center;color:#cbd2db;
+  font-size:calc(9.5px * var(--fss))}
+.gtb.gtb3 td.tpc i{font-style:normal}
+.gtb.gtb3 tr.tpr.act td.tpc{background:#fdf8f8}
+.gtb.gtb3 td.tpc.on{color:#fff}
+.gtb.gtb3 td.tpc.on i{display:inline-flex;align-items:center;justify-content:center;
+  width:19px;height:19px;border-radius:50%;background:#e5484d;color:#fff;
+  font-size:calc(10.5px * var(--fss));font-weight:600}
+.gtb.gtb3 td.tpc.bb2.on i{background:#3d6bb3}
+.gtb.gtb3 td.tpsp{border-left:1px solid #eceff4}
+.gtb.gtb4 td.tplb{height:28px;padding:0 2px;text-align:center;color:#6b7484;
+  background:#fff;font-size:calc(9px * var(--fss))}
+.gtb.gtb4 tr.tpr.act td.tplb{background:#fdf8f8;color:#e5484d;font-weight:600}
+.gtb.gtb4 td.tplb i.tprd{display:inline-block;width:8px;height:8px;border-radius:50%;
+  border:1.4px solid #cfd6e2;margin-left:4px;vertical-align:0px}
+.gtb.gtb4 tr.tpr.act td.tplb i.tprd{border-color:#e5484d;background:#e5484d}
+.tpbar{display:flex;gap:8px;margin:10px 0 0;flex-wrap:wrap}
+.tpbar button{flex:1 1 0;min-width:0;height:34px;padding:0 4px;border-radius:99px;
+  border:1px solid #f0cdcf;background:#fff;color:#e5484d;font-family:inherit;
+  font-size:calc(12px * var(--fss));white-space:nowrap}
+.tpbar .tpbar-rule{flex:1.75 1 0;background:#e5484d;border-color:#e5484d;color:#fff;font-weight:600}
+.astbox{margin-top:12px;background:#fff;border:1px solid #eceff4;border-radius:12px;padding:12px}
+.astbox-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.astbox-h b{font-size:calc(13px * var(--fss));color:#20242b}
+.astbox-more{border:0;background:none;padding:0;color:#8a93a6;font-family:inherit;
+  font-size:calc(11.5px * var(--fss));display:inline-flex;align-items:center;gap:1px}
+.astbox-more i{font-style:normal;font-size:calc(13px * var(--fss))}
+.astbox-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.astbtn{display:flex;align-items:center;gap:7px;height:50px;padding:0 13px;border-radius:10px;
+  border:1px solid #f0cdcf;background:#fff;color:#e5484d;font-family:inherit;
+  font-size:calc(12.5px * var(--fss));font-weight:600}
+.astbtn svg{width:16px;height:16px;flex:0 0 auto}
+.gtbs{scrollbar-width:none}
+.gtbs::-webkit-scrollbar{display:none}
+.gtb tr.sumr td.c.sum{color:#3a3f4a}
+.gtb.gtb3 td.tpc.bb2{background:#f4f8fe}
+.gtb.gtb3 tr.tpr.act td.tpc.bb2{background:#eaf2fe}
+.tpbar .tpbar-rule{font-size:calc(11.5px * var(--fss))}
+/* v1448：一区/二区/三区/蓝球 分界竖线 */
+.gtb .zline{border-right:1px solid #cfd8e6}
+.gtb tr.sumr td.sum.zline{border-right:1px solid #cfd8e6}
+.gtb th.g-h.zline,.gtb th.g-hb.zline{border-right:1px solid #c3cedf}
+.gtb.gtb3 .zline{border-right:1px solid #dde4ef}
+/* v1450：全列 0.5px 细竖线；分区线同宽但颜色一档 */
+.gtb th,.gtb td{border-right:0.5px solid #e2e8f2}
+.gtb .zline{border-right:0.5px solid #c6d1e2}
+.gtb th.g-h.zline,.gtb th.g-hb.zline{border-right:0.5px solid #c8d3e4}
+.gtb.gtb3 .zline{border-right:0.5px solid #dae1ed}
+.gtbsw .gtfix .gtb th.h1,.gtbsw .gtfix .gtb td.lw{border-right:0}
+/* v1452：点期号，整行加深一档 */
+.gtb td.lh{position:relative}
+.gtb td.lh .iss{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.gtb tr.hl td{background:#eef2fb}
+.gtb tr.alt.hl td{background:#eef2fb}
+.gtb tr.hl td.bb{background:#e5effd}
+.gtb tr.hl td.lh,.gtb tr.alt.hl td.lh{background:#d8e3f7}
+.gtb tr.hl td.lh .iss{color:#12305e;font-weight:600}
+.gtb tr.hl td{box-shadow:inset 0 1px 0 #e2eafa,inset 0 -1px 0 #e2eafa}
+/* v1453：蓝球走势宽表 */
+.gtb.gtbz{table-layout:fixed}
+.gtb.gtbz th,.gtb.gtbz td{height:28px}
+.gtb.gtbz .ball{width:17px;height:17px;font-size:calc(9.5px * var(--fss))}
+.gtb.gtbz th.th-n{font-size:calc(9.5px * var(--fss));color:#6b7484;font-weight:500}
+.gtb.gtbz th.th-p{font-size:calc(10px * var(--fss));color:#6b7484;font-weight:500}
+.gtb.gtbz td.tpt{font-size:calc(10px * var(--fss));color:#9aa3b2;font-weight:500}
+.gtb.gtbz td.tpt.on{font-weight:700}
+.gtb.gtbz td.big.on{background:#ffe9b8;color:#a06a00}
+.gtb.gtbz td.small.on{background:#ffe0e0;color:#c2464b}
+.gtb.gtbz td.odd.on{background:#ffe3a8;color:#9a6500}
+.gtb.gtbz td.even.on{background:#e6ddfb;color:#5a4ab5}
+.gtb.gtbz td.rl.on{background:#ded7fa;color:#4f3fb0}
+.gtb.gtbz td.clz.on{background:#ffe6a8;color:#8a6200}
+.gtb.gtbz td.hhz.on{background:#ffd6a1;color:#b35400}
+.gtb.gtbz td.bz{color:#8a93a6}
+.gtb.gtbz .om.ob{color:rgba(47,111,237,.45)}
+.gtb.gtbz tr.hl td{background:#eef2fb}
+.gtb.gtbz tr.alt.hl td{background:#eef2fb}
+.gtb.gtbz tr.hl td.lh,.gtb.gtbz tr.alt.hl td.lh{background:#d8e3f7}
+.gtb.gtbz tr.hl td.big.on,.gtb.gtbz tr.hl td.odd.on,.gtb.gtbz tr.hl td.clz.on{background:#ffe0a4}
+.gtb.gtbz tr.hl td.small.on,.gtb.gtbz tr.hl td.even.on{background:#feeded}
+
+/* ===== v1455：蓝球走势页底部（选号块 / 工具条 / 统计四行） ===== */
+.bbot{background:#fff;border-top:8px solid #f5f7fb}
+.bbot.fold .bsel,.bbot.fold .bsumwrap{display:none}
+.bsel{background:#fdf8f7}
+.bsr{display:flex;align-items:center;height:34px;border-bottom:0.5px solid #f2e4e2}
+.bsr.act{background:#fdf1ef}
+.bsr-l{flex:0 0 86px;display:flex;align-items:center;gap:7px;padding-left:12px;color:#c2464b;font-size:calc(11px * var(--fss));font-weight:500}
+.bsr-o{width:16px;height:16px;border:1.6px solid #f0a6a1;border-radius:50%;background:transparent}
+.bsr.act .bsr-o{border-color:#e5484d;background:radial-gradient(circle at 50% 50%,#e5484d 0 4px,transparent 4.5px)}
+.bsr-c{flex:1;display:flex;min-width:0}
+.bsr-cell{flex:1 1 0;display:flex;justify-content:center;align-items:center;height:34px;border-right:0.5px solid #f4e6e4}
+.bsr-cell:nth-child(4n){border-right:0.5px solid #e9d2cd}
+.bsr-cell i{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:calc(11px * var(--fss));font-weight:600;color:#c2464b;font-variant-numeric:tabular-nums}
+.bsr-cell.on i{background:#e5484d;color:#fff}
+.bsbar{display:flex;gap:8px;overflow-x:auto;padding:9px 10px 10px;background:#fff;border-bottom:1px solid #eef1f6;-webkit-overflow-scrolling:touch}
+.bsbar button{flex:0 0 auto;height:30px;padding:0 15px;border-radius:15px;border:1px solid #e7ebf2;background:#f7f9fc;color:#4a5260;font-size:calc(11px * var(--fss));font-family:inherit}
+.bsbar button:active{background:#eef2f8}
+.bsumwrap{background:#fff;padding-bottom:4px}
+.gtb.gtb6{table-layout:fixed;width:100%;border-collapse:separate;border-spacing:0}
+.gtb.gtb6 th,.gtb.gtb6 td{height:30px;padding:0;text-align:center;border-bottom:0.5px solid #eef1f6;white-space:nowrap;background:transparent}
+.gtb.gtb6 tr.gh th{height:22px;background:#f2f4f8;color:#6b7484;font-weight:600;border-bottom:1px solid #e6eaf1}
+.gtb.gtb6 tr.gh2 th{height:20px;background:#f4f6f9;color:#8a93a6;font-weight:500;font-size:calc(9.5px * var(--fss))}
+.gtb.gtb6 th.gt6k,.gtb.gtb6 td.gt6k{width:64px;text-align:left;padding-left:12px;color:#6b7484;font-size:calc(10px * var(--fss))}
+.gtb.gtb6 tr.gh th.gt6k{background:#f2f4f8;border-right:0.5px solid #e2e8f2}
+.gtb.gtb6 th.gt6w,.gtb.gtb6 td.gt6w{width:28px;color:#8a93a6;font-size:calc(10px * var(--fss));border-right:0.5px solid #e2e8f2}
+.gtb.gtb6 tr.gh th.gt6w{background:#f2f4f8}
+.gtb.gtb6 tr.gt6r td.gt6k{background:#fafbfc;color:#3a3f4a;font-weight:600;border-right:0.5px solid #e2e8f2}
+.gtb.gtb6 tr.gt6r td.gt6w{background:#fafbfc}
+.gtb.gtb6 tr.gt6r td.c.sum6{color:#3a3f4a;font-weight:600;font-variant-numeric:tabular-nums;font-size:calc(11px * var(--fss))}
+.gtb.gtb6 tr.k1 td.gt6k,.gtb.gtb6 tr.k1 td.c.sum6{color:#c2464b}
+.gtb.gtb6 tr.k3 td.gt6k,.gtb.gtb6 tr.k3 td.c.sum6{color:#2f6fed}
+.gtb.gtb6 .zline{border-right:0.5px solid #dbe3ef}
+
+/* v1456: 红球走势（33 号遗漏 + 红球分析 7 列） */
+.gtb.gtb7 th.th-p{font-size:calc(10px * var(--fss));color:#6b7484;font-weight:500}
+.gtb.gtb7 td.st{font-variant-numeric:tabular-nums}
+.gtb.gtb7 td.st.rz{background:#f2d3cf;color:#a8493f;font-weight:600}
+.gtb.gtb7 td.st.oz{background:#a8c2ec;color:#fff;font-weight:600}
+.gtb.gtb7 tr.alt td.st.rz{background:#eccbc7}
+.gtb.gtb7 tr.alt td.st.oz{background:#a0bbed}
+.gtb.gtb7 tr.hl td.st.rz{background:#efcac6}
+.gtb.gtb7 tr.hl td.st.oz{background:#9db9ec}
+.gtb.gtb7 th.tbsp{background:#fff;border-bottom:0}
+.gtb.gtb7 td.tbsp{background:#fff;border-bottom:0}
+
+/* v1457: 红球页底部 —— 统计四行 + 选号行（列对齐、随表横滑）+ 工具条 */
+.gtb.gtb8 td.rpc{height:28px;padding:0;text-align:center;color:#cbd2db;font-size:calc(9.5px * var(--fss));border-bottom:0}
+.gtb.gtb8 td.rpc i{font-style:normal}
+.gtb.gtb8 tr.rpr.act td.rpc{background:#fdf8f8}
+.gtb.gtb8 td.rpc.on i{display:inline-flex;width:19px;height:19px;border-radius:50%;background:#e5484d;color:#fff;align-items:center;justify-content:center;font-size:calc(10.5px * var(--fss));font-weight:600;line-height:1}
+.gtb.gtb8 td.rpsp{border-left:0.5px solid #eceff4}
+.gtb.gtb8 .zline{border-right:0.5px solid #dae1ed}
+.gtb.gtb9 td.rplb{height:28px;padding:0 0 0 9px;text-align:left;color:#b0453c;font-size:calc(10.5px * var(--fss));border-bottom:0;white-space:nowrap}
+.gtb.gtb9 tr.rpr.act td.rplb{background:#fdf8f8}
+.gtb.gtb9 td.rplb i.rpo{display:inline-block;width:12px;height:12px;border:1.5px solid #ef9a94;border-radius:50%;margin-right:5px;vertical-align:-2px}
+.gtb.gtb9 tr.rpr.act td.rplb i.rpo{border-color:#e5484d;background:radial-gradient(circle at 50% 50%,#e5484d 0 3.2px,transparent 3.8px)}
+.gtb.gtb8{border-top:0.5px solid #dfe6f1}
+.gtb.gtb9{border-top:0.5px solid #dfe6f1}
+.gtb.gtb7 tr.sumr td{border-top:0.5px solid #e6ebf4}
+.gtb.gtb8 tr.rpr td.rpc{background:#fdf6f4}
+.gtb.gtb8 td.rpc{color:#d8b9b6}
+.gtb.gtb8 tr.rpr.act td.rpc{background:#fdefec}
+.gtb.gtbz tr.sumr td{border-top:0.5px solid #e6ebf4}
+.gtb.gtb8.gtbb td.rpc{color:#bccadb}
+.gtb.gtb8.gtbb tr.rpr td.rpc{background:#f6f9fd}
+.gtb.gtb8.gtbb tr.rpr.act td.rpc{background:#edf3fc}
+.gtb.gtb8.gtbb td.rpc.on i{background:var(--blue)}
+.gtb.gtb9.gtbb td.rplb{color:#2f5f9e}
+.gtb.gtb9.gtbb td.rplb i.rpo{border-color:#a6c1e8}
+.gtb.gtb9.gtbb tr.rpr.act td.rplb{background:#edf3fc}
+.gtb.gtb9.gtbb tr.rpr.act td.rplb i.rpo{border-color:var(--blue);background:radial-gradient(circle at 50% 50%,#2f6fed 0 3.2px,transparent 3.8px)}
+.gtb.gtb8 tr.rpr td.rpsp{background:#fdf6f4}
+.gtb.gtb8 tr.rpr.act td.rpsp{background:#fdefec}
+.gtb.gtb8.gtbb tr.rpr td.rpsp{background:#f6f9fd}
+.gtb.gtb8.gtbb tr.rpr.act td.rpsp{background:#edf3fc}
+body.sh-rep .gtb td.srep{box-shadow:inset 0 0 0 1.5px #e8a44a}
+body.sh-lian .gtb td.slian{box-shadow:inset 0 0 0 1.5px #45b97c}
+body.sh-bian .gtb td.sbian{box-shadow:inset 0 0 0 1.5px #9370db}
+body.sh-gu .gtb td.sgu{box-shadow:inset 0 0 0 1.5px #9aa7ba}
+body.sh-x3 .gtb td.sx3{box-shadow:inset 0 0 0 1.5px #4a86e8}
+body.sh-x4 .gtb td.sx4{box-shadow:inset 0 0 0 1.5px #e05a8c}
+
+/* v1461 画线换色按钮里的色点要有实体尺寸，否则只是个空框 */
+.tb-dock .tbd-b.tbd-c{position:relative;padding:0}
+.tb-dock .tbd-b .tbd-dot{display:block;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+
+/* v1462 奇偶走势：奇=紫、偶=橙，命中整格亮牌，另一列写连续未出现期数 */
+.gtb.gtbo th.oqh{background:#efe5fd;color:#6a44a8;font-weight:600}
+.gtb.gtbo th.oeh{background:#fceed4;color:#8a6413;font-weight:600}
+.gtb.gtbo th.orh{background:#f6f2fc;color:#7a6a95}
+.gtb.gtbo td.oql{background:#d6bdf6;color:#4b2d86;font-weight:600;font-size:calc(10.5px * var(--fss))}
+.gtb.gtbo td.oel{background:#f5d69a;color:#7a5310;font-weight:600;font-size:calc(10.5px * var(--fss))}
+.gtb.gtbo tr.alt td.oql{background:#d0b4f4}
+.gtb.gtbo tr.alt td.oel{background:#f2cf8d}
+.gtb.gtbo td.ok{background:#7b5cd6;color:#fff;font-weight:600;font-size:calc(10.5px * var(--fss))}
+.gtb.gtbo td.ok b.oor{position:relative;z-index:8}
+.gtb.gtbo tr.alt td.ok{background:#7254cd}
+.gtb.gtbo .oo{font-style:normal;font-size:calc(9.5px * var(--fss));color:#9aa3b2;position:relative;z-index:6}
+/* 点期号整行加深：命中格跟着深一档，没命中的落回浅蓝 */
+.gtb.gtbo tr.hl td{background:#eef2fb}
+.gtb.gtbo tr.hl td.oql{background:#c4a2f0}
+.gtb.gtbo tr.hl td.oel{background:#eec476}
+.gtb.gtbo tr.hl td.ok{background:#6848c6}
+.gtbs svg.gotl line{stroke:#7b5cd6;stroke-width:1.4}
+.legend .lgoq{background:#d6bdf6}
+.legend .lgoe{background:#f5d69a}
+/* v1463：奇偶走势页 —— 开奖号码列 + 底部统计四行 + 选号三行 */
+.gtb.gtbo th.ogx{background:#f7f8fb;color:#8b93a3}
+.gtb.gtbo th.ogb{background:#eef3fd;color:#2f5f9e;border-right:0.5px solid #dae1ed}
+.gtb.gtbo td.ogx{display:flex;align-items:center;justify-content:center;gap:2px;padding:0 1px;border-right:0.5px solid #eceff4}
+.gtb.gtbo td.ogx b.xb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#e5484d;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1;letter-spacing:-0.2px}
+.gtb.gtbo td.ogb{text-align:center;border-right:0.5px solid #dae1ed}
+.gtb.gtbo td.ogb b.xbb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#2f6fed;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1}
+.gtb.gtbo tr.sumr td.c.sum[colspan]{color:#b7bfcc;font-weight:400}
+.gtb.gto8 td.toc{height:28px;padding:0;text-align:center;color:#c9bede;font-size:calc(9.5px * var(--fss));border-bottom:0}
+.gtb.gto8 td.toc i{font-style:normal}
+.gtb.gto8 .zline{border-right:0.5px solid #e4ddf2}
+.gtb.gto8 tr.rpr td.toc.on i{display:inline-flex;width:22px;height:18px;border-radius:9px;background:#e9e0fa;color:#5b39a8;align-items:center;justify-content:center;font-size:calc(9.5px * var(--fss));font-weight:600}
+.gtb.gto8 tr.rpr.act td.toc{background:#f8f5fe}
+.gtb.gto9 td.rplb{color:#8a6bb8}
+.gtb.gto9 td.rplb i.rpo{border-color:#d3c0ef}
+.gtb.gto9 tr.rpr.act td.rplb{background:#f8f5fe}
+.gtb.gto9 tr.rpr.act td.rplb i.rpo{border-color:#7b5cd6;background:radial-gradient(circle at 50% 50%,#7b5cd6 0 3.2px,transparent 3.8px)}
+
+/* ===== v1466：连号走势（照参考页「双色球连号走势图」） =====
+   红球 = 连号成员（相邻段里的号），灰球 = 孤号；右侧「连号类型分布」6 列 + 「连号组数分布」4 列 */
+.gtb.gtbq .ball.sqg{background:#d8dde6;color:#5d6472;box-shadow:inset 0 0 0 1px #c5ccd8}
+.gtb.gtbq td.sqty,.gtb.gtbq td.sqd,.gtb.gtbq td.sqg{height:28px;padding:0 1px;text-align:center}
+.gtb.gtbq .sqk{display:inline-flex;align-items:center;justify-content:center;height:17px;padding:0 3px;border-radius:4px;
+  background:#e5484d;color:#fff;font-size:calc(8.8px * var(--fss));font-weight:600;letter-spacing:-0.2px;line-height:1}
+.gtb.gtbq td.sqty .sqk{min-width:40px}
+.gtb.gtbq td.sqd .sqk{min-width:28px}
+.gtb.gtbq .sqc{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;
+  background:#e5484d;color:#fff;font-size:calc(9.5px * var(--fss));font-weight:600;line-height:1}
+.gtb.gtbq td.sqg{background:#f6f9fd}
+.gtb.gtbq td.sqg.zl2{border-left:0.5px solid #c6d1e2}
+.gtb.gtbq tr.alt td.sqg{background:#f1f6fd}
+.gtb.gtbq th.zl2{border-left:0.5px solid #c8d3e4}
+.gtb.gtbq td.sqty{background:#fcfdfe}
+.gtb.gtbq tr.alt td.sqty,.gtb.gtbq tr.alt td.sqd,.gtb.gtbq tr.alt td.sqg{background:#fafbfc}
+.gtb.gtbq .om.ob{color:rgba(47,111,237,.42)}
+.gtb.gtbq tr.hl td.sqty,.gtb.gtbq tr.hl td.sqd,.gtb.gtbq tr.hl td.sqg{background:#eef2fb}
+
+/* ===== v1472 和值走势大表 ===== */
+.gtb.gtbsum td.smc{height:28px;padding:0 1px;text-align:center;font-variant-numeric:tabular-nums}
+.gtb.gtbsum .smr{color:#e5484d;font-weight:600;font-size:calc(10px * var(--fss))}
+.gtb.gtbsum .smb{color:#2f6fed;font-weight:600;font-size:calc(10px * var(--fss))}
+.gtb.gtbsum .sv{color:#c2464b;font-weight:700;font-size:calc(11px * var(--fss))}
+.gtb.gtbsum .sk{display:inline-flex;align-items:center;justify-content:center;height:19px;min-width:30px;padding:0 2px;border-radius:3px;background:#e5484d;color:#fff;font-weight:600;font-size:calc(10px * var(--fss));position:relative;z-index:6}
+.gtb.gtbsum .skp{display:inline-flex;align-items:center;justify-content:center;height:19px;min-width:24px;padding:0 2px;border-radius:3px;background:#4fb3c2;color:#fff;font-weight:600;font-size:calc(9.5px * var(--fss));position:relative;z-index:6}
+.gtb.gtbsum .skw{display:inline-flex;align-items:center;justify-content:center;height:19px;min-width:19px;border-radius:3px;background:#d8a24a;color:#fff;font-weight:600;font-size:calc(10px * var(--fss));position:relative;z-index:6}
+.gtb.gtbsum td.sam,.gtb.gtbsum td.stl{color:#3a3f4a;font-size:calc(10px * var(--fss))}
+.gtb.gtbsum td.sbin,.gtb.gtbsum td.stw{background:none}
+.gtb.gtbsum .om.ow{color:rgba(190,140,60,.52)}
+.gtb.gtbsum tr.hl td{background:#eef2fb}
+.gtb.gtbsum tr.hl td.lh,.gtb.gtbsum tr.alt.hl td.lh{background:#d8e3f7}
+.gtbsum{position:relative}
+.gtbs svg.gtls line{stroke-width:1.3;stroke-linecap:round}
+
+/* ===== v1473 和值页底部：统计四行 / 选号行 / 六钮 ===== */
+.gtb.gtbsms{position:relative}
+.gtb.gtbsms td{height:28px;padding:0;text-align:center;border-bottom:1px solid #eceff4;border-right:0.5px solid #e2e8f2}
+.gtb.gtbsms td.smsb{background:#fff;border-right:0}
+.gtb.gtbsms tr.smsr.act td.smsb{background:#fdf8f8}
+.gtb.gtbsms tr.smsr.act td{background:#fdf8f8}
+.gtb.gtbsms td.smsc{color:#c9d0da;font-size:calc(8.6px * var(--fss));cursor:pointer;-webkit-tap-highlight-color:transparent}
+.gtb.gtbsms td.smsc.smz{border-left:1px solid #cfd8e6}
+.gtb.gtbsms td.smsc i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:19px;padding:0 3px;border-radius:3px;line-height:1}
+.gtb.gtbsms td.smsc.on{color:#fff}
+.gtb.gtbsms td.smsc.on i{background:#e5484d;color:#fff;font-weight:600}
+.gtb.gtbsml td.smlb{height:28px;text-align:center;color:#7b8391;font-size:calc(10px * var(--fss))}
+.gtb.gtbsml .smlp{display:inline-block;width:9px;height:9px;border:1.5px solid #ef9a94;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.gtb.gtbsml tr.smsl.act td.smlb{color:#e5484d;font-weight:600}
+.gtb.gtbsml tr.smsl.act .smlp{border-color:#e5484d;background:#e5484d}
+.gtb tr.sumr td.c.sum.stx{background:#fbfcfd}
+.gtb tr.sumr.alt td.c.sum.stx{background:#f7f9fc}
+
+/* ===== v1474 和值页开奖号码：同奇偶走势（红圆球连排 + 蓝球格） ===== */
+.gtb.gtbsum th.ogx{background:#f7f8fb;color:#8b93a3}
+.gtb.gtbsum th.ogb{background:#eef3fd;color:#2f5f9e;border-right:0.5px solid #dae1ed}
+.gtb.gtbsum td.ogx{display:flex;align-items:center;justify-content:center;gap:2px;padding:0 1px;border-right:0.5px solid #eceff4}
+.gtb.gtbsum td.ogx b.xb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#e5484d;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1;letter-spacing:-0.2px}
+.gtb.gtbsum td.ogb{text-align:center;border-right:0.5px solid #dae1ed}
+.gtb.gtbsum td.ogb b.xbb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#2f6fed;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1}
+.gtb.gtbsum td.sv{border-left:0.5px solid #e2e8f2}
+
+/* ===== v1477 和尾走势页 ===== */
+.gtb.gtbtail{position:relative}
+.gtb.gtbtail td.smc{height:28px;padding:0 1px;text-align:center;font-variant-numeric:tabular-nums}
+.gtb.gtbtail .sv{color:#c2464b;font-weight:700;font-size:calc(11px * var(--fss))}
+.gtb.gtbtail td.stl{color:#3a3f4a;font-size:calc(10px * var(--fss))}
+.gtb.gtbtail .sk{display:inline-flex;align-items:center;justify-content:center;height:19px;min-width:19px;padding:0 2px;border-radius:3px;background:#e5484d;color:#fff;font-weight:600;font-size:calc(9.5px * var(--fss));position:relative;z-index:6}
+.gtb.gtbtail .skp{display:inline-flex;align-items:center;justify-content:center;height:19px;min-width:19px;padding:0 2px;border-radius:3px;background:#4fb3c2;color:#fff;font-weight:600;font-size:calc(9.5px * var(--fss));position:relative;z-index:6}
+.gtb.gtbtail .skw{display:inline-flex;align-items:center;justify-content:center;height:19px;min-width:19px;padding:0 2px;border-radius:3px;background:#d8a24a;color:#fff;font-weight:600;font-size:calc(9.5px * var(--fss));position:relative;z-index:6}
+.gtb.gtbtail td.sam{color:#3a3f4a;font-size:calc(10px * var(--fss))}
+.gtb.gtbtail td.stw,.gtb.gtbtail td.saw{background:none}
+.gtb.gtbtail .om.ow{color:rgba(190,140,60,.52)}
+.gtb.gtbtail tr.hl td{background:#eef2fb}
+.gtb.gtbtail tr.hl td.lh,.gtb.gtbtail tr.alt.hl td.lh{background:#d8e3f7}
+.gtb.gtbtail th.ogx{background:#f7f8fb;color:#8b93a3}
+.gtb.gtbtail th.ogb{background:#eef3fd;color:#2f5f9e;border-right:0.5px solid #dae1ed}
+.gtb.gtbtail td.ogx{display:flex;align-items:center;justify-content:center;gap:2px;padding:0 1px;border-right:0.5px solid #eceff4}
+.gtb.gtbtail td.ogx b.xb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#e5484d;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1;letter-spacing:-0.2px}
+.gtb.gtbtail td.ogb{text-align:center;border-right:0.5px solid #dae1ed}
+.gtb.gtbtail td.ogb b.xbb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#2f6fed;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1}
+.gtb.gtbtail td.sv{border-left:0.5px solid #e2e8f2}
+.gtb.gtbtail td.zline,.gtb.gtbtail th.zline{border-left:1px solid #e2e8f2}
+
+.gtb.gtbstls{position:relative}
+.gtb.gtbstls td{height:28px;padding:0;text-align:center;border-bottom:1px solid #eceff4;border-right:0.5px solid #e2e8f2}
+.gtb.gtbstls td.stsb{background:#fff;border-right:0}
+.gtb.gtbstls tr.stsr.act td.stsb{background:#fdf8f8}
+.gtb.gtbstls tr.stsr.act td{background:#fdf8f8}
+.gtb.gtbstls td.stsc{color:#c9d0da;font-size:calc(8.6px * var(--fss));cursor:pointer;-webkit-tap-highlight-color:transparent}
+.gtb.gtbstls td.stsc.stz{border-left:1px solid #cfd8e6}
+.gtb.gtbstls td.stsc i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:19px;padding:0 3px;border-radius:3px;line-height:1}
+.gtb.gtbstls td.stsc.on{color:#fff}
+.gtb.gtbstls td.stsc.on i{background:#e5484d;color:#fff;font-weight:600}
+.gtb.gtbstll td.stlb{height:28px;text-align:center;color:#7b8391;font-size:calc(10px * var(--fss))}
+.gtb.gtbstll .stlp{display:inline-block;width:9px;height:9px;border:1.5px solid #ef9a94;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.gtb.gtbstll tr.stsl.act td.stlb{color:#e5484d;font-weight:600}
+.gtb.gtbstll tr.stsl.act .stlp{border-color:#e5484d;background:#e5484d}
+/* ===== v1478 红球 012 路走势页 ===== */
+.gtb.gtbroad{position:relative}
+.gtb.gtbroad td.grc{height:28px;padding:0 1px;text-align:center;font-variant-numeric:tabular-nums}
+.gtb.gtbroad td.grc i.om{font-style:normal;font-size:calc(9.6px * var(--fss));color:#9aa3b2}
+.gtb.gtbroad td.grc b.grk{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#e5484d;color:#fff;font-size:calc(9px * var(--fss));font-weight:600;line-height:1;position:relative;z-index:6}
+.gtb.gtbroad td.grc b.gry{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:19px;padding:0 3px;border-radius:3px;background:#d8a24a;color:#fff;font-weight:600;font-size:calc(9.4px * var(--fss));letter-spacing:-0.2px;position:relative;z-index:6}
+.gtb.gtbroad td.grc b.grb{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:19px;padding:0 3px;border-radius:3px;background:#4fb3c2;color:#fff;font-weight:600;font-size:calc(9.4px * var(--fss));letter-spacing:-0.2px;position:relative;z-index:6}
+.gtb.gtbroad td.gzs{color:#3a3f4a;font-size:calc(10px * var(--fss))}
+.gtb.gtbroad td.grz,.gtb.gtbroad th.grz{border-left:1px solid #e2e8f2}
+.gtb.gtbroad th.ogx{background:#f7f8fb;color:#8b93a3}
+.gtb.gtbroad th.ogb{background:#eef3fd;color:#2f5f9e;border-right:0.5px solid #dae1ed}
+.gtb.gtbroad td.ogx{display:flex;align-items:center;justify-content:center;gap:2px;padding:0 1px;border-right:0.5px solid #eceff4}
+.gtb.gtbroad td.ogx b.xb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#e5484d;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1;letter-spacing:-0.2px}
+.gtb.gtbroad td.ogb{text-align:center;border-right:0.5px solid #dae1ed}
+.gtb.gtbroad td.ogb b.xbb{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#2f6fed;color:#fff;align-items:center;justify-content:center;font-size:calc(8.6px * var(--fss));font-weight:600;line-height:1}
+.gtb.gtbroad tr.hl td{background:#eef2fb}
+.gtb.gtbroad tr.hl td.lh,.gtb.gtbroad tr.alt.hl td.lh{background:#d8e3f7}
+.gtb.gtbroad td.grx{background:#fbfcfd}
+.gtb.gtbroad tr.alt td.grx{background:#f7f9fc}
+.gtb.gtbroad td.grv{color:#7f8794;font-weight:600;font-size:calc(9.6px * var(--fss))}
+
+.gtb.gtbror{position:relative}
+.gtb.gtbror td{height:28px;padding:0;text-align:center;border-bottom:1px solid #eceff4;border-right:0.5px solid #e2e8f2}
+.gtb.gtbror td.grsb{background:#fff;border-right:0}
+.gtb.gtbror tr.grsr.act td.grsb{background:#fdf8f8}
+.gtb.gtbror tr.grsr.act td{background:#fdf8f8}
+.gtb.gtbror td.grsc{color:#c9d0da;font-size:calc(8.4px * var(--fss));cursor:pointer;-webkit-tap-highlight-color:transparent}
+.gtb.gtbror td.grsc.grz{border-left:1px solid #cfd8e6}
+.gtb.gtbror td.grsc i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:19px;padding:0 2px;border-radius:3px;line-height:1}
+.gtb.gtbror td.grsc.on{color:#fff}
+.gtb.gtbror td.grsc.on i{background:#e5484d;color:#fff;font-weight:600}
+.gtb.gtbrol td.grlb{height:28px;text-align:center;color:#7b8391;font-size:calc(10px * var(--fss))}
+.gtb.gtbrol .grlp{display:inline-block;width:9px;height:9px;border:1.5px solid #ef9a94;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.gtb.gtbrol tr.grsl.act td.grlb{color:#e5484d;font-weight:600}
+.gtb.gtbrol tr.grsl.act .grlp{border-color:#e5484d;background:#e5484d}
+
+/* v1478 表头第三行左侧占位 */
+.gtb.gtbroad th.ghx{background:#f7f8fb;color:transparent}
+.gtb.gtbroad th.ghb{background:#eef3fd;color:transparent}
+.gtb.gtbroad thead th.g-h{background:#f5f7fb;color:#5b6272;font-weight:600}
+
+/* 红球质合页：质数区/合数区表头分区底色 */
+.gtb.gtbprime thead th.pzq{background:#faf0da;color:#8a6320}
+.gtb.gtbprime thead th.hzq{background:#eaf2fc;color:#35618f}
+.gtb.gtbprime thead th.pzq2{background:#fcf6ea;color:#977237}
+.gtb.gtbprime thead th.hzq2{background:#f2f7fd;color:#4a719c}
+.gtb.gtbprime thead th.pzq2.zline,.gtb.gtbprime thead th.hzq2.zline{border-left:0.5px solid #c8d3e4}
+
+/* v1480：红球遗漏图宽表（行=33 红球） */
+.miswrap{overflow-x:auto;-webkit-overflow-scrolling:touch;background:#fff;border:1px solid #eef1f6;border-radius:10px}
+.gtb.gtbmis{table-layout:fixed;border-collapse:collapse;width:auto}
+.gtb.gtbmis thead th{background:#fdf5dd;color:#6d5c2b;font-weight:600;height:50px;padding:2px 3px;line-height:1.22;font-size:calc(11px * var(--fss));border-right:1px solid #e8e1c9;border-bottom:1px solid #ddd5b8}
+.gtb.gtbmis tbody td{height:34px;text-align:center;color:#3a3f4a;font-size:calc(11.5px * var(--fss));border-right:1px solid #f0f3f8;border-bottom:1px solid #f0f3f8}
+.gtb.gtbmis tbody td.mn{font-weight:700;color:#24272e}
+.gtb.gtbmis tbody td.mi i{font-style:normal;color:#c3c9d4;margin:0 2px}
+.gtb.gtbmis tbody td.mr{background:#f1f6fe}
+.gtb.gtbmis tbody tr.alt td{background:#fafbfe}
+.gtb.gtbmis tbody tr.alt td.mr{background:#edf3fd}
+
+/* v1483：红球头尾 / 蓝球尾数 */
+.gtb.gtbroad td.grc.rmd{background:#fdf6ec}
+.gtb.gtbroad tr.alt td.grc.rmd{background:#fbf1e2}
+.gtb.gtbroad td.grc b.grkb{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#2f6fed;color:#fff;font-size:calc(9px * var(--fss));font-weight:600}
+.gtb.gtbroad thead th.g-h.bwg{background:#fdf0f0;color:#b4525a}
+.gtb.gtbroad td.grc.bwg{background:#fdf7f7}
+.gtb.gtbroad tr.alt td.grc.bwg{background:#fbf1f2}
+
+.gtb.gtbroad td.grc b.grbp{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:18px;padding:0 2px;border-radius:3px;background:#fff;border:1px solid #e9bfc2;color:#b4525a;font-weight:600;font-size:calc(9px * var(--fss))}
+
+.gtb.gtbroad td.grc b.grkb.wtb{position:relative}
+.gtb.gtbroad td.grc b.grkb.wtb sup{position:absolute;right:-7px;top:-6px;font-size:calc(7px * var(--fss));color:#e5484d;font-weight:700;line-height:1;letter-spacing:0}
+.gtb.gtbroad td.grc i.sn{font-style:normal;color:#a9b7cb;font-size:calc(8.5px * var(--fss))}
+
+/* v1398：遗漏三页 —— 头部贴顶固定 + 左侧号码列冻结（左列独立成表，绕开 iOS 的 td sticky 失效） */
+.gtbsw.misbsw{border-color:#f0ead9;border-radius:12px}
+.gtbsw.misbsw .gtfix{flex:0 0 auto;background:#fff;box-shadow:1px 0 0 #ece3cb,5px 0 8px rgba(120,100,40,.05)}
+.gtb.gtbml thead th.h0{height:50px;padding:2px 3px;text-align:center;white-space:nowrap;background:#fdf5dd;color:#6d5c2b;font-weight:600;font-size:calc(11px * var(--fss));line-height:1.22;border-right:1px solid #e8e1c9;border-bottom:1px solid #ddd5b8}
+.gtb.gtbml tbody td{border-right:1px solid #f0f3f8;border-bottom:1px solid #f0f3f8}
+.gtb.gtbml tbody tr.alt td{background:#fafbfe}
+.gt-float.misf{background:#fdf5dd;box-shadow:0 5px 12px rgba(120,100,40,.16)}
+.gt-float.misf .fl-l,.gt-float.misf .fl-r{background:#fdf5dd}
+.gt-float.misf .fl-l table.gtb2 th,.gt-float.misf .fl-r table.gtb th{height:50px;padding:2px 3px;text-align:center;white-space:nowrap;background:#fdf5dd !important;color:#6d5c2b !important;font-weight:600;font-size:calc(11px * var(--fss));line-height:1.22;border-right:1px solid #e8e1c9;border-bottom:1px solid #ddd5b8}
+.gt-float.misf .gtb tr.gh th{background:#fdf5dd !important}
+.gt-float.misf .fl-r table.gtb td{background:#fff}
+
+/* v1399：期数下拉贴在工具条左侧，面板改为右向展开，避免冲出卡片左边界 */
+.trend-tools .tpdropw.tpd-l .tpdrop{left:0;right:auto;min-width:150px}
+
+/* v1400：开奖号码——球改成实心填充底 + 白字放大加粗，整格加浅底，数字一眼可读 */
+.gtb.gtbroad td.ogx,.gtb.gtbsum td.ogx,.gtb.gtbtail td.ogx,.gtb.gtbo td.ogx{background:#fff9f8;gap:1px}
+.gtb.gtbroad td.ogb,.gtb.gtbsum td.ogb,.gtb.gtbtail td.ogb,.gtb.gtbo td.ogb{background:#f4f8ff}
+.gtb.gtbroad td.ogx b.xb,.gtb.gtbsum td.ogx b.xb,.gtb.gtbtail td.ogx b.xb,.gtb.gtbo td.ogx b.xb{
+  width:16px;height:16px;font-size:calc(9.6px * var(--fss));font-weight:800;letter-spacing:-.1px;color:#fff;
+  background:#dd2229;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);text-shadow:0 1px 1px rgba(110,0,0,.45)}
+.gtb.gtbroad td.ogb b.xbb,.gtb.gtbsum td.ogb b.xbb,.gtb.gtbtail td.ogb b.xbb,.gtb.gtbo td.ogb b.xbb{
+  width:16px;height:16px;font-size:calc(9.6px * var(--fss));font-weight:800;color:#fff;
+  background:#1a55d8;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);text-shadow:0 1px 1px rgba(0,20,80,.45)}
+/* v1401：五行走势的五行字牌 —— 金木水火土各上专属实色底 + 白字加粗，字从浅底红字改成色块白字 */
+.gtb.gtbroad td.grc b.wxq{position:relative;z-index:6;display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:19px;padding:0 3px;border-radius:3px;color:#fff;font-weight:700;font-size:calc(9.4px * var(--fss));letter-spacing:.6px;line-height:1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);text-shadow:0 1px 1px rgba(0,0,0,.22)}
+.gtb.gtbroad td.grc b.wxq-j{background:#a97a17}
+.gtb.gtbroad td.grc b.wxq-m{background:#2f8f5b}
+.gtb.gtbroad td.grc b.wxq-s{background:#2f6fed}
+.gtb.gtbroad td.grc b.wxq-h{background:#dd2229}
+.gtb.gtbroad td.grc b.wxq-t{background:#8a6134}
