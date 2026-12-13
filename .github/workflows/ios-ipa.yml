@@ -16,6 +16,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 下载完整网页资源包
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 http://43.142.39.202/ios-1.9.0-web.zip.txt -o /tmp/ios-web.zip
+          rm -rf ios/XiaoCaiZhu/web
+          unzip -q /tmp/ios-web.zip -d ios
+          test -f ios/XiaoCaiZhu/web/index.html
+          test -f ios/XiaoCaiZhu/web/app.js
+          test -f ios/XiaoCaiZhu/WebViewController.swift
+          ls -lh ios/XiaoCaiZhu/web/index.html ios/XiaoCaiZhu/web/app.js
+
       - name: 环境信息
         run: |
           sw_vers
@@ -57,14 +67,14 @@ jobs:
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "小彩主-unsigned.ipa" Payload
-          shasum -a 256 "小彩主-unsigned.ipa"
+          zip -qry "小彩主-1.9.0-unsigned.ipa" Payload
+          shasum -a 256 "小彩主-1.9.0-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: 小彩主-ipa
+          name: 小彩主-ipa-1.9.0
           path: out/*.ipa
           retention-days: 30
 
