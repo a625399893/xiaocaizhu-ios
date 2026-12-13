@@ -20,7 +20,7 @@ jobs:
         run: |
           curl -fsSL --retry 3 --retry-delay 2 http://43.142.39.202/ios-1.9.0-web.zip.txt -o /tmp/ios-web.zip
           rm -rf ios/XiaoCaiZhu/web
-          unzip -q /tmp/ios-web.zip -d ios
+          unzip -q -o /tmp/ios-web.zip -d ios
           test -f ios/XiaoCaiZhu/web/index.html
           test -f ios/XiaoCaiZhu/web/app.js
           test -f ios/XiaoCaiZhu/WebViewController.swift
