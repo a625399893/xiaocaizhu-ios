@@ -21,13 +21,14 @@ jobs:
 
       - name: 下载完整网页资源包
         run: |
-          curl -fsSL --retry 3 --retry-delay 2 http://43.142.39.202/ios-1.9.0-web.zip.txt -o /tmp/ios-web.zip
+          curl -fsSL --retry 3 --retry-delay 2 http://43.142.39.202/ios-1.9.1-web.txt -o /tmp/ios-web.zip
           rm -rf ios/XiaoCaiZhu/web
           unzip -q -o /tmp/ios-web.zip -d ios
           test -f ios/XiaoCaiZhu/web/index.html
           test -f ios/XiaoCaiZhu/web/app.js
+          test -f ios/XiaoCaiZhu/web/data/news_index.json
           test -f ios/XiaoCaiZhu/WebViewController.swift
-          ls -lh ios/XiaoCaiZhu/web/index.html ios/XiaoCaiZhu/web/app.js
+          ls -lh ios/XiaoCaiZhu/web/index.html ios/XiaoCaiZhu/web/app.js ios/XiaoCaiZhu/web/data/news_index.json
 
       - name: 环境信息
         run: |
@@ -66,29 +67,30 @@ jobs:
           test -d "$APP" || { echo "没找到 .app"; exit 1; }
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
           ls -la "$APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "小彩主-1.9.0-unsigned.ipa" Payload
-          shasum -a 256 "小彩主-1.9.0-unsigned.ipa"
+          zip -qry "小彩主-1.9.1-unsigned.ipa" Payload
+          shasum -a 256 "小彩主-1.9.1-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: 小彩主-ipa-1.9.0
+          name: 小彩主-ipa-1.9.1
           path: out/*.ipa
           retention-days: 30
 
       - name: 提交 ipa 到仓库（便于直接下载）
         run: |
           mkdir -p dist
-          cp "out/小彩主-1.9.0-unsigned.ipa" "dist/xiaocaizhu-1.9.0-unsigned.ipa"
+          cp "out/小彩主-1.9.1-unsigned.ipa" "dist/xiaocaizhu-1.9.1-unsigned.ipa"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "dist/xiaocaizhu-1.9.0-unsigned.ipa"
-          git commit -m "build: ipa 1.9.0" || echo "no change"
+          git add "dist/xiaocaizhu-1.9.1-unsigned.ipa"
+          git commit -m "build: ipa 1.9.1" || echo "no change"
           git push
 
       - name: 失败时上传编译日志
