@@ -1,0 +1,36 @@
+name: 拆分 IPA 便于 CDN 下载
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/split-ipa.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拆分 1.9.1 IPA
+        run: |
+          set -e
+          test -f dist/xiaocaizhu-1.9.1-unsigned.ipa
+          ls -lh dist/xiaocaizhu-1.9.1-unsigned.ipa
+          sha256sum dist/xiaocaizhu-1.9.1-unsigned.ipa
+          rm -f dist/xcz191.part.*
+          split -b 15m -d -a 2 dist/xiaocaizhu-1.9.1-unsigned.ipa dist/xcz191.part.
+          ls -lh dist/xcz191.part.*
+
+      - name: 提交分片
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add dist/xcz191.part.*
+          git commit -m "ci: split ipa 1.9.1 for cdn" || echo "no change"
+          git push
