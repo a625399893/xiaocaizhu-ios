@@ -22,6 +22,7 @@ jobs:
       - name: 下载完整网页资源包
         run: |
           curl -fsSL --retry 3 --retry-delay 2 http://43.142.39.202/ios-1.9.1-web.txt -o /tmp/ios-web.zip
+          echo "478e6d1fe885f4e0a9585fb9f96a2e6c8806aff1a58a758f18c829d5fc47d99  /tmp/ios-web.zip" | sha256sum -c
           rm -rf ios/XiaoCaiZhu/web
           unzip -q -o /tmp/ios-web.zip -d ios
           test -f ios/XiaoCaiZhu/web/index.html
@@ -55,11 +56,12 @@ jobs:
             -scheme XiaoCaiZhu \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee build.log | tail -n 60
+            build 2>&1 | tee build.log | tail -n 80
 
       - name: 打包成 ipa
         run: |
@@ -93,6 +95,19 @@ jobs:
           git commit -m "build: ipa 1.9.1" || echo "no change"
           git push
 
+      - name: 失败时提交编译日志
+        if: failure()
+        run: |
+          if [ -f ios/build.log ]; then
+            mkdir -p dist
+            tail -n 500 ios/build.log > dist/build.log
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add dist/build.log
+            git commit -m "ci: build log ${GITHUB_RUN_ID}" || echo "no change"
+            git push || true
+          fi
+
       - name: 失败时上传编译日志
         if: failure()
         uses: actions/upload-artifact@v4
@@ -100,3 +115,11 @@ jobs:
           name: build-log
           path: ios/build.log
           retention-days: 7
+
+      - name: 失败时提示
+        if: failure()
+        run: echo "构建失败，日志已写入 dist/build.log"
+
+      - name: Post
+        if: always()
+        run: echo "done"
