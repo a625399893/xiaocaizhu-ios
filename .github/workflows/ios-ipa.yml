@@ -22,7 +22,8 @@ jobs:
       - name: 下载完整网页资源包
         run: |
           curl -fsSL --retry 3 --retry-delay 2 http://43.142.39.202/ios-1.9.1-web.txt -o /tmp/ios-web.zip
-          echo "478e6d1fe885f4e0a9585fb9f96a2e6c8806aff1a58a758f18c829d5fc47d99  /tmp/ios-web.zip" | sha256sum -c
+          test "$(shasum -a 256 /tmp/ios-web.zip | awk '{print $1}')" = "478e6d1fe885f4e0a9585fb9f96a2e6c8806aff1a58a758f18c829d5fc47d99"
+          ls -lh /tmp/ios-web.zip
           rm -rf ios/XiaoCaiZhu/web
           unzip -q -o /tmp/ios-web.zip -d ios
           test -f ios/XiaoCaiZhu/web/index.html
