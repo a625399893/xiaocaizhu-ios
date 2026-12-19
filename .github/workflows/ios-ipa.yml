@@ -24,10 +24,10 @@ jobs:
           rm -f /tmp/ios-web.zip
           : > /tmp/ios-web.zip
           for i in 00 01 02 03 04 05 06 07; do
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "http://43.142.39.202/ios-web-1.9.6.bin.part$i" -o "/tmp/part$i"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "http://43.142.39.202/ios-web-1.9.7.bin.part$i" -o "/tmp/part$i"
             cat "/tmp/part$i" >> /tmp/ios-web.zip
           done
-          test "$(wc -c < /tmp/ios-web.zip)" -eq 28791199
+          test "$(wc -c < /tmp/ios-web.zip)" -eq 28793068
           unzip -t /tmp/ios-web.zip | tail -n 5
           rm -rf ios/XiaoCaiZhu/web
           unzip -q /tmp/ios-web.zip -d ios
@@ -78,22 +78,22 @@ jobs:
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "xiaocaizhu-1.9.6-unsigned.ipa" Payload
-          shasum -a 256 "xiaocaizhu-1.9.6-unsigned.ipa"
+          zip -qry "xiaocaizhu-1.9.7-unsigned.ipa" Payload
+          shasum -a 256 "xiaocaizhu-1.9.7-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: xiaocaizhu-ipa-1.9.6
+          name: xiaocaizhu-ipa-1.9.7
           path: out/*.ipa
           retention-days: 30
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ios-v1.9.6
-          name: 小彩主 iOS 1.9.6（未签名）
+          tag_name: ios-v1.9.7
+          name: 小彩主 iOS 1.9.7（未签名）
           body: |
             GitHub Actions 自动构建的未签名 IPA。
             需要用 Sideloadly 配合自己的 Apple ID 自签后安装。
