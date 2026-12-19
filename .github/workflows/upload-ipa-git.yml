@@ -1,0 +1,36 @@
+name: Relay IPA via repo branch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/upload-ipa-git.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download IPA
+        run: |
+          curl -fL --retry 8 --retry-all-errors --retry-delay 3 -o ipa \
+            https://github.com/a625399893/xiaocaizhu-ios/releases/download/ios-v1.9.6/xiaocaizhu-1.9.6-unsigned.ipa
+          test "$(stat -c%s ipa)" = "31648072"
+      - name: Commit to relay branch
+        run: |
+          mkdir -p relay
+          cp ipa relay/xiaocaizhu-1.9.6-unsigned.ipa
+          git config user.name 'ipa-relay'
+          git config user.email 'ipa-relay@users.noreply.github.com'
+          git checkout -B ipa-relay
+          git add relay/xiaocaizhu-1.9.6-unsigned.ipa
+          git commit -m 'relay 1.9.6 unsigned ipa'
+          git push -f origin ipa-relay
