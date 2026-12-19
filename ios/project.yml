@@ -31,8 +31,8 @@ targets:
       properties:
         CFBundleDisplayName: 小彩主
         CFBundleName: XiaoCaiZhu
-        CFBundleShortVersionString: "1.9.4"
-        CFBundleVersion: "58"
+        CFBundleShortVersionString: "1.9.5"
+        CFBundleVersion: "59"
         NSCameraUsageDescription: "拍下彩票票面，在本机识别期号与投注号码，用来核对是否中奖；照片只保存在本机，不会上传。"
         NSPhotoLibraryUsageDescription: "从相册选一张彩票照片，在本机识别期号与投注号码用来核对是否中奖；照片只保存在本机，不会上传。"
         LSRequiresIPhoneOS: true
@@ -44,7 +44,14 @@ targets:
           - UIInterfaceOrientationPortrait
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+          # iOS 10 起只要存在 NSAllowsLocalNetworking，NSAllowsArbitraryLoads 就会被忽略；
+          # 壳的数据请求全在 WKWebView 里，必须单独放开 WebContent 的 HTTP 限制。
+          NSAllowsArbitraryLoadsInWebContent: true
           NSAllowsLocalNetworking: true
+          # iOS 17 起 ATS 默认拦 IP，明文地址要单独列白名单
+          NSExceptionDomains:
+            43.142.39.202:
+              NSExceptionAllowsInsecureHTTPLoads: true
 schemes:
   XiaoCaiZhu:
     build:

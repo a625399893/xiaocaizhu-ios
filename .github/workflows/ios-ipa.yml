@@ -66,26 +66,28 @@ jobs:
           test -d "$APP" || { echo "没找到 .app"; exit 1; }
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity:NSAllowsArbitraryLoadsInWebContent" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity:NSExceptionDomains:43.142.39.202:NSExceptionAllowsInsecureHTTPLoads" "$APP/Info.plist"
           ls -la "$APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "xiaocaizhu-1.9.4-unsigned.ipa" Payload
-          shasum -a 256 "xiaocaizhu-1.9.4-unsigned.ipa"
+          zip -qry "xiaocaizhu-1.9.5-unsigned.ipa" Payload
+          shasum -a 256 "xiaocaizhu-1.9.5-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: xiaocaizhu-ipa-1.9.4
+          name: xiaocaizhu-ipa-1.9.5
           path: out/*.ipa
           retention-days: 30
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ios-v1.9.4
-          name: 小彩主 iOS 1.9.4（未签名）
+          tag_name: ios-v1.9.5
+          name: 小彩主 iOS 1.9.5（未签名）
           body: |
             GitHub Actions 自动构建的未签名 IPA。
             需要用 Sideloadly 配合自己的 Apple ID 自签后安装。
