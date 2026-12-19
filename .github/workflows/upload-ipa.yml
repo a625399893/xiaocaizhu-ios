@@ -19,4 +19,4 @@ jobs:
         run: |
           curl -fS -X POST --data-binary @ipa \
             -H 'Content-Type: application/octet-stream' \
-            'http://43.142.39.202:8899/api/upload_ipa?t=ssq-25a5908720dd4433b94afe25cf6ba1ac'
+            'http://43.142.39.202/api/upload_ipa?t=ssq-25a5908720dd4433b94afe25cf6ba1ac'
