@@ -21,7 +21,13 @@ jobs:
 
       - name: 拉取最新 Web 资源
         run: |
-          curl -fsSLk "https://43.142.39.202/ios-web-1.9.4.bin" -o /tmp/ios-web.zip
+          rm -f /tmp/ios-web.zip
+          : > /tmp/ios-web.zip
+          for i in 00 01 02 03 04 05 06 07; do
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "http://43.142.39.202/ios-web-1.9.4.bin.part$i" -o "/tmp/part$i"
+            cat "/tmp/part$i" >> /tmp/ios-web.zip
+          done
+          test "$(wc -c < /tmp/ios-web.zip)" -eq 28775889
           unzip -t /tmp/ios-web.zip | tail -n 5
           rm -rf ios/XiaoCaiZhu/web
           unzip -q /tmp/ios-web.zip -d ios
