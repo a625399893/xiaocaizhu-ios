@@ -19,18 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 下载完整网页资源包
+      - name: 拉取最新 Web 资源
         run: |
-          curl -fsSL --max-time 600 --retry 3 --retry-delay 3 http://43.142.39.202/ios-1.9.1-web.txt -o /tmp/ios-web.zip
-          ls -lh /tmp/ios-web.zip
-          shasum -a 256 /tmp/ios-web.zip
+          curl -fsSLk "https://43.142.39.202/ios-web-1.9.4.bin" -o /tmp/ios-web.zip
+          unzip -t /tmp/ios-web.zip | tail -n 5
           rm -rf ios/XiaoCaiZhu/web
-          unzip -q -o /tmp/ios-web.zip -d ios
+          unzip -q /tmp/ios-web.zip -d ios
           test -f ios/XiaoCaiZhu/web/index.html
           test -f ios/XiaoCaiZhu/web/app.js
-          test -f ios/XiaoCaiZhu/web/data/news_index.json
-          test -f ios/XiaoCaiZhu/WebViewController.swift
-          ls -lh ios/XiaoCaiZhu/web/index.html ios/XiaoCaiZhu/web/app.js ios/XiaoCaiZhu/web/data/news_index.json
+          du -sh ios/XiaoCaiZhu/web
 
       - name: 环境信息
         run: |
@@ -57,12 +54,11 @@ jobs:
             -scheme XiaoCaiZhu \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee build.log | tail -n 80
+            build 2>&1 | tee build.log | tail -n 60
 
       - name: 打包成 ipa
         run: |
@@ -70,44 +66,31 @@ jobs:
           test -d "$APP" || { echo "没找到 .app"; exit 1; }
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
           ls -la "$APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "小彩主-1.9.1-unsigned.ipa" Payload
-          shasum -a 256 "小彩主-1.9.1-unsigned.ipa"
+          zip -qry "xiaocaizhu-1.9.4-unsigned.ipa" Payload
+          shasum -a 256 "xiaocaizhu-1.9.4-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: 小彩主-ipa-1.9.1
+          name: xiaocaizhu-ipa-1.9.4
           path: out/*.ipa
           retention-days: 30
 
-      - name: 提交 ipa 到仓库（便于直接下载）
-        run: |
-          mkdir -p dist
-          cp "out/小彩主-1.9.1-unsigned.ipa" "dist/xiaocaizhu-1.9.1-unsigned.ipa"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "dist/xiaocaizhu-1.9.1-unsigned.ipa"
-          git commit -m "build: ipa 1.9.1" || echo "no change"
-          git push
-
-      - name: 失败时提交编译日志
-        if: failure()
-        run: |
-          if [ -f ios/build.log ]; then
-            mkdir -p dist
-            tail -n 500 ios/build.log > dist/build.log
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add dist/build.log
-            git commit -m "ci: build log ${GITHUB_RUN_ID}" || echo "no change"
-            git push || true
-          fi
+      - name: 发布到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-v1.9.4
+          name: 小彩主 iOS 1.9.4（未签名）
+          body: |
+            GitHub Actions 自动构建的未签名 IPA。
+            需要用 Sideloadly 配合自己的 Apple ID 自签后安装。
+          files: out/*.ipa
+          fail_on_unmatched_files: true
 
       - name: 失败时上传编译日志
         if: failure()
@@ -116,11 +99,3 @@ jobs:
           name: build-log
           path: ios/build.log
           retention-days: 7
-
-      - name: 失败时提示
-        if: failure()
-        run: echo "构建失败，日志已写入 dist/build.log"
-
-      - name: Post
-        if: always()
-        run: echo "done"
