@@ -19,13 +19,7 @@ jobs:
           test "$(wc -c < xiaocaizhu-1.9.8-unsigned.ipa)" -eq 31669706
           sha256sum xiaocaizhu-1.9.8-unsigned.ipa
 
-      - name: 覆盖 Release 资产
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ios-v1.9.8
-          name: 小彩主 iOS 1.9.8（未签名）
-          body: |
-            GitHub Actions 自动构建的未签名 IPA。
-            需要用 Sideloadly 配合自己的 Apple ID 自签后安装。
-          files: xiaocaizhu-1.9.8-unsigned.ipa
-          fail_on_unmatched_files: true
+      - name: 强制覆盖 Release 资产
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload ios-v1.9.8 xiaocaizhu-1.9.8-unsigned.ipa --clobber
