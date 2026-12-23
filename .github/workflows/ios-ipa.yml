@@ -1,6 +1,7 @@
 name: 打包 iOS IPA
 
 # 只做「不签名的 ipa」：产物下载到 Windows 后用 Sideloadly + 你的 Apple ID 自签安装
+# retry: 2026-12-24 macOS 宿主队列未分配导致取消，重试一次
 on:
   workflow_dispatch:
   push:
