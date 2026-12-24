@@ -1,11 +1,12 @@
 import UIKit
 import WebKit
 
-/// 小彩主 iOS 壳：全屏 WKWebView，页面和素材完整打进 App。
-/// 服务器只负责数据更新与广告推送（api/*、data/*），不提供页面。
+/// 小彩主 iOS 壳：全屏 WKWebView + 首次填数据服务地址
+/// v1160：网页（index.html / app.js / style.css + 核心素材）打进 App 包里，用 file:// 加载，
+/// 不再依赖局域网地址打开页面；服务器地址只用来取数据与接口（api/*、data/*）。
 class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 
-    /// 内置默认数据服务地址（换服务器后可以在 App 里改）
+    /// 内置默认数据服务地址（换电脑/换网段后可以在 App 里改）
     static let defaultURL = "https://xiaocaizhu.online"
     static let serverKey = "ssq.server"
 
@@ -38,9 +39,40 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         NotificationCenter.default.addObserver(self, selector: #selector(becameActive),
                                               name: UIApplication.didBecomeActiveNotification, object: nil)
 
-        // 页面与素材都在 App 包里：启动直接进本地页面，不再等数据服务器探活。
-        // 数据服务器只负责 data/* 与 api/*，连不上时由 app.js 回落到包内冷数据。
-        loadLocalPage()
+        // v1172：先探一下「存的那个数据地址还通不通」再决定进页面还是让人改地址。
+        // 电脑换了网段/IP 之后，地址就失效了，网页会一直卡在加载中 —— 这不是页面坏了。
+        if let b = savedBase {
+            probe(b) { [weak self] ok in
+                guard let self = self else { return }
+                if ok {
+                    self.hideSetup()
+                    self.loadLocalPage()
+                } else {
+                    self.showSetup(animated: true, reason: "数据服务没连上（\(b)）。电脑重启或换网段后 IP 会变，填新的再进。")
+                }
+            }
+        } else {
+            // v1918：首次打开不再让人填地址，直接进页面（数据走内置 https 默认地址；
+            // 服务端不通时由 app.js 回落到包内冷数据）。想改地址仍在页面内的设置里改。
+            hideSetup()
+            loadLocalPage()
+        }
+    }
+
+    /// 探活：拿得到 app_data.json 就算通（4 秒超时，失败再给一次机会）
+    private func probe(_ base: String, tries: Int = 2, done: @escaping (Bool) -> Void) {
+        guard let u = URL(string: base + "/data/app_data.json") else { done(false); return }
+        var req = URLRequest(url: u)
+        req.timeoutInterval = 4
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let ok = code == 200 && (data?.count ?? 0) > 0
+            DispatchQueue.main.async {
+                if ok || tries <= 1 { done(ok) }
+                else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.probe(base, tries: tries - 1, done: done) } }
+            }
+        }.resume()
     }
 
     @objc private func becameActive() {
@@ -57,12 +89,6 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
 
     // MARK: - WebView
 
-    /// 壳标记 + 真实版本号；每次载入前都要重注，不能只在 setup 里注一次
-    private var appVersionMark: String {
-        let v = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
-        return "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1; window.__XCZ_VER = '\(v)';"
-    }
-
     private func setupWebView() {
         let conf = WKWebViewConfiguration()
         conf.allowsInlineMediaPlayback = true
@@ -73,7 +99,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         // navigator.standalone，网页靠 UA 认不出壳，会把「下载 App」浮标一起画出来。
         // v1149：顺带打 __XCZ_SW，告诉网页「这个壳开着系统左缘返回手势」，网页把左缘 24px 让给系统。
         // v1160：__XCZ_BASE 由 applyScripts 在每次载入前按当前地址重设。
-        let appMark = WKUserScript(source: appVersionMark,
+        let appMark = WKUserScript(source: "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1;",
                                   injectionTime: .atDocumentStart,
                                   forMainFrameOnly: true)
         conf.userContentController.addUserScript(appMark)
@@ -95,15 +121,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         // 现在 app.js 里认得到壳，边缘 24px 整体让给系统，中间区域才用网页的滑返，两边不会打架。
         webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() 处理
-        webView.scrollView.bounces = false
-        webView.scrollView.alwaysBounceVertical = false
+        webView.scrollView.bounces = true
         webView.isOpaque = false
         webView.backgroundColor = .white
 
-        // v1518：下拉空白修复。
-        // 原生 UIRefreshControl 之前挂在所有页面，走势图顶部往下拽时会把整页拉下去、
-        // 露出约 70px 白块。首页的下拉刷新由 app.js 的 .pull 自定义手势负责，
-        // 这里不再挂原生 refreshControl，二级页也不再吃回弹。
+        let rc = UIRefreshControl()
+        rc.addTarget(self, action: #selector(pullRefresh), for: .valueChanged)
+        webView.scrollView.refreshControl = rc
 
         view.addSubview(webView)
     }
@@ -136,7 +160,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     private func applyScripts(base: String?) {
         let uc = webView.configuration.userContentController
         uc.removeAllUserScripts()
-        uc.addUserScript(WKUserScript(source: appVersionMark,
+        uc.addUserScript(WKUserScript(source: "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1;",
                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if let b = base, !b.isEmpty {
             let q = b.replacingOccurrences(of: "\\", with: "\\\\")
@@ -287,8 +311,8 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
                         completionHandler: nil)
                     return
                 }
-                TicketScanner.shared.capture(img) { lines, photo, issue, err, stage in
-                    self.pushOcr(lines: lines, photo: photo, issue: issue, error: err, stage: stage)
+                TicketScanner.shared.process(img) { lines, photo, issue, err in
+                    self.pushOcr(lines: lines, photo: photo, issue: issue, error: err)
                 }
             }
         case "stop":
@@ -324,12 +348,12 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         switch (body["act"] as? String) ?? "" {
         case "scan":
             let mode = (body["mode"] as? String) ?? "camera"
-            TicketScanner.shared.scan(from: self, mode: mode) { [weak self] lines, photo, issue, err, stage in
-                self?.pushOcr(lines: lines, photo: photo, issue: issue, error: err, stage: stage)
+            TicketScanner.shared.scan(from: self, mode: mode) { [weak self] lines, photo, issue, err in
+                self?.pushOcr(lines: lines, photo: photo, issue: issue, error: err)
             }
         case "redo":
-            TicketScanner.shared.redo { [weak self] lines, photo, issue, err, stage in
-                self?.pushOcr(lines: lines, photo: photo, issue: issue, error: err, stage: stage)
+            TicketScanner.shared.redo { [weak self] lines, photo, issue, err in
+                self?.pushOcr(lines: lines, photo: photo, issue: issue, error: err)
             }
         default:
             break
@@ -337,14 +361,12 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     }
 
     /// 把识别结果写成一次 JS 调用：window.XCZ_OCR_RESULT({lines:[{t:...}], photo:"data:...", issue:"...", err:"..."})
-    /// stage="capture" 表示只拍了照，网页要先做本地预检；其余不带 stage。
-    private func pushOcr(lines: [String]?, photo: String?, issue: String?, error: String?, stage: String? = nil) {
+    private func pushOcr(lines: [String]?, photo: String?, issue: String?, error: String?) {
         var payload: [String: Any] = [:]
         if let lines = lines { payload["lines"] = lines.map { ["t": $0] } }
         if let photo = photo, !photo.isEmpty { payload["photo"] = photo }
         if let issue = issue, !issue.isEmpty { payload["issue"] = issue }
         if let error = error { payload["err"] = error }
-        if let stage = stage, !stage.isEmpty { payload["stage"] = stage }
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
               let json = String(data: data, encoding: .utf8) else { return }
         let js = "try { window.XCZ_OCR_RESULT && window.XCZ_OCR_RESULT(\(json)); } catch (e) {}"
@@ -485,8 +507,16 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         }
         UserDefaults.standard.set(base, forKey: Self.serverKey)
         hideSetup()
-        // 地址只影响数据/广告；即使服务器暂时不通，页面也照常从包内打开。
-        loadLocalPage()
+        // 改完先验一遍：地址填错（比如填了上个月那个 IP）就别让人白等一次加载
+        probe(base) { [weak self] ok in
+            guard let self = self else { return }
+            self.loadLocalPage()
+            if !ok {
+                self.showSetup(animated: true,
+                               reason: "这个地址还是连不上（\(base)）。确认电脑上 push_server.py 在跑，并且手机和电脑连的是同一个 Wi-Fi。",
+                               canCancel: true)
+            }
+        }
     }
 
     private func hideSetup() {
@@ -561,7 +591,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
 
     @objc private func retryTap() {
         errorView?.removeFromSuperview(); errorView = nil
-        loadLocalPage()
+        if savedBase != nil { loadLocalPage() } else { showSetup() }
     }
 
     @objc private func changeAddress() {
