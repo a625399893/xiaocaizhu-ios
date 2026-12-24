@@ -25,10 +25,10 @@ jobs:
           rm -f /tmp/ios-web.zip
           : > /tmp/ios-web.zip
           for i in 00 01 02 03 04 05 06 07; do
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://xiaocaizhu.online/ios-web-1.9.17.bin.part$i" -o "/tmp/part$i"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://xiaocaizhu.online/ios-web-1.9.18.bin.part$i" -o "/tmp/part$i"
             cat "/tmp/part$i" >> /tmp/ios-web.zip
           done
-          test "$(wc -c < /tmp/ios-web.zip)" -eq 31655226
+          test "$(wc -c < /tmp/ios-web.zip)" -eq 31655809
           unzip -t /tmp/ios-web.zip | tail -n 5
           rm -rf ios/XiaoCaiZhu/web
           unzip -q /tmp/ios-web.zip -d ios
@@ -100,26 +100,26 @@ jobs:
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "xiaocaizhu-1.9.17-unsigned.ipa" Payload
-          shasum -a 256 "xiaocaizhu-1.9.17-unsigned.ipa"
+          zip -qry "xiaocaizhu-1.9.18-unsigned.ipa" Payload
+          shasum -a 256 "xiaocaizhu-1.9.18-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: xiaocaizhu-ipa-1.9.17
+          name: xiaocaizhu-ipa-1.9.18
           path: out/*.ipa
           retention-days: 30
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ios-v1.9.17
-          name: 小彩主 iOS 1.9.17（未签名）
+          tag_name: ios-v1.9.18
+          name: 小彩主 iOS 1.9.18（未签名）
           body: |
             GitHub Actions 自动构建的未签名 IPA。
             需要用 Sideloadly 配合自己的 Apple ID 自签后安装。
-            本次包含：全站 ICP 备案号（鲁ICP备2025179285号-2）、静态资源长缓存与协商缓存（打开更快）、资讯索引瘦身、www 跳转统一。
+            本次包含：走势图期数条与表头吸顶修正（不再被标题栏吃掉 / 不压标题）、客户端默认数据地址改为 https://xiaocaizhu.online（首次打开不需手填）。
           files: out/*.ipa
           fail_on_unmatched_files: true
 
