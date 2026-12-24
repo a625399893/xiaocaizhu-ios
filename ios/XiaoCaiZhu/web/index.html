@@ -6,7 +6,7 @@
    就地注销离线服务、清空全部缓存，带 fresh 参数重载一次，保证新 CSS 与
    新 JS 是同一版，不出现"新样式配旧脚本"的混搭。 */
 (function(){try{
-  var V='1389', K='ssq_boot_v', F='ssq_selfheal';
+  var V='1641', K='ssq_boot_v', F='ssq_selfheal';
   var old=localStorage.getItem(K); localStorage.setItem(K,V);
   if(old===null||old===V||sessionStorage.getItem(F)==='1'||!('caches' in window)) return;
   sessionStorage.setItem(F,'1');
@@ -20,7 +20,8 @@
     return Promise.all(ks.map(function(k){return caches.delete(k);}));
   }));
   Promise.all(jobs).then(function(){
-    var u=location.pathname+'?fresh='+Date.now();
+    var u=location.pathname+location.search;
+    u+=(location.search?'&':'?')+'fresh='+Date.now();
     location.replace(u);
   });
 }catch(e){}})();
@@ -31,31 +32,31 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <!--MOBSEO:start 手机端标题/分享卡/结构化数据，由 tools/build_pc.py 按后台主标题自动重写，不要手改这一段-->
-<meta name="apple-mobile-web-app-title" content="小彩主">
-<title>小彩主-福彩双色球数据资讯站</title>
-<meta name="description" content="最新第2026142期红球01 03 05 15 21 22，蓝球08；双色球近100期开奖结果、走势图、红蓝球遗漏与冷热统计、彩市资讯与选号方法一站查看；数据依据福彩公告整理，只做数据研究，不提供投注、代购、兑奖与荐号。">
+<meta name="apple-mobile-web-app-title" content="彩数网">
+<title>彩数网 —— 双色球数据、资讯与彩友交流，一站聚合。</title>
+<meta name="description" content="彩数网提供双色球开奖数据、走势图、号码分析与彩友社区，数据驱动、理性看号，一站获取双色球资讯与交流。">
 <meta name="keywords" content="双色球,双色球开奖,双色球走势图,双色球遗漏,双色球红球,双色球蓝球,双色球资讯,福彩双色球">
 <!-- 收录策略：手机端是单页应用，内容由 JS 渲染，收录主体是电脑版静态站 /pc/，这里只声明归属、避免两套 URL 抢同一批词 -->
 <meta name="robots" content="noindex,follow,max-image-preview:large">
-<link rel="canonical" href="pc/index.html">
+<link rel="canonical" href="https://xiaocaizhu.online/pc/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="小彩主-福彩双色球数据资讯站">
-<meta property="og:title" content="小彩主-福彩双色球数据资讯站">
-<meta property="og:description" content="最新第2026142期红球01 03 05 15 21 22，蓝球08；双色球开奖结果、走势图、遗漏统计与彩市资讯一站查看，数据依据福彩公告整理。">
-<meta property="og:url" content="http://127.0.0.1:8899/pc/">
-<meta property="og:image" content="http://127.0.0.1:8899/assets/ssq_mark.png">
+<meta property="og:site_name" content="彩数网">
+<meta property="og:title" content="彩数网 —— 双色球数据、资讯与彩友交流，一站聚合。">
+<meta property="og:description" content="彩数网提供双色球开奖数据、走势图、号码分析与彩友社区，数据驱动、理性看号，一站获取双色球资讯与交流。">
+<meta property="og:url" content="https://xiaocaizhu.online/pc/">
+<meta property="og:image" content="https://xiaocaizhu.online/assets/ssq_mark.png?v=20261217logo">
 <meta property="og:locale" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="小彩主-福彩双色球数据资讯站">
-<meta name="twitter:description" content="最新第2026142期红球01 03 05 15 21 22，蓝球08；双色球开奖结果、走势图、遗漏统计与彩市资讯一站查看，数据依据福彩公告整理。">
-<meta name="twitter:image" content="http://127.0.0.1:8899/assets/ssq_mark.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"小彩主-福彩双色球数据资讯站","alternateName":"小彩主","url":"http://127.0.0.1:8899/pc/","inLanguage":"zh-CN","description":"双色球开奖结果、走势图、遗漏统计与彩市资讯整理，不提供投注与荐号。","publisher":{"@type":"Organization","name":"小彩主-福彩双色球数据资讯站"}},{"@type":"Organization","name":"小彩主-福彩双色球数据资讯站","url":"http://127.0.0.1:8899/pc/","logo":{"@type":"ImageObject","url":"http://127.0.0.1:8899/assets/ssq_mark.png"}}]}</script>
+<meta name="twitter:title" content="彩数网 —— 双色球数据、资讯与彩友交流，一站聚合。">
+<meta name="twitter:description" content="彩数网提供双色球开奖数据、走势图、号码分析与彩友社区，数据驱动、理性看号，一站获取双色球资讯与交流。">
+<meta name="twitter:image" content="https://xiaocaizhu.online/assets/ssq_mark.png?v=20261217logo">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"彩数网 —— 双色球数据、资讯与彩友交流，一站聚合。","alternateName":"彩数网","url":"https://xiaocaizhu.online/pc/","inLanguage":"zh-CN","description":"彩数网提供双色球开奖数据、走势图、号码分析与彩友社区，数据驱动、理性看号，一站获取双色球资讯与交流。","publisher":{"@type":"Organization","name":"彩数网"}},{"@type":"Organization","name":"彩数网","url":"https://xiaocaizhu.online/pc/","logo":{"@type":"ImageObject","url":"https://xiaocaizhu.online/assets/ssq_mark.png?v=20261217logo"}}]}</script>
 <!--MOBSEO:end-->
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="favicon.ico?v=987" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=987">
-<link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png?v=987">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=987">
+<link rel="manifest" href="manifest.webmanifest?v=991">
+<link rel="icon" href="favicon.ico?v=20261217logo" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=20261217logo">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png?v=20261217logo">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=20261217logo">
 <script>try{
   var de=document.documentElement;
   if(/MicroMessenger/i.test(navigator.userAgent)) de.className+=' wx-embed';
@@ -75,7 +76,7 @@
 .sp-poster.on::after{opacity:1}
 </style>
 <link rel="preload" as="image" href="assets/splash_bg.jpg?v=1796491575" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=1402">
+<link rel="stylesheet" href="style.css?v=2026122402">
 <!-- xcz-web-bundle --></head>
 <body>
   <div class="splash" id="splash" role="dialog" aria-label="开屏广告">
@@ -256,10 +257,9 @@
 <div class="app">
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark"><img src="icons/icon-mark-96.png?v=987" alt="小彩主"></span>
+      <span class="brand-mark"><img src="icons/icon-mark-96.png?v=20261217logo" alt="彩数网"></span>
       <div class="brand-text">
-        <b>小彩主-福彩双色球数据资讯站</b>
-        <small id="brandSub">加载中…</small>
+        <b>彩数网</b>
       </div>
     </div>
     <button class="icon-btn" id="shareBtn" aria-label="分享本应用">
@@ -328,8 +328,10 @@
 
 <div class="toast" id="toast"></div>
 <script src="assets/sm3.js"></script>
+<script src="assets/lottie/lottie_light.min.js?v=1"></script>
+<script src="assets/lottie/notification-v3.data.js?v=2"></script>
 <script src="assetmap.js"></script>
-<script src="app.js?v=1498"></script>
+<script src="app.js?v=2026122402"></script>
 <script>/* dbg576 */
 (function(){try{
  if(!/[?&]dbg=1(&|$)/.test(location.search))return;
@@ -350,10 +352,25 @@
 }catch(e){}})();
 </script>
 <script>
-/* 电脑浏览器访问时，给出「进入电脑版」入口；手机 / 桌面小窗口不打扰 */
+/* 电脑浏览器访问根路径时自动进入电脑版；手机、App 壳、显式 mobile=1 不跳转 */
 (function(){
-  if (window.innerWidth < 1000) return;
-  if (/[?&]mobile=1/.test(location.search)) return;
+  var q = location.search || '';
+  var ua = navigator.userAgent || '';
+  var isMobileUA = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Windows Phone/i.test(ua);
+  var isAppShell = window.__APP_SHELL__ === true
+    || /[?&]app=1(&|$)/.test(q)
+    || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+    || navigator.standalone === true
+    || /^android-app:\/\//.test(document.referrer || '');
+  var explicitMobile = /[?&](mobile=1|pc=0)(&|$)/.test(q);
+  var isDesktop = !isMobileUA && !isAppShell && !explicitMobile && window.top === window.self;
+
+  if (isDesktop) {
+    location.replace('pc/index.html' + (location.hash || ''));
+    return;
+  }
+
+  if (window.innerWidth < 1000 || isAppShell || explicitMobile) return;
   var a = document.createElement('a');
   a.id = 'pc-entry';
   a.href = 'pc/index.html';
@@ -361,12 +378,20 @@
   a.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9000;' +
     'background:#fff;border:1px solid #e4eaf3;border-radius:999px;padding:9px 18px;' +
     'font:13px/1.4 "PingFang SC",sans-serif;color:#5a6578;box-shadow:0 8px 24px rgba(24,40,72,.14);text-decoration:none';
-  a.onclick = function(){ try{ localStorage.setItem('ssq_pc_entry_hide','1'); }catch(e){} };
   document.body.appendChild(a);
 })();
 </script>
 </body>
 </html>
+
+
+
+
+
+
+
+
+
 
 
 

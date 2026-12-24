@@ -1,5 +1,4 @@
 /* 双色球 · 数据台 —— 纯前端，离线可算 */
-
 /* ---------------- v1150：壳内「页面本地、数据远端」适配 ----------------
    壳（iOS WKWebView）把 index.html / app.js / style.css + 核心素材打进 App 包，
    由包内 file:// 加载；数据与接口仍走服务端。壳在文档开始前注入
@@ -10,23 +9,29 @@
   if (!B) return;
   B = B.replace(/\/+$/, '');
   window.__XCZ_REMOTE = B;
-
   function external(u) { return /^[a-z][a-z0-9+.\-]*:/i.test(u) || u.slice(0, 2) === '//'; }
   function abs(u) {
     if (typeof u !== 'string' || !u || external(u)) return u;
     return B + '/' + u.replace(/^\.?\//, '');
   }
   window.__XCZ_ABS = abs;
-
   // 1) fetch：api/*、data/*、index.html?t= 统一挂到服务端
+  //    data/* 是冷数据：服务端不可达时回落到包内 JSON，App 仍能离线打开；
+  //    api/* 是实时接口：不回落，避免把本地旧数据误当成在线结果。
   var of = window.fetch;
   if (typeof of === 'function') {
     window.fetch = function (u, o) {
-      if (typeof u === 'string') u = abs(u);
-      return of.call(window, u, o);
+      if (typeof u !== 'string') return of.call(window, u, o);
+      var local = u, remote = abs(u), cold = /^\.?\/?data\//.test(local);
+      return of.call(window, remote, o).then(function (r) {
+        if (cold && !r.ok) return of.call(window, local, o);
+        return r;
+      }, function (err) {
+        if (cold) return of.call(window, local, o);
+        throw err;
+      });
     };
   }
-
   // 2) 图片：包里没带的素材回源服务端（包内清单由 build_web.py 生成 assetmap.js）
   var LOCAL = window.__XCZ_LOCAL_ASSETS || {};
   function fixImg(el) {
@@ -56,10 +61,8 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
-
 (function () {
   'use strict';
-
   var D = null;
   var state = {
     tab: 'home',
@@ -106,6 +109,8 @@
     tkWays: [],            // 票内已录入的注（每注带 m 倍数）
     tkPhoto: '',           // 票面照片（压缩后的 dataURL，只存本机）
     tkPhotoHi: '',         // 同图的高清版，只给 OCR 用
+    tkType: 'single',      // v1180 拍前票型：single 单式 | multi 复式 | dan 胆拖
+    tkPre: null,           // v1180 本地预检：{st:'run'|'pass'|'warn'|'fail', msg, reasons, metrics, cfg}
     tkShow: 'pick',        // pick 录入 | result 结果
     tkOcr: null,           // {st:'run'|'done'|'fail', n, msg} 在线识别票面号码
     tkOcrLines: [],        // 识别出的完整注（"09 11 22 27 30 33 05"）
@@ -141,9 +146,9 @@
   var NEWS = { items: [] };    // 官方资讯（data/news.json：中国福彩网文章标题/来源/缩略图/原文链接）
   var ADS = { items: [] };     // 广告位（data/ads.json：位置 key / 图 / 标题 / 副标题 / 跳转 / 上下线 / 可关闭）
   var LIVE = null;            // 实时数据（data/live.json：期号 / 奖池 / 上期号码）
+  var ASR = null;             // 直播 ASR 临时号码（data/live_asr.json，正式库到达后自动退出）
   var CFG = null;              // 后台配置（data/config.json：公告条 / 会员文案 / 入口显隐）
   var NOTE_OVR = null;         // 后台人工改号（data/notes_override.json，覆盖当期预测号码）
-
   // 会员：价格 / 开通状态 / 权益 / 会员工具 全部读 data/config.json 的 member，
   // 后台改完保存即生效；下面的默认值只在配置缺字段时兜底。
   var MEMBER_DEF = { price: 98, orig: 1372, save: 1274, unit: '一年', payUrl: '', status: 'demo' };
@@ -152,9 +157,6 @@
     vip: { name: 'VIP', price: 30, orig: 365, save: 335, unit: '一个月', days: 30, status: 'demo' },
     svip: { name: 'SVIP', price: 98, orig: 1372, save: 1274, unit: '一年', days: 365, status: 'demo' }
   };
-  var VIP_TOOL_DEF = ['diag', 'shrink', 'follow', 'distsel', 'wheel'];
-  var VIP_TOOL_NAME = { diag: '号码诊断', shrink: '缩水过滤', follow: '历史跟随', distsel: '选号分布', wheel: '旋转矩阵' };
-  var VIP_TOOLS = { diag: 1, shrink: 1, follow: 1, distsel: 1, wheel: 1 };   // 兜底
   // 12 张图表的中文名兜底（配置里 charts.list 有 t 时以配置为准）
   var CHART_LABEL = {
     trend: '基本走势', btrend: '蓝球综合', miss: '红球遗漏',
@@ -169,6 +171,49 @@
     dxmiss: '大小比遗漏', jomiss: '奇偶比遗漏', kdmiss: '跨度遗漏', zhmiss: '质合比遗漏'
   };
   function numOr(v, d) { var n = Number(v); return isFinite(n) && n > 0 ? n : d; }
+  // 前台文案：后台 config.front.labels 优先；配置没到 / 字段为空时用代码默认值兜底。
+  function uiLabel(k, def) {
+    try {
+      var f = CFG && CFG.front && CFG.front.labels;
+      var v = f && f[k];
+      return (v === null || v === undefined || String(v) === '') ? def : String(v);
+    } catch (e) { return def; }
+  }
+  function uiTpl(k, def, vals) {
+    var s = uiLabel(k, def);
+    vals = vals || {};
+    return s.replace(/\{(\w+)\}/g, function (m, n) {
+      return (vals[n] === null || vals[n] === undefined) ? m : String(vals[n]);
+    });
+  }
+  // v1918：ICP 备案信息（2026-12-24 备案通过：鲁ICP备2025179285号-2，域名 xiaocaizhu.online）。
+  // 工信部要求首页底部展示备案号、并链接到 beian.miit.gov.cn，所以这里统一出一行，
+  // 首页与「我的」页脚都调用它；后台 config.front.labels.icpNo 配了就用配置，没配用默认值。
+  var ICP_URL = 'https://beian.miit.gov.cn/';
+  function icpLine(cls) {
+    var no = uiLabel('icpNo', '鲁ICP备2025179285号-2');
+    if (!no) return '';
+    return '<div class="' + (cls || 'disclaim') + ' disclaim-icp">' +
+      '<a href="' + ICP_URL + '" target="_blank" rel="nofollow noopener">' + uiEsc(no) + '</a>' +
+      '</div>';
+  }
+  // 页面级显隐：config.front.pages 里的 on；配置缺失时默认显示，避免老缓存把页面误关。
+  function pageOn(k) {
+    try {
+      var p = CFG && CFG.front && CFG.front.pages;
+      if (Array.isArray(p)) {
+        var hit = p.filter(function (x) { return x && x.k === k; })[0];
+        if (hit) return hit.on !== false;
+      }
+      return true;
+    } catch (e) { return true; }
+  }
+  // 早期渲染（viewHome / 倒计时）时全局 esc 还没赋值，这里用独立转义，避免 TDZ/未定义。
+  function uiEsc(v) {
+    return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (ch) {
+      return ch === '&' ? '&amp;' : (ch === '<' ? '&lt;' : (ch === '>' ? '&gt;' : (ch === '"' ? '&quot;' : '&#39;')));
+    });
+  }
   // 单档价签（价格 / 划线价 / 立省 / 周期 / 天数）
   function planCfg(o, def) {
     o = o || {};
@@ -191,8 +236,6 @@
       price: price, orig: orig, save: save,
       unit: m.unit || MEMBER_DEF.unit,
       payUrl: m.payUrl || '', status: m.status || MEMBER_DEF.status,
-      rights: (m.rights && m.rights.length) ? m.rights : null,
-      vipTools: (m.vipTools && m.vipTools.length) ? m.vipTools : VIP_TOOL_DEF.slice(),
       note: m.note || '',
       agreements: m.agreements || null,
       autoRenew: !!m.autoRenew,
@@ -205,28 +248,110 @@
     return (k === 'vip' || k === 'svip') ? k : 'svip';
   }
   function vipPlan() { return memCfg().plan[vipPlanSel()]; }
-  function vipToolSet() { var o = {}, xs = memCfg().vipTools; xs.forEach(function (k) { o[k] = 1; }); return o; }
-  function vipToolNames() {
-    return memCfg().vipTools.map(function (k) { return VIP_TOOL_NAME[k] || k; }).join(' / ');
-  }
   function chartCfg(k) {
     var cs = (CFG && CFG.charts && CFG.charts.list) || [], i;
     for (i = 0; i < cs.length; i++) if (cs[i] && cs[i].k === k) return cs[i];
     return null;
   }
   function chartOff(k) { var c = chartCfg(k); return !!(c && c.on === false); }
-  function chartVip(k) { var c = chartCfg(k); return !!(c && c.vip); }
+  // 图表门槛档位：0 免费 / 1 VIP 及以上 / 2 SVIP 专属（后台图表清单的「档位」）
+  function chartTier(k) {
+    var c = chartCfg(k);
+    if (!c) return 0;
+    var t = Number(c.tier);
+    if (t === 2) return 2;
+    if (t === 1 || c.vip) return 1;
+    return 0;
+  }
+  // 当前用户档位：服务端下发优先，退回本地到期日
+  function myTier() {
+    var gi = (window.GROW_INFO ? window.GROW_INFO() : null) || {};
+    var t = Number(gi.vip || 0) || 0;
+    if (t >= 2) return 2;
+    if (t >= 1) return 1;
+    return vipActive() ? 1 : 0;
+  }
   function chartTitle(k) { var c = chartCfg(k); return (c && c.t) || CHART_LABEL[k] || k; }
-
+  // 走势图目录：以后台 charts.list 的 cat 分组为准（改了分类 / 排序 / 显隐 / 名称，前台立刻跟着变）
+  var CHART_CAT_SUB = {
+    '走势': '基本 / 红球 / 蓝球 / 连号 / 重号 / 开奖日 / 大小 / 奇偶',
+    '红球形态': '质合 · 012 路 · 五行 · 区间',
+    '数值走势': '和值 / 和尾 / 跨度 / AC',
+    '分布与遗漏': '尾数 / 红蓝球 / 和值 / 比值 / 跨度',
+    '号码与边界': '频次 / 头尾 / 尾数 / 冷热'
+  };
+  var CHART_CAT_ORDER = ['走势', '红球形态', '数值走势', '分布与遗漏', '号码与边界'];
+  function chartGroupsFromCfg() {
+    var L = (CFG && CFG.charts && CFG.charts.list) || [], has = false, i;
+    for (i = 0; i < L.length; i++) if (L[i] && L[i].cat) { has = true; break; }
+    if (!has) return null;
+    var map = {}, out = [];
+    L.forEach(function (x) {
+      if (!x || !x.k || x.on === false) return;
+      var c = x.cat || '其他';
+      (map[c] || (map[c] = [])).push(x.k);
+    });
+    var extra = Object.keys(map).filter(function (c) { return CHART_CAT_ORDER.indexOf(c) < 0; });
+    CHART_CAT_ORDER.concat(extra).forEach(function (c) {
+      if (map[c] && map[c].length) out.push([c, CHART_CAT_SUB[c] || '', map[c]]);
+    });
+    return out.length ? out : null;
+  }
+  // 工具箱目录：以后台 tools.list 的 cat 分组为准（分类 / 顺序 / 显隐 / 名称 / 档位都跟配置走）
+  var TOOL_CAT_ORDER = ['常用', '选号与分析', '助选', '趣味组合'];
+  var TOOL_CAT_SUB = { '常用': '查奖与算奖', '选号与分析': '本机计算', '助选': '缩小范围', '趣味组合': '数字映射成号' };
+  var TOOL_META = {
+    live: ['live', 'tone-t', '按开奖日实时看'], shake: ['shake', 'tone-t', '摇出一注练手'],
+    simpick: ['pickh', 'tone-t', '点号成注再诊断'], ticket: ['camera', 'tone-t', '拍照，本地比对'],
+    quick: ['bolt', 'tone-t', '填一注秒对开奖'], calc: ['calc', 'tone-t', '按奖级算金额'],
+    draw: ['list', 'tone-t', '历史全量'], prob: ['spark', 'tone-t', '每期 20 注参考'],
+    diag: ['search', 'tone-b', '一组号对历史'], miss: ['clock', 'tone-b', '按遗漏挑号'],
+    shrink: ['funnel', 'tone-v', '池内缩到 10 注'], follow: ['git', 'tone-v', '同形态后续走势'],
+    distsel: ['dist', 'tone-v', '区间 奇偶 大小'], wheel: ['cube', 'tone-v', '4 号保底覆盖'],
+    dan: ['pin', 'tone-v', '胆码必含 · 配 10 注'], star: ['starb', 'tone-g', '5 套思路 · 20 期回看'],
+    birthday: ['cake', 'tone-r', '日期映射一注'], anniv: ['cal', 'tone-r', '纪念日映射一注'],
+    phone: ['phone', 'tone-r', '11 位数字拆成一组号']
+  };
+  function toolCfg(k) {
+    var L = (CFG && CFG.tools && CFG.tools.list) || [], i;
+    for (i = 0; i < L.length; i++) if (L[i] && L[i].k === k) return L[i];
+    return null;
+  }
+  function toolListTier(k) { var c = toolCfg(k); return c ? (Number(c.tier) || 0) : 0; }
+  // 统一档位解析：工具 / 图表清单里有这个 key 就以清单为准，没有才回落到权益清单
+  // 前台所有门槛（GO / 徽标 / 会员页分组）都只走这里，避免多处各算一套
+  function cfgTierOf(k) {
+    k = String(k || '');
+    if (!k) return null;
+    if (toolCfg(k)) return Math.max(0, Math.min(2, toolListTier(k)));
+    if (chartCfg(k)) return Math.max(0, Math.min(2, chartTier(k)));
+    return null;
+  }
+  function toolOff(k) { var c = toolCfg(k); return !!(c && c.on === false); }
+  function toolTitle(k) { var c = toolCfg(k); return (c && c.t) || ''; }
+  function toolGroupsFromCfg() {
+    var L = (CFG && CFG.tools && CFG.tools.list) || [], has = false, i;
+    for (i = 0; i < L.length; i++) if (L[i] && L[i].cat) { has = true; break; }
+    if (!has) return null;
+    var map = {}, out = [];
+    L.forEach(function (x) {
+      if (!x || !x.k || x.on === false) return;
+      var c = x.cat || '其他';
+      (map[c] || (map[c] = [])).push(x.k);
+    });
+    var extra = Object.keys(map).filter(function (c) { return TOOL_CAT_ORDER.indexOf(c) < 0; });
+    TOOL_CAT_ORDER.concat(extra).forEach(function (c) {
+      if (map[c] && map[c].length) out.push([c, TOOL_CAT_SUB[c] || '', map[c]]);
+    });
+    return out.length ? out : null;
+  }
   var $ = function (s) { return document.querySelector(s); };
   var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
   var comma = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
   var pct = function (v, d) { return (v * 100).toFixed(d === undefined ? 1 : d) + '%'; };
-
   function ball(n, blue, cls) {
     return '<span class="ball' + (blue ? ' blue' : '') + (cls ? ' ' + cls : '') + '">' + pad(n) + '</span>';
   }
-
   function toast(msg) {
     var t = $('#toast');
     t.textContent = msg;
@@ -263,7 +388,6 @@
     el.classList.remove('on');
     clearTimeout(el._t);
   }
-
   // ------------------------------------------------ 组合数
   var combCache = {};
   function C(n, k) {
@@ -276,13 +400,21 @@
     combCache[key] = r;
     return r;
   }
-
   // ------------------------------------------------ 数据
+  // v1519 P2：所有可选数据统一走 apiJSON —— 失败/非 2xx/坏 JSON 一律降级为 null，
+  // 页面各自决定缺数据时怎么退回，不再每处复制一遍 fetch + ok + catch。
+  // v1921：这里原来写死 cache:'no-store'，等于让浏览器每次打开都整包重下数据。
+  // 现在改成默认缓存 + 服务端 no-cache：没变的文件走 304，只花几百字节响应头。
+  function apiJSON(url) {
+    return fetch(url).then(function (r) {
+      return r.ok ? r.json() : null;
+    }).catch(function () { return null; });
+  }
   // 主数据只下一次，失败自动重试两次（弱网 / 冷启动首包抖动时不要直接报错）
   function fetchRetry(url, tries) {
     var n = tries || 3;
     function once(i) {
-      return fetch(url, { cache: 'no-store' }).then(function (r) {
+      return fetch(url).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       }).catch(function (e) {
@@ -293,40 +425,38 @@
     return once(0);
   }
   function load() {
-    var poolReady = fetch('data/pool.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (p) { if (p && p.issues) POOL = p.issues; })
-      .catch(function () { /* 无奖池数据时静默降级 */ });
-    var detailReady = fetch('data/draw_detail.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (x) { if (x && x.items) DETAIL = x; })
-      .catch(function () { /* 无详情数据时详情页降级为和值/跨度 */ });
-    var newsReady = fetch('data/news.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (x) { if (x && x.items) NEWS = x; })
-      .catch(function () { /* 无资讯数据时「更多资讯」退回本地生成的条目 */ });
-    var adsReady = fetch('data/ads.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (x) { if (x && x.items) ADS = x; })
-      .catch(function () { /* 没配广告就整页无广告，不影响任何功能 */ });
-    var liveReady = fetch('data/live.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (x) { if (x) LIVE = x; })
-      .catch(function () { /* 没有实时数据时文字层退回静态文案 */ });
-    var cfgReady = fetch('data/config.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (x) { if (x) CFG = x; })
-      .catch(function () { /* 没配置就按默认走 */ });
-    var ovrReady = fetch('data/notes_override.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (x) { if (x && x.notes) NOTE_OVR = x; })
-      .catch(function () { /* 没人工改号就用模型给的 10 注 */ });
+    var poolReady = apiJSON('data/pool.json')
+      .then(function (p) { if (p && p.issues) POOL = p.issues; });
+    var detailReady = apiJSON('data/draw_detail.json')
+      .then(function (x) { if (x && x.items) DETAIL = x; });
+    // v20261218news1：首屏只取索引（标题/来源/摘要），正文按篇懒加载，避免首访拖 2MB news.json
+    // 索引缺失、内容为空或请求失败时都退回完整 news.json，保证旧服务器和包内离线路径不断资讯
+    function fullNews() {
+      return apiJSON('data/news.json')
+        .then(function (y) { if (y && y.items) NEWS = y; });
+    }
+    var newsReady = apiJSON('data/news_index.json')
+      .then(function (x) {
+        if (x && x.items) { NEWS = x; return; }
+        return fullNews();
+      })
+      .catch(function () { return fullNews(); });
+    var adsReady = apiJSON('data/ads.json')
+      .then(function (x) { if (x && x.items) ADS = x; });
+    var liveReady = apiJSON('data/live.json')
+      .then(function (x) { if (x) LIVE = x; });
+    var asrReady = apiJSON('data/live_asr.json')
+      .then(function (x) { ASR = x || null; });
+    var cfgReady = apiJSON('data/config.json')
+      .then(function (x) { if (x) CFG = x; });
+    var ovrReady = apiJSON('data/notes_override.json')
+      .then(function (x) { if (x && x.notes) NOTE_OVR = x; });
     return fetchRetry('data/app_data.json')
       .then(function (d) {
         D = d;
         // v1051：数据换了一版，页面栈里存的那几棵旧树全部作废，下次重画
         try { if (window.PAGE_CACHE) window.PAGE_CACHE.clear(); } catch (e3) { }
-        return Promise.all([poolReady, detailReady, newsReady, adsReady, cfgReady, ovrReady, liveReady]);
+        return Promise.all([poolReady, detailReady, newsReady, adsReady, cfgReady, ovrReady, liveReady, asrReady]);
       })
       .then(function () { applyOverrides(); })
       .catch(function (e) {
@@ -343,12 +473,14 @@
         throw e;
       });
   }
-
   // ------------------------------------------------ 后台配置与人工注单
   function applyOverrides() {
+    var spf = document.querySelector('.sp-foot');
+    if (spf) spf.textContent = uiLabel('splashFoot', '仅提供数据资讯与工具 · 不涉投注、代购、兑奖');
     if (!D || !D.forecast) return;
     var f = D.forecast;
-    if (NOTE_OVR && String(NOTE_OVR.period) === String(f.period) && (NOTE_OVR.notes || []).length === 10) {
+    // 2026-12-24 注数改 20：人工注单只要够 10 注以上就认（不再写死 ===10）
+    if (NOTE_OVR && String(NOTE_OVR.period) === String(f.period) && (NOTE_OVR.notes || []).length >= 10) {
       f.notes = NOTE_OVR.notes;
       f.noteScores = null;                       // 人工改号没有模型分，前台不显示分数列
       if ((NOTE_OVR.blueCandidates || []).length) f.blueCandidates = NOTE_OVR.blueCandidates;
@@ -360,9 +492,13 @@
     return (s && s[key] !== undefined && s[key] !== '') ? s[key] : dflt;
   }
   function chartNums() {
-    var L = cfgGet('charts', 'list', []) || [], v = 0;
-    for (var i = 0; i < L.length; i++) { if (L[i] && L[i].vip) v++; }
-    return { all: L.length, vip: v };
+    var L = cfgGet('charts', 'list', []) || [], v = 0, n = 0;
+    for (var i = 0; i < L.length; i++) {
+      if (!L[i] || L[i].on === false) continue;
+      n++;
+      if (chartTier(L[i].k) >= 1) v++;
+    }
+    return { all: n, vip: v };
   }
   function growCapTx() {
     var L = cfgGet('grow', 'levels', []) || [];
@@ -373,7 +509,6 @@
     var hide = (CFG && CFG.features && CFG.features.hide) || [];
     return hide.indexOf(go) >= 0;
   }
-
   // ------------------------------------------------ 首页（宫格版式）
   var IC = {
     ball: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2.1"/></svg>',
@@ -398,7 +533,6 @@
     trash: '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M5.4 7.2h13.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8.4 7.2V5.2h7.2v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7.2l.8 11.4a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.8-11.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
     palette: '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 4.3c-4.4 0-7.7 2.9-7.7 6.6 0 3.6 3.1 6.2 6.8 6.2.9 0 1.6-.7 1.6-1.6 0-.5-.2-.9-.5-1.3-.3-.4-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6h1.7c2 0 3.5-1.5 3.5-3.4 0-2.2-2.6-3.7-6.5-3.7z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="8.4" cy="8.7" r="1.5" fill="currentColor"/><circle cx="12.5" cy="7.4" r="1.4" fill="#ff8a5c"/><circle cx="7.6" cy="13.1" r="1.5" fill="currentColor"/></svg>',
   };
-
   // ---- Lucide 图标（统一 24 栅格 / 圆头描边），宫格专用 ----
   IC.lscan = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>';
   IC.ltv = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M7 21h10"/><path d="M10.4 7.6l4.4 2.8-4.4 2.8z" fill="currentColor" stroke="none"/></svg>';
@@ -408,7 +542,6 @@
   IC.lcalc = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 6.6h8"/><path d="M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h.01"/></svg>';
   IC.lbulb = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.8.8 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>';
   IC.lcrown = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M11.56 3.27a.5.5 0 0 1 .88 0L15.39 8.87a1 1 0 0 0 1.51.29L21.18 5.5a.5.5 0 0 1 .8.52l-2.83 10.25a1 1 0 0 1-.96.73H5.81a1 1 0 0 1-.96-.73L2.02 6.02a.5.5 0 0 1 .8-.52L7.1 9.16a1 1 0 0 0 1.51-.29z"/><path d="M5 21h14"/></svg>';
-
   // 宫格角标：后台 config.badges 覆盖，留空则不显示
   function tileBadge(go, def) {
     var bm = CFG && CFG.badges;
@@ -419,21 +552,19 @@
     }
     return def || '';
   }
-
   var TILES = [
     { go: 'ticket', t: '拍票查奖', c: 'ta', img: 'assets/gi/ticket.png?v=848', b: '新' },
     { go: 'live', t: '开奖直播', c: 'tb', img: 'assets/gi/live.png?v=848', b: '今日' },
-    { go: 'prob', t: 'AI 推荐', c: 'td', img: 'assets/gi/ai.png?v=848', b: '10注' },
+    { go: 'prob', t: 'AI 推荐', c: 'td', img: 'assets/gi/ai.png?v=848', b: '20注' },
     { go: 'channel', t: '荐票频道', c: 'td', img: 'assets/gi/channel.png?v=1396', b: '多源' },
     { go: 'simpick', t: '模拟选号', c: 'tc', img: 'assets/gi/pick.png?v=848' },
     { go: 'shake', t: '模拟摇奖', c: 'te', img: 'assets/gi/shake.png?v=848' },
     { go: 'toolbox', t: '工具箱', c: 'tf', img: 'assets/gi/calc.png?v=848' },
     { go: 'tips', t: '经验技巧', c: 'tg', img: 'assets/gi/tips.png?v=848' },
     { go: 'charts', t: '走势图', c: 'ti', img: 'assets/gi/chart_or.png?v=848' },
-    { go: 'news', t: '情报资讯', c: 'tj', img: 'assets/gi/news.png?v=848' },
+    { go: 'news', t: '资讯动态', c: 'tj', img: 'assets/gi/news.png?v=848' },
     { go: 'member', t: '会员专区', c: 'th', img: 'assets/gi/vip.webp?v=848', b: '免广告' }
   ];
-
   // v1209：SVIP 暗金皮肤改用重绘的暗金浮雕图标（形状不变，只换配色）；其它皮肤仍走原彩色图
   var GI_GOLD = ['ai', 'calc', 'chart', 'chart_or', 'live', 'news', 'pick', 'shake', 'ticket', 'tips', 'vip'];
   var ASST_GOLD = ['diag', 'shrink', 'follow', 'dist', 'wheel', 'lab'];
@@ -477,7 +608,6 @@
     }
     return src;
   }
-
   // 首页宫格：名称 / 顺序 / 显隐 都读后台 config.nav.tiles，缺项或异常时回落默认表
   function tilesCfg() {
     var a = (CFG && CFG.nav && Array.isArray(CFG.nav.tiles)) ? CFG.nav.tiles : null;
@@ -498,7 +628,6 @@
     });
     return out.length ? out : TILES;
   }
-
   // 底栏 5 个名字：config.nav.tabs 覆盖，太长的不认（避免撑坏底栏）
   function paintNav() {
     var c = (CFG && CFG.nav && CFG.nav.tabs) || {};
@@ -512,7 +641,6 @@
       if (sp) sp.textContent = nm;
     }
   }
-
   var ASST = [
     { go: 'diag', t: '号码诊断', ic: 'search', img: 'assets/asst2/diag.png?v=853' },
     { go: 'shrink', t: '缩水过滤', ic: 'funnel', img: 'assets/asst2/shrink.png?v=853' },
@@ -520,16 +648,13 @@
     { go: 'distsel', t: '选号分布', ic: 'grid', img: 'assets/asst2/dist.png?v=853' },
     { go: 'wheel', t: '旋转矩阵', ic: 'cube', img: 'assets/asst2/wheel.png?v=853' }
   ];
-
   // 数据没加载完就点弹窗/深链时先记下来，等首屏画完再跳，避免被首页首渲染盖掉
   var BOOT_DONE = false, PENDING_GO = null;
   var GW_PASS = {};   // 本次会话已放行的图表；真正的每日额度仍由服务端按天记账
-
   function dayKey() {
     var dt = new Date();
     return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
   }
-
   // 免费图表每日额度：在期会员 / Lv3 起不限，Lv1 每天 3 张、Lv2 5 张（随「成长等级」页自动，接口异常时不挡人）。
   window.GW_ALLOW = function (k, cb) {
     var uid = '';
@@ -545,11 +670,9 @@
       cb(!!d.allow, d.msg || '', d);
     }).catch(function () { cb(true, ''); });
   };
-
   // 心跳等别的闭包要重绘时用这个（render 本身是私有的）
   window.RENDER = render;
   window.PNOTE = pushNote;
-
   window.GO = function (k) {
     var top = function () { window.scrollTo({ top: 0 }); };
     k = String(k || '');
@@ -558,19 +681,18 @@
     // 原生层不会随页面内容切换消失，晚一帧都能看到旧画面停在新页面上
     if (typeof tkCamLive !== 'undefined' && tkCamLive && k !== 'ticket') tkNCamStop();
     // v689 绕胆图 / 彩迷推荐：SVIP 黑金独享
-    var _myTier = Number(((window.GROW_INFO ? window.GROW_INFO() : null) || {}).vip || 0) || (vipActive() ? 1 : 0);
-    if ((k === 'dan' || k === 'star') && _myTier < 2) {
-      try { toast('这是 SVIP 黑金权益，先看下档位说明'); } catch (e) { }
+    var _myTier = myTier();
+    // 会员专属工具 / 图表：非会员不进去，先到会员页说明权益；SVIP 专属的会员也挡一下并提示升级
+    // 门槛全部按后台配置算：工具 / 图表清单优先，其余走权益清单
+    var _ct = cfgTierOf(k);
+    var _needTier = (_ct === null) ? memRightTier(k) : _ct;
+    if (_needTier && _myTier < _needTier) {
+      try { toast(_needTier >= 2 && _myTier >= 1 ? '这是 SVIP 专属权益，先看下档位说明' : '这是会员功能，先看下会员权益'); } catch (e) { }
       try { window.EV && window.EV('gate_block', k); } catch (e) { }
-      state.tab = 'tools'; state.tool = 'member'; state.toolTab = 'tool'; render(); top(); return;
-    }
-    // 会员专属工具：非会员不进去，先到会员页说明权益
-    if ((vipToolSet()[k] || chartVip(k)) && !vipActive()) {
-      try { toast('这是会员功能，先看下会员权益'); } catch (e) { }
       state.tab = 'tools'; state.tool = 'member'; render(); top(); return;
     }
     // 免费图表按成长等级算每日额度（同一张当天重复打开不重复扣）
-    if (CHART_LABEL[k] && !vipActive() && !chartVip(k) && !chartOff(k) && !GW_PASS[k]) {
+    if (CHART_LABEL[k] && _myTier < 1 && !chartTier(k) && !chartOff(k) && !GW_PASS[k]) {
       window.GW_ALLOW(k, function (allow, msg) {
         if (!allow) {
           try { window.EV && window.EV('gate_block', k); } catch (e) { }
@@ -586,6 +708,11 @@
     if (chartOff(k)) {
       try { toast('这个图表暂时关闭了'); } catch (e) { }
       state.tab = 'tools'; state.tool = ''; state.chart = ''; render(); top(); return;
+    }
+    // 后台关掉的工具：深链同样挡回工具箱
+    if (toolOff(k)) {
+      try { toast('这个工具暂时关闭了'); } catch (e) { }
+      state.tab = 'tools'; state.tool = ''; state.toolTab = 'tool'; render(); top(); return;
     }
     // 功能深链：draw:期号 → 直接打开那一期详情
     if (k.indexOf('draw:') === 0) {
@@ -665,7 +792,6 @@
     var btn = document.querySelector('.tab[data-tab="' + k + '"]');
     if (btn) btn.click();
   };
-
   // 开奖详情：从最新开奖卡片的 › 进入，或从开奖列表某期点进去
   window.OPEN_DRAW = function (code) {
     state.tab = 'draw'; state.detail = code; state.ddNav = false; state.ddTab = 'prize'; state.ddMore = false;
@@ -673,36 +799,24 @@
   };
   window.DD_TAB = function (t) { state.ddTab = t; render(); };
   window.DD_MORE = function () { state.ddMore = true; render(); };
-
   // 页面副标题（顶栏撤掉后，每个页签自己起一行小字）
   var WK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  function cnDate(iso) {
-    var p = String(iso || '').split('-');
-    if (p.length !== 3) return '';
-    var d = new Date(+p[0], +p[1] - 1, +p[2]);
-    return (+p[1]) + '月' + (+p[2]) + '日 ' + (isNaN(d.getTime()) ? '' : WK[d.getDay()]);
-  }
   function subLine(txt) {
     return '<div class="home-sub"><i></i>' + txt + '</div>';
   }
-
   function viewHome() {
     var m = D.meta, f = D.forecast, t = D.txt;
     var last = D.all[D.all.length - 1];
-
     var h = '';
-
     // v1058：按用户要求去掉首页顶部那行「● 当前最新一期：X月X日 · 第N期」小字。
     // 这行原本是撤掉顶栏后补的副标题，但期号/日期在下面开奖卡里本来就写得很清楚，
     // 属于重复信息，首页直接以开奖卡组开头更干净。subLine() 仍供其它视图复用。
-
     // 后台配的公告条（config.json → announce）
     if (CFG && CFG.announce && CFG.announce.on && CFG.announce.text) {
       h += '<div class="home-ann"' + (CFG.announce.go ? ' onclick="GO(\'' + CFG.announce.go + '\')"' : '') + '>' +
         '<span>' + CFG.announce.text + '</span>' +
         (CFG.announce.go ? '<i>›</i>' : '') + '</div>';
     }
-
     // 最新开奖横滑（左竖标签 + 卡组）
     h += '<div class="live">' +
       '<div class="live-lab"><img class="lab-ic" src="assets/lab_play_s.png" alt=""><span>最新<br>开奖</span></div>' +
@@ -710,7 +824,6 @@
       '<div class="live-more" onclick="GO(\'drawlist\')"><i class="lm-arr">》</i><span>更多开奖</span></div>' +
       '</div></div>' +
       '<div class="ldots" id="liveDots"><i class="on"></i><i></i><i></i></div>';
-
     // 功能宫格
     h += '<div class="fgrid">';
     tilesCfg().forEach(function (x) {
@@ -718,14 +831,12 @@
       var bd = tileBadge(x.go, x.b);
       h += '<button class="ftile" onclick="GO(\'' + x.go + '\')">' +
         (bd ? '<span class="fnew">' + bd + '</span>' : '') +
-        '<span class="tic ' + x.c + '">' + (x.img ? '<img class="gi" src="' + giSrc(x.img) + '" alt="">' : IC[x.ic]) + '</span>' +
+        '<span class="tic ' + x.c + (x.img ? ' has-gi' : '') + '">' + (x.img ? '<img class="gi" src="' + giSrc(x.img) + '" alt="">' : IC[x.ic]) + '</span>' +
         '<span>' + x.t + '</span></button>';
     });
     h += '</div>';
-
     // 宫格下方广告位（首屏之后的第一个停顿点）
     h += adBanner('homeBanner');
-
     // 快讯：斜标 + 滚动条（滚动最新资讯标题，点标题看站内正文）
     var tick = newsTicker(5);
     h += '<div class="nx2"><i class="nx3-bd"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.6 13.4h5.6L10.4 22l9-11.6h-5.8z"/></svg></i>' +
@@ -737,7 +848,6 @@
         return '<div class="nx2-it">' + t + '</div>';
       }).join('')) +
       '</div></div><span class="nx2-ar">›</span></div>';
-
     // 活动横幅（照参考双卡版式，内容为本应用自己的模块）
     h += '<div class="promo2">' +
       '<div class="pm-l" onclick="GO(\'news\')">' +
@@ -750,64 +860,56 @@
       '</div></div>' +
       '<div class="pm-r" onclick="GO(\'prob\')">' +
       '<img class="pm-rart" src="assets/promo/hero_r.jpg?v=509" alt="">' +
-      '<b class="pm-rt">本期<br>10 注</b>' +
-      '<span class="pm-tags">#模拟单 #十注</span>' +
+      '<b class="pm-rt">本期<br>20 注</b>' +
+      '<span class="pm-tags">#模拟单 #廿注</span>' +
       '<span class="pm-rbtn">查看</span>' +
       '</div></div>';
-
-
     // 倒计时
     h += '<div class="cd" id="cdBox"></div>';
-
     // 助选工具箱：黄丝带标题 + 五列图标网格
+    var tbTitle = uiLabel('toolboxTitle', '助选工具箱');
     h += '<div class="astb">' +
       '<div class="astb-hd">' +
-      '<span class="astb-tt"><img class="astb-lgo" src="' + giSrc('assets/asst2/lab.png?v=853') + '" alt=""><b>助</b><i>选</i>工具箱</span>' +
-      '<button class="astb-more" onclick="GO(\'tools\')">全部工具 ›</button></div>' +
-      '<div class="astb-grid">' + ASST.map(function (x) {
+      '<span class="astb-tt"><img class="astb-lgo" src="' + giSrc('assets/asst2/lab.png?v=853') + '" alt=""><b>' + uiEsc(tbTitle.slice(0, 1)) + '</b><i>' + uiEsc(tbTitle.slice(1, 2)) + '</i>' + uiEsc(tbTitle.slice(2)) + '</span>' +
+      '<button class="astb-more" onclick="GO(\'tools\')">' + uiEsc(uiLabel('toolboxMore', '全部工具')) + ' ›</button></div>' +
+      '<div class="astb-grid">' + ASST.filter(function (x) { return !toolOff(x.go); }).map(function (x) {
+        var tt = toolTitle(x.go) || x.t;
         return '<button class="astb-it" onclick="GO(\'' + x.go + '\')"><span class="astb-ic">' +
           (x.img ? '<img src="' + giSrc(x.img) + '" alt="">' : IC[x.ic]) + '</span>' +
-          '<span class="astb-tx">' + x.t + '</span></button>';
+          '<span class="astb-tx">' + tt + '</span></button>';
       }).join('') + '</div></div>';
-
-
     // 会员横幅：后台「广告位 · 首页会员条」配了图才出；未配图不再回落会员金条（首页已去掉该条）
     h += bandHome();
-
     // 资讯板块（要闻 / 数据 / 科普）——首页最下面
     h += '<div id="nxpSec" class="n2">' + viewNxp() + '</div>';
-
     h += '<div class="disclaim">数据来自本地开奖库（' + m.total + ' 期，' + m.first + '→' + m.last + '）。仅做开奖记录与历史统计展示，不含任何投注、代购或资金功能。</div>';
+    h += icpLine();   // v1918：工信部备案号（首页底部，链到 beian.miit.gov.cn）
     return h;
   }
-
   function weekOf(dstr) {
     var d = new Date(dstr + 'T00:00:00');
     if (isNaN(d.getTime())) return '';
     return '周' + ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
   }
-
   // 奖池/销量格式化：>=1亿用亿，否则用万
   function money(n) {
     if (!n) return '';
     if (n >= 1e8) return (n / 1e8).toFixed(2) + '亿';
     return Math.round(n / 1e4) + '万';
   }
-
   // 本期预测命中（数据快讯内容）
   function hitTicker() {
     var rv = D.review, out = [];
     if (!rv) return out;
     var f = D.forecast || {}, bc = f.blueCandidates || [];
     out.push('第 ' + rv.period + ' 期开奖 ' + rv.red.map(pad).join(' ') + ' ＋ ' + pad(rv.blue));
-    out.push(rv.period + ' 期 10 注命中：最好一注 ' + rv.bestRed + ' 红 · 平均每注 ' + (rv.avgRed || 0).toFixed(2) + ' 红');
+    out.push(rv.period + ' 期 ' + (rv.n || 20) + ' 注命中：最好一注 ' + rv.bestRed + ' 红 · 平均每注 ' + (rv.avgRed || 0).toFixed(2) + ' 红');
     (rv.notes || []).forEach(function (rs, k) {
       var c = rs.filter(function (x) { return rv.red.indexOf(x) >= 0; }).length;
       if (c) out.push('第 ' + (k + 1) + ' 注命中 ' + c + ' 红 · ' + rs.map(pad).join(' '));
     });
     return out;
   }
-
   // 资讯快讯：派奖 / 中奖稿优先，其次按日期倒序，不足 5 条用「更多资讯」补齐
   function newsTicker(n) {
     n = n || 5;
@@ -826,7 +928,6 @@
     var more = items.filter(function (x) { return x.cat === 'news'; }).sort(cmp);
     return hot.concat(more).slice(0, n);
   }
-
   // ------------------------------------------------ 广告位（data/ads.json 配，前端只按位置 key 渲染）
   // v584：广告图支持外链 —— https://、//、data: 原样使用；本地路径才补版本号
   function imgSrc(u, def) {
@@ -841,7 +942,6 @@
   // v728 从「我的」点进来的二级页，底栏亮「我的」（不再是首页）
   var MINE_SUB = { pts: 1, ptsd: 1, ticket: 1, shake: 1, coupon: 1, tklist: 1, msg: 1,
                    fav: 1, setting: 1, kf: 1, nick: 1, agree: 1, member: 1 };
-  var AD_MUTE_DAYS = 7;
   function adToday() {
     var d = new Date();
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -860,36 +960,26 @@
     if (!t && vipActive()) t = 1;
     return t;
   }
-  // v1178：会员专属工具 / 图表的门槛 —— 给图标右上角的小标用
-  //   VIP = 后台标了会员（图表 chartVip、工具 vipToolSet）
-  //   SVIP = 黑金独享（绕胆图 dan / 彩迷推荐 star，与 GO() 的拦截口径一致）
-  //   两者都命中时只标 VIP（门槛取低的那个，不让同一个图标冒两个标）
+  // 会员专属工具 / 图表的门槛 —— 给图标右上角的小标用；档位只读后台清单
   function toolTier(k) {
     k = String(k || '');
     if (!k) return '';
-    var isVip = !!(vipToolSet()[k] || chartVip(k));
-    var isSvip = (k === 'dan' || k === 'star');
-    if (isVip) return 'VIP';
-    if (isSvip) return 'SVIP';
+    // 门槛取高的那个：图表/权益清单里标了 SVIP 就标 SVIP，只标会员就标 VIP
+    var ct = cfgTierOf(k);
+    var need = (ct === null) ? memRightTier(k) : ct;
+    if (need >= 2) return 'SVIP';
+    if (need >= 1) return 'VIP';
     return '';
   }
   function tierTagOfAct(act) {
     var m = /(?:ACT|CH|GO)\('([^']+)'\)/.exec(String(act || ''));
     return m ? toolTier(m[1]) : '';
   }
-
   // 点 × 的记录：改成「本次打开不再显示」（会话级），重开页面就回来
   function adClosedThis(id) {
     try { return !!sessionStorage.getItem('ssq_adclosed_' + id); } catch (e) { return false; }
   }
   // 旧版 7 天静音记录解析（保留兼容，不再参与过滤）
-  function adClosedList() {
-    try {
-      var v = JSON.parse(localStorage.getItem(ADS_CLOSED_KEY) || '{}');
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
-      return v;
-    } catch (e) { return {}; }
-  }
   function adsAt(pos) {
     if (localStorage.getItem(ADS_OFF_KEY) === '1') return [];
     if (vipActive()) return [];
@@ -1038,7 +1128,6 @@
       '<span>' + (a.btn || '了解详情') + ' ›</span></div>' +
       '<em class="adend-tag">推广</em>' + adX(a) + '</div>';
   }
-
   // 开奖页：最新一期卡片与「近期开奖」之间的细横条
   function adMid(pos) {
     var xs = adsAt(pos);
@@ -1051,12 +1140,11 @@
       (a.img ? '<img class="admid-th" src="' + imgSrc(a.img) + '" alt="" loading="lazy">' : '') +
       adX(a) + '</div>';
   }
-
   // ------------------------------------------------ 弹窗广告（视觉组件，时机待定）
   // 每套弹窗一个主题：member 会员 / shake 摇奖 / diag 诊断
   var POP_ADS = {
     member: {
-      tag: '推广', t1: '一期 10 注', t2: '存下来慢慢复盘',
+      tag: '推广', t1: '一期 20 注', t2: '存下来慢慢复盘',
       s: '走势 · 遗漏 · 模拟单 · 诊断<br>一个页面看完，不用来回跳',
       cta: '进入会员专区', go: 'member', mark: '10',
       note: '模拟单仅供对照，不涉及投注与兑奖'
@@ -1080,13 +1168,12 @@
       note: '只做结构对照，不代表中奖概率'
     }
   };
-
   // ---- 弹窗广告：后台「模板 + 列表」模式（config.pops.list）
   // 每条自带 投放端(plat) / 触发(trigger) / 频道(page) / 频率(freq)，互不影响；
   // 同屏只弹一个；会员可跳过；条目 id 即存储键，所以同一条不会重复打扰
   var POP_ADS = {
     member: {
-      tag: '推广', t1: '一期 10 注', t2: '存下来慢慢复盘',
+      tag: '推广', t1: '一期 20 注', t2: '存下来慢慢复盘',
       s: '走势 · 遗漏 · 模拟单 · 诊断<br>一个页面看完，不用来回跳',
       cta: '进入会员专区', go: 'member', mark: '10',
       note: '模拟单仅供对照，不涉及投注与兑奖'
@@ -1116,7 +1203,6 @@
       note: '内容由站点编辑整理，仅供查阅'
     }
   };
-
   function popArt(k) {
     if (k === 'member') {
       return '<svg class="pop-ic" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round">' +
@@ -1139,7 +1225,6 @@
     return '<svg class="pop-ic" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round">' +
       '<rect x="10" y="12" width="28" height="24" rx="3"/><path d="M10 19h28M16 26h9M16 31h16" stroke-linecap="round"/></svg>';
   }
-
   // 当前设备属于哪一端：装到主屏幕算 app，手机/平板浏览器算 phone，其余算 pc
   function popPlat() {
     var app = false;
@@ -1148,7 +1233,6 @@
     var ua = navigator.userAgent || '';
     return /Android|iPhone|iPod|iPad|Mobile|HarmonyOS|Mobile Safari/i.test(ua) ? 'phone' : 'pc';
   }
-
   // 后台配置成列表；只有旧版 4 套（config.pops.ads）时自动兼容成 4 条
   function popList() {
     var p = (CFG && CFG.pops) || {};
@@ -1182,7 +1266,6 @@
     o.ip = (c && c.ip) || null;   // v635 人物贴层：{src, r, b, h, op}
     return o;
   }
-
   /* 整图卡上"真实按钮"：把烤在图里的按钮单独切出来，按同一坐标叠回去，
      这样按钮就是独立的 HTML 元素，可以自己发光、走光、按压 */
   /* v631：全部 24 张整图卡的胶囊都接上了光效。bbox 来源：
@@ -1269,7 +1352,6 @@
       '<img class="pic-cta-img" src="' + imgSrc(b.src) + '" alt="" style="left:-' + ix + '%;top:-' + iy +
       '%;width:' + iw + '%;height:' + ih + '%"></span>';
   }
-
   /* 弹窗曝光/点击埋点：进后台的「投放统计」，id 前缀 pop: 与老广告位区分开 */
   var POP_PREVIEW = /[?&]pop=/.test(location.search);
   var POP_CUR = '', POP_CLICKED = false;
@@ -1285,7 +1367,6 @@
       }
     } catch (e) { }
   }
-
   /* 弹窗打开期间：下一层完全不可滚动、不可用手势拖动（双保险） */
   var POP_LOCK_Y = 0, POP_SCROLL_BLOCKED = false;
   function popBlockScroll(e) {
@@ -1327,7 +1408,6 @@
     if (POP_LOCK_Y) window.scrollTo(0, POP_LOCK_Y);
     POP_LOCK_Y = 0;
   }
-
   window.POP_SHOW = function (id) {
     var c = popItem(id) || { id: id, style: id };
     var a = popMerge(c);
@@ -1362,7 +1442,7 @@
       '<div class="popc">' +
       '<span class="pop-mark">' + (a.mark || '›') + '</span>' +
       '<div class="pop-top"><em class="pop-tag">' + (a.tag || '推广') + '</em>' +
-      '<span class="pop-brand">小彩主 · 数据资讯</span></div>' +
+      '<span class="pop-brand">彩数网 · 数据资讯</span></div>' +
       (a.img ? '<div class="pop-adimg-w"><img class="pop-adimg" src="' + imgSrc(a.img) + '" alt=""></div>'
              : '<div class="pop-art">' + popArt(c.style) + '</div>') +
       '<div class="pop-tx"><b>' + a.t1 + '</b><b class="alt">' + a.t2 + '</b>' +
@@ -1381,9 +1461,11 @@
     if (!el) { popUnlock(); return; }
     if (POP_CUR && !POP_CLICKED) popStat(POP_CUR, 'close');   // 点 × / 点遮罩 / 被下一条顶掉都算关闭
     POP_CUR = '';
+    // v1182：先挂 closing 让卡收回去（popOut 180ms），再删节点
+    el.classList.add('closing');
     el.classList.remove('on');
     popUnlock();
-    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 180);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 200);
   };
   window.POP_CTA = function (id, e) {
     if (e && e.stopPropagation) e.stopPropagation();
@@ -1402,10 +1484,7 @@
       }
     } catch (err) { }
   };
-
   var POP_BOOTED = false, POP_LAST_TAB = '';
-  var POP_PAGES_OK = ['home', 'draw', 'rec', 'tools', 'mine', 'news', 'tips'];
-
   function popGet(id) {
     try { return localStorage.getItem('ssq_pop_' + id) || ''; } catch (e) { return ''; }
   }
@@ -1421,7 +1500,6 @@
   function popVip() {
     try { return (typeof vipActive === 'function') && vipActive(); } catch (e) { return false; }
   }
-
   // 频率：session 本次打开一次 / day 每天一次 / week 七天一次 / month 三十天一次 / always 每次都弹
   function popFreqOk(id, c) {
     if (popSession(id)) return false;
@@ -1431,7 +1509,6 @@
     if (f === 'month') return Date.now() - last >= 30 * 864e5;
     return true;
   }
-
   // 同一频道多条弹窗时的展示策略（config.pops.pick.mode）
   // queue 都弹（撞车就补弹一次）/ order 只弹排序最靠前那条 / random 随机一条 / rotate 按顺序轮流
   var POP_PICKED = {};
@@ -1467,7 +1544,6 @@
     POP_PICKED[page] = id;
     return id;
   }
-
   window.POP_TRY = function (id, noRetry) {
     var c = popItem(id);
     if (!c || c.on === false || c.trigger === 'off') return false;
@@ -1481,7 +1557,6 @@
     popSet(id); popSessionSet(id); POP_SHOW(id);
     return true;
   };
-
   // 开屏期间不弹（否则弹窗曝光记在开屏后面，用户没看见）；开屏关掉后再按 delay 计时
   function popByHomeDelay() {
     var t0 = Date.now();
@@ -1509,7 +1584,6 @@
       POP_TRY(id, true);
     }, 6000);
   }
-
   function popOnScroll() {
     if (state.tab !== 'home') return;
     var doc = document.documentElement;
@@ -1521,14 +1595,12 @@
       if (pct >= Math.min(95, Math.max(10, parseInt(c.scroll || 60, 10)))) POP_TRY(c.id);
     });
   }
-
   function popOnTab() {
     popList().forEach(function (c) {
       if (!c || c.on === false || c.trigger !== 'page') return;
       if ((c.page || 'home') === state.tab) POP_TRY(c.id);
     });
   }
-
   // 每次 render 都会走：首次接管时挂监听，之后只比对 tab 变化
   function popEngine() {
     if (!POP_BOOTED) {
@@ -1557,7 +1629,6 @@
     if (document.readyState === 'complete' || document.readyState === 'interactive') once();
     else window.addEventListener('load', once);
   })();
-
   // 深链：index.html?go=member / ?go=simpick / ?go=draw:2026137
   // 用途：电脑版弹窗、分享出去的短链可以直接落到某个模块或工具，而不是只能回首页
   (function () {
@@ -1569,7 +1640,6 @@
       if (document.querySelector('.tabbar') || n > 20) { clearInterval(t); run(); }
     }, 150);
   })();
-
   function startTicker() {
     if (tvTimer) { clearInterval(tvTimer); tvTimer = null; }
     var list = document.getElementById('tvList');
@@ -1600,14 +1670,81 @@
       }
     }, 2600);
   }
-
+  function asrIssue() {
+    return ASR && ASR.issue ? String(ASR.issue) : '';
+  }
+  function asrVisible() {
+    if (!ASR || !D || !D.meta || !asrIssue()) return false;
+    var st = ASR.status || '';
+    if (st !== 'partial' && st !== 'complete' && st !== 'confirmed' && st !== 'mismatch') return false;
+    if (Number(asrIssue()) <= Number(D.meta.last)) return false;
+    return true;
+  }
+  function asrDate() {
+    if (!ASR) return '';
+    if (ASR.date) return String(ASR.date);
+    if (LIVE && String(LIVE.next || '') === asrIssue()) return String(LIVE.nextDate || '');
+    return '';
+  }
+  function asrReds(a) {
+    a = a || ASR || {};
+    var list = (a.status === 'confirmed' ? (a.red_sorted || a.red_order) : a.red_order) || [];
+    return list.map(function (n) { return Number(n); }).filter(function (n) { return n >= 1 && n <= 33; });
+  }
+  function asrLine(a) {
+    var reds = asrReds(a), cnt = reds.length, blue = (a && a.blue !== null && a.blue !== undefined) ? Number(a.blue) : null;
+    if (a.status === 'mismatch') return '待复核 · 与最快源不一致，以官方为准';
+    if (cnt < 6) return '直播识别中 · 已识别 ' + cnt + '/6 红' + (blue === null ? ' · 蓝球待出' : ' · 蓝球已出');
+    return '直播识别中 · 6 红 + 蓝已出，正在等四源最快源';
+  }
+  function asrCard() {
+    var a = ASR, reds = asrReds(a), blue = (a.blue !== null && a.blue !== undefined) ? Number(a.blue) : null;
+    var date = asrDate(), md = date ? date.slice(5).replace('-', '/') : '';
+    var st = a.status || 'partial';
+    var cls = 'lcard latest asr' + (st === 'confirmed' ? ' confirmed' : '') + (st === 'mismatch' ? ' mismatch' : '');
+    var go = (st === 'confirmed' || a.complete) ? 'GO(\'draw\')' : 'GO(\'drawlist\')';
+    var ghosts = '';
+    for (var i = reds.length; i < 6; i++) ghosts += '<span class="ball sm ghost">--</span>';
+    var h = '<div class="' + cls + '" onclick="' + go + '">' +
+      '<div class="lh"><b>双色球</b><span class="lissue">' + asrIssue() + '期</span>' +
+      (md ? '<span class="ldate">' + md + ' ' + weekOf(date) + '</span>' : '') + '</div>' +
+      '<span class="lhr"></span>' +
+      '<div class="lballs">' + reds.map(function (n) { return ball(n, false, 'sm'); }).join('') + ghosts +
+      '<span class="sep"></span>' + (blue === null ? '<span class="ball blue sm ghost">?</span>' : ball(blue, true, 'sm')) +
+      '</div>';
+    if (st === 'confirmed') {
+      var sum = reds.reduce(function (x, y) { return x + y; }, 0), span = reds.length === 6 ? reds[5] - reds[0] : 0;
+      h += '<div class="lmeta">和值 <b>' + sum + '</b><span class="lvbar"></span>跨度 <b>' + span + '</b></div>';
+    } else {
+      h += '<div class="asr-line"><span class="asr-dot"></span>' + asrLine(a) + '</div>' +
+        '<div class="lmeta">官方直播 ASR<span class="lvbar"></span>' +
+        String(a.updated || '').slice(11, 19) + ' 更新</div>';
+    }
+    return h + '</div>';
+  }
+  function asrForDraw() {
+    if (!ASR || (ASR.status !== 'complete' && ASR.status !== 'confirmed')) return null;
+    var reds = asrReds(ASR), blue = (ASR.blue !== null && ASR.blue !== undefined) ? Number(ASR.blue) : null;
+    if (reds.length !== 6 || blue === null) return null;
+    return [asrIssue(), asrDate(), reds, blue];
+  }
+  function asrSig(a) {
+    if (!a) return '';
+    return [a.status, a.issue, a.red_count, a.blue, (a.red_order || []).join(','), (a.red_sorted || []).join(','),
+      (a.compare && a.compare.done ? 1 : 0)].join('|');
+  }
   function liveCards() {
-    var h = '';
-    D.all.slice(-3).reverse().forEach(function (d, i) {
+    var h = '', asrOn = asrVisible(), list = D.all.slice(-3).reverse();
+    if (asrOn) {
+      h += asrCard();
+      list = list.slice(0, 2);
+    }
+    list.forEach(function (d, i) {
       var reds = d[2], sum = reds.reduce(function (a, b) { return a + b; }, 0), span = reds[5] - reds[0];
       var md = d[1].slice(5).replace('-', '/');
       var pr = POOL[d[0]] && POOL[d[0]].pool;
-      h += '<div class="lcard' + (i === 0 ? ' latest' : '') + '" onclick="OPEN_DRAW(\'' + d[0] + '\')">' +
+      var cardCls = (!asrOn && i === 0) ? ' latest' : '';
+      h += '<div class="lcard' + cardCls + '" onclick="OPEN_DRAW(\'' + d[0] + '\')">' +
         '<div class="lh"><b>双色球</b><span class="lissue">' + d[0] + '期</span>' +
         '<span class="ldate">' + md + ' ' + weekOf(d[1]) + '</span>' +
         '<button class="lgo lvb" onclick="event.stopPropagation();LIVE.open(\'' + d[0] + '\',\'' + d[1] + '\')">' +
@@ -1625,18 +1762,6 @@
     });
     return h;
   }
-
-  function stripCard(d, latest) {
-    var reds = d[2], sum = reds.reduce(function (a, b) { return a + b; }, 0);
-    var span = reds[5] - reds[0];
-    return '<div class="scard' + (latest ? ' latest' : '') + '">' +
-      '<div class="sh"><b>双色球 ' + d[0] + '</b><span>' + (latest ? '<i class="dotr"></i>最新' : d[1].slice(5)) + '</span></div>' +
-      '<div class="sb">' + reds.map(function (n) { return ball(n, false, 'xs'); }).join('') +
-      ball(d[3], true, 'xs') + '</div>' +
-      '<div class="sm">和值 <b>' + sum + '</b> ｜ 跨度 <b>' + span + '</b> ｜ AC <b>' + acOf(reds) + '</b></div>' +
-      '</div>';
-  }
-
   // ------------------------------------------------ 我的
   // ------------------------------------------------ 开奖页
   // 单期卡片（参考第三方开奖列表：期号+回放 / 号码 / 一等奖·奖池）
@@ -1663,21 +1788,19 @@
     h += '</div>';
     return h;
   }
-  window.DC_TOP = function () {
-    var el = document.getElementById('dcTop');
-    if (el) el.scrollIntoView({ block: 'start' });
-  };
-
-  function viewDraw() {
-    var m = D.meta, last = D.all[D.all.length - 1];
-    var reds = last[2], sum = reds.reduce(function (a, b) { return a + b; }, 0), span = reds[5] - reds[0];
+    function viewDraw() {
+    var m = D.meta, last = D.all[D.all.length - 1], asrD = asrForDraw();
+    if (asrD) last = asrD;
+    var dt = last[1] || '', reds = last[2], sum = reds.reduce(function (a, b) { return a + b; }, 0), span = reds[5] - reds[0];
+    var asrNote = (asrD && ASR.status !== 'confirmed')
+      ? '<div class="asr-line" style="margin:8px 0 0"><span class="asr-dot"></span>' + asrLine(ASR) + '</div>' : '';
     var h = '';
     // 2026-11-29 去掉顶部这行「最新开奖 …期 · 21:15 开奖」：下面那张卡已经写全了期号与日期
     // 倒计时置顶
     h += '<div class="cd" id="cdBox" style="margin-top:2px"></div>';
     h += '<div class="hero" style="margin-top:0">' +
-      '<div class="hero-top"><div><div class="hero-issue">' + last[0] + '<span>期 · ' + last[1] + '</span></div></div>' +
-      '<button class="dd-rp hero-rp" onclick="event.stopPropagation();LIVE.open(\'' + last[0] + '\',\'' + last[1] + '\')">' +
+      '<div class="hero-top"><div><div class="hero-issue">' + last[0] + '<span>期 · ' + dt + '</span></div></div>' +
+      '<button class="dd-rp hero-rp" onclick="event.stopPropagation();LIVE.open(\'' + last[0] + '\',\'' + dt + '\')">' +
       replSvg() + '视频回放</button></div>' +
       '<div class="hero-balls">' + reds.map(function (n) { return ball(n, false, ''); }).join('') +
       '<span class="sep"></span>' + ball(last[3], true, '') + '</div>' +
@@ -1685,14 +1808,15 @@
       '<span>AC 值 <b>' + acOf(reds) + '</b></span>' +
       (POOL[last[0]] && POOL[last[0]].pool ? '<span>奖池 <b>' + money(POOL[last[0]].pool) + '</b></span>' : '') +
       (POOL[last[0]] && POOL[last[0]].sales ? '<span>销量 <b>' + money(POOL[last[0]].sales) + '</b></span>' : '') +
+      asrNote +
       '</div>' +
       // 快捷入口并进最新一期卡片（卡片内底部分隔行）
       '<div class="chips hero-chips">' +
-      '<button class="pill pill-hot" onclick="OPEN_DRAW(\'' + last[0] + '\')">本期详情</button>' +
+      '<button class="pill pill-hot" onclick="' + (asrD ? 'GO(\'draw\')' : 'OPEN_DRAW(\'' + last[0] + '\')') + '">本期详情</button>' +
       '<button class="pill" onclick="GO(\'trend\')">走势图</button>' +
       '<button class="pill" onclick="GO(\'miss\')">遗漏分布</button>' +
       '<button class="pill" onclick="GO(\'shape\')">形态分布</button>' +
-      '<button class="pill" onclick="GO(\'rec\')">本期 10 注</button></div>' +
+      '<button class="pill" onclick="GO(\'rec\')">本期 20 注</button></div>' +
       '</div>';
     h += adMid('drawTop');
     h += '<div class="sec-title sec-mid" id="dcTop">近期开奖</div>' +
@@ -1705,7 +1829,6 @@
     h += '<div class="disclaim">开奖数据来自本地库（' + m.total + ' 期）。每周二 / 四 / 日 21:15 开奖，以官方公告为准。</div>';
     return h;
   }
-
   // ------------------------------------------------ 开奖详情（结合两版官方详情截图）
   var DD_GRADES = [
     { t: 1, n: '一等奖', c: '中6+1' },
@@ -1715,15 +1838,12 @@
     { t: 5, n: '五等奖', c: '中4+0 / 3+1' },
     { t: 6, n: '六等奖', c: '中2+1 / 1+1 / 0+1' }
   ];
-
   function detailOf(code) {
     return (DETAIL.items && DETAIL.items[code]) || null;
   }
-
   function replSvg() {
     return '<span class="dd-rp-ic">↺</span>';
   }
-
   function viewDrawDetail(code) {
     // 从底部导航进来时，返回条指向「近 20 期」列表；从列表/首页点进来时退回上一页
     var backBar = state.ddNav
@@ -1744,9 +1864,7 @@
     var pool = (det && det.pool) || (POOL[code] && POOL[code].pool);
     var sales = (det && det.sales) || (POOL[code] && POOL[code].sales);
     var add2 = det && det.add2;
-
     var h = '<div class="backbar">' + backBar + '<span>开奖详情</span></div>';
-
     // ① 头部：期号 / 日期 / 回放 / 号码 / 奖池·销量 / 快捷按钮
     h += '<div class="dd-hero">' +
       '<div class="dd-hd"><span class="dd-iss">第 ' + code + ' 期</span>' +
@@ -1770,7 +1888,6 @@
       '<button class="dd-b" onclick="GO(\'drawlist\')">往期开奖</button>' +
       '<button class="dd-b" onclick="GO(\'prob\')">AI 预测</button>' +
       '</div></div>';
-
     // ② 预测命中快讯
     var quick = '';
     if (D.review && D.review.period === code) {
@@ -1779,8 +1896,7 @@
       quick = '该期预测命中未存档，仅展示官方开奖与奖金明细';
     }
     h += '<div class="dd-quick"><span class="dd-quick-lab">预测快讯</span><span class="dd-quick-tx">' + quick + '</span></div>';
-    h += '<div class="dd-note">- 开奖数据仅供参考，请以官方数据为准 -</div>';
-
+    h += '<div class="dd-note">' + uiEsc(uiLabel('drawNote', '- 开奖数据仅供参考，请以官方数据为准 -')) + '</div>';
     // ③ 奖金明细 / 中奖新闻
     var gmap = {};
     ((det && det.grades) || []).forEach(function (g) { gmap[g.t] = g; });
@@ -1789,13 +1905,11 @@
       return { n: G.n, c: G.c, cnt: g ? g.n : null, m: g ? g.m : null, spec: false };
     });
     if (det && det.z2add) rows.splice(2, 0, { n: '二等奖特别奖', c: '中6+0', cnt: det.z2add, m: det.m2add, spec: true });
-
     h += '<div class="dd-card">' +
       '<div class="dd-tabs">' +
-      '<button class="' + (state.ddTab === 'prize' ? 'on' : '') + '" onclick="DD_TAB(\'prize\')">奖金明细</button>' +
-      '<button class="' + (state.ddTab === 'news' ? 'on' : '') + '" onclick="DD_TAB(\'news\')">中奖新闻</button>' +
+      '<button class="' + (state.ddTab === 'prize' ? 'on' : '') + '" onclick="DD_TAB(\'prize\')">' + uiEsc(uiLabel('drawTabPrize', '奖金明细')) + '</button>' +
+      '<button class="' + (state.ddTab === 'news' ? 'on' : '') + '" onclick="DD_TAB(\'news\')">' + uiEsc(uiLabel('drawTabNews', '中奖新闻')) + '</button>' +
       '</div>';
-
     if (state.ddTab === 'prize') {
       var show = state.ddMore ? rows : rows.slice(0, 3);
       if (!det) {
@@ -1839,10 +1953,8 @@
       h += '<div class="dd-src">数据来自中国福彩网官方开奖接口（奖金明细、销量、奖池、派奖）。</div>';
     }
     h += '</div>';
-
     // ④ 奖金卡下方的次选广告位（drawBottom，默认关闭，后台打开即生效）
     h += adBanner('drawBottom');
-
     // ⑤ 助选工具
     h += '<div class="dd-asst"><div class="dd-asst-hd"><b>助选工具</b>' +
       '<button class="dd-asst-more" onclick="GO(\'tools\')">详解模式</button></div>' +
@@ -1853,11 +1965,9 @@
       '<button onclick="GO(\'distsel\')">' + IC.grid + '<span>选号分布</span></button>' +
       '</div>' +
       '<button class="dd-asst-all" onclick="GO(\'tools\')">查看更多工具 <i>›</i></button></div>';
-
     h += '<div class="disclaim">第 ' + code + ' 期 · 每周二 / 四 / 日 21:15 开奖。奖金明细来自中国福彩网官方接口，以官方公告为准。</div>';
     return h;
   }
-
   // ------------------------------------------------ 图表工具页
   // v1171：返回胶囊上的页名跟「真实来路」走。BACK() 是退回上一页，写死「图表工具」会骗人
   //         —— 从首页点图标进来时，写「图表工具」但实际退回首页。
@@ -1865,7 +1975,7 @@
     ticket: '拍票查奖', trend: '走势图', quick: '快速查奖', pts: '我的积分', ptsd: '积分明细',
     nick: '修改昵称', kf: '专属客服', coupon: '免单券包', dan: '绕胆图', star: '彩迷推荐',
     agree: '协议与条款', member: '会员', live: '开奖直播', simpick: '模拟选号', calc: '奖金计算',
-    news: '情报资讯', halo: '幻圆九转连环图', msq: '四阶完美幻方图', tips: '经验技巧',
+    news: '资讯动态', halo: '幻圆九转连环图', msq: '四阶完美幻方图', tips: '经验技巧',
     diag: '号码诊断', shrink: '缩水过滤', follow: '历史跟随', distsel: '选号分布',
     wheel: '旋转矩阵', tklist: '互动记录', chart: '图表', digit: '数字选号', shake: '模拟摇奖'
   };
@@ -1905,36 +2015,6 @@
       '<button class="backbtn" data-bk="' + (from || '首页') + '" onclick="BACK()">&lt; ' + backName(from || '首页') + '</button>';
     return '<div class="backbar' + (from === false ? ' nobtn' : '') + '">' + btn + '<span>' + title + '</span>' + (right || '') + '</div>';
   }
-
-  var CHARTS = {
-    wx: '五行走势',
-    sum: '和值走势',
-    span: '跨度走势',
-    '012': '三路组合',
-    cons: '连号走势',
-    tail: '尾数分布',
-    head: '红球头尾',
-    sumtail: '和尾走势',
-    bluetail: '蓝球尾数',
-    redfreq: '红球号码',
-    hot: '冷热热点',
-    // v1403：走势图目录对齐
-    big: '大小走势',
-    odd: '奇偶走势',
-    prime: '红球质合',
-    road: '红 012 路',
-    zone: '区间走势',
-    ac: 'AC 值走势',
-    repeat: '重号走势',
-    week: '开奖日走势',
-    bmiss: '蓝球遗漏',
-    summiss: '和值遗漏',
-    dxmiss: '大小比遗漏',
-    jomiss: '奇偶比遗漏',
-    kdmiss: '跨度遗漏',
-    zhmiss: '质合比遗漏'
-  };
-
   // 逐期聚合：fn 返回一个 key 或 key 数组
   function aggDraw(fn) {
     var o = {};
@@ -1948,7 +2028,6 @@
     });
     return o;
   }
-
   function bars(o, opt) {
     opt = opt || {};
     var keys = Object.keys(o);
@@ -1966,11 +2045,9 @@
     });
     return h;
   }
-
   function chartBody(k) {
     var st = D.stats, total = st.total;
     var h = '';
-
     if (k === 'hot') {
       var hN = Math.min(10, D.all.length), hW = D.all.slice(-hN);
       var hRf = {}, hBf = {};
@@ -1991,7 +2068,6 @@
       }
       h += '</div><div class="legend"><span>热号只是近 ' + hN + ' 期出现多，不代表下一期更可能出</span><span>最多 ' +
         hMx + ' 次 · 最少 ' + (hMn === 999 ? 0 : hMn) + ' 次</span></div>';
-
       var hSeen = {}, hLast = D.all.length - 1;
       D.all.forEach(function (d, di) { d[2].forEach(function (n) { hSeen[n] = di; }); });
       var hOm = [];
@@ -2005,7 +2081,6 @@
           '<div class="bar-track"><div class="bar-fill gray" style="width:' + hp.toFixed(1) + '%"></div></div>' +
           '<span class="bar-v">' + o.m + ' 期</span></div>';
       });
-
       h += '<div class="hint" style="margin:14px 0 8px">近 ' + hN + ' 期蓝球（16 个号）</div>';
       var hBmx = 0;
       for (var hb = 1; hb <= 16; hb++) if ((hBf[hb] || 0) > hBmx) hBmx = hBf[hb];
@@ -2019,7 +2094,6 @@
       h += '</div>';
       return h;
     }
-
     if (k === 'redfreq') {
       var rf = aggDraw(function (d) { return d[2]; });
       var mx = 0, mn = 1e9;
@@ -2034,7 +2108,6 @@
       h += '</div><div class="legend"><span>颜色越深 = 全部历史里出现越多</span><span>最多 ' + mx + ' 次 · 最少 ' + mn + ' 次</span></div>';
       return h;
     }
-
     if (k === 'head') {
       var head = aggDraw(function (d) { return d[2][0]; });
       var tail = aggDraw(function (d) { return d[2][5]; });
@@ -2060,7 +2133,6 @@
       });
       return h;
     }
-
     var o, opt;
     if (k === 'sum') {
       o = st.sumHist;
@@ -2089,10 +2161,8 @@
     else if (k === 'sumtail') { o = aggDraw(function (d) { return d[2].reduce(function (a, b) { return a + b; }, 0) % 10; }); opt = { lw: 40 }; }
     else if (k === 'bluetail') { o = aggDraw(function (d) { return d[3] % 10; }); opt = { lw: 40 }; }
     else { return '<div class="hint">暂无该图表</div>'; }
-
     return bars(o, opt);
   }
-
   var CHART_DESC = {
     sum: '左边是开奖号码和和值，右边三块：和值区间分布（12 档）、和值形态（奇 / 偶 / 振幅）、和尾分布（0–9）。格内数字是遗漏期数。',
     span: '左边是开奖号码和跨度，中间把跨度 05–32 逐值排开（格内是遗漏期数），右边是跨度形态（奇 / 偶、大 / 小、质 / 合）与振幅。',
@@ -2116,7 +2186,6 @@
     road: '左边是开奖号码，中间把 33 个红球按 0 / 1 / 2 路（除以 3 的余数）排开，格子里的数字是遗漏期数；右边是当期 012 路比、奇偶比、和值、跨度、AC 值。',
     prime: '左边是开奖号码，中间把红球分成质数区（01 02 03 05 07 11 / 13 17 19 23 29 31）和合数区（04–18 / 20–33）四段排开，格子里的数字是遗漏期数。'
   };
-
   // 图表结论预览：一句免费、一句会员；全部是历史统计回看，不做预测
   function _ckAvg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 0; }
   function _ckRange(a) { var lo = Math.min.apply(null, a), hi = Math.max.apply(null, a); return [lo, hi]; }
@@ -2146,7 +2215,6 @@
     var tot = arr.length * 6;
     return tag + sp.cols.map(function (col, i2) { return col.t + ' ' + Math.round(c[i2] / tot * 100) + '%'; }).join('、') + '。';
   }
-
   function chartInsight(k) {
     var A = (D && D.all) || [], N = Math.min(20, A.length), M = Math.min(100, A.length);
     if (N < 5) return null;
@@ -2352,7 +2420,6 @@
     }
     return out;
   }
-
   function chartView(k) {
     var t = chartTitle(k);
     // v1403：新增的分类/数值走势表走新引擎；老图表前面补一段逐期数值，让它更像「走势」而不只是分布
@@ -2378,7 +2445,6 @@
     h += '<div class="disclaim">全部为历史开奖的统计回看，与下一期开奖无关，也不构成任何投注建议。</div>';
     return h;
   }
-
   /* ================= v1403：走势图目录对齐 —— 分类走势 / 数值走势 / 遗漏细分 ================= */
   // 走势图的横表用 flex 行拼：手机窄屏下不会被表格列宽撑出横向滚动
   function ctHead(lh, cols) {
@@ -2389,7 +2455,6 @@
     return '<div class="ct-r' + (alt ? ' alt' : '') + '"><span class="ct-lh">' + lh + '</span>' + cells + '</div>';
   }
   function ctCell(v, cls) { return '<b class="' + (cls || '') + '">' + v + '</b>'; }
-
   var PRIME33 = { 2: 1, 3: 1, 5: 1, 7: 1, 11: 1, 13: 1, 17: 1, 19: 1, 23: 1, 29: 1, 31: 1 };
   var CAT_SPEC = {
     big: {
@@ -2422,7 +2487,6 @@
     }
   };
   var NEW_CHART = { big: 1, odd: 1, prime: 1, road: 1, zone: 1, ac: 1, span: 1, tail: 1, miss: 1, repeat: 1, week: 1, bmiss: 1, summiss: 1, sum: 1, sumtail: 1, head: 1, bluetail: 1, wx: 1, dxmiss: 1, jomiss: 1, kdmiss: 1, zhmiss: 1 };
-
   function dSum(d) { var s = 0; for (var i = 0; i < d[2].length; i++) s += d[2][i]; return s; }
   function dSpan(d) { return Math.max.apply(null, d[2]) - Math.min.apply(null, d[2]); }
   function dAC(d) {
@@ -2431,7 +2495,6 @@
     return Math.max(0, Object.keys(dif).length - (r.length - 1));
   }
   function dCons(d) { var c = 0; for (var i = 1; i < d[2].length; i++) if (d[2][i] - d[2][i - 1] === 1) c++; return c; }
-
   var REP_MAP = null;
   function repMap() {
     if (REP_MAP) return REP_MAP;
@@ -2443,7 +2506,6 @@
     }
     return REP_MAP;
   }
-
   var SERIES = {
     sum: function (d) { return dSum(d); },
     span: function (d) { return dSpan(d); },
@@ -2462,7 +2524,6 @@
       return '<i>' + SPK.charAt(i) + '</i>';
     }).join('');
   }
-
   // 逐期数值表：老图表（和值 / 跨度 / 和尾 / 连号 / 重号 / AC）前面补一段「走势」，后面照旧给分布
   function seriesTable(k) {
     var f = SERIES[k];
@@ -2472,8 +2533,8 @@
     var vals = allRows.map(f);
     var h = '<div class="hint" style="margin-bottom:6px">逐期' + SERIES_T[k] + '（最近 ' + total + ' 期）</div>' +
       '<div class="gridwrap">' + ctHead('期号', [SERIES_T[k], '近 10 均']);
-    allRows.slice().reverse().forEach(function (d, ri) {
-      var i = total - 1 - ri, v = vals[i];
+    tbIdx(total).forEach(function (i, ri) {
+      var d = allRows[i], v = vals[i];
       var seg = vals.slice(Math.max(0, i - 9), i + 1);
       var avg = seg.reduce(function (x, y) { return x + y; }, 0) / seg.length;
       h += ctRow(d[0], ctCell(v, 'v') + ctCell(Math.round(avg * 10) / 10, 'v dim2'), ri % 2 === 1);
@@ -2485,7 +2546,6 @@
       '<div class="spark">' + sparkRow(last) + '</div>';
     return h;
   }
-
   // 分类走势表：每行一期，每列一个分类，格子是当期该分类的个数，末行给当前遗漏
   function catTrend(k) {
     var sp = CAT_SPEC[k];
@@ -2508,8 +2568,8 @@
     }
     var h = '<div class="hint" style="margin-bottom:8px">' + sp.hint + '（近 ' + total + ' 期）</div>' +
       '<div class="gridwrap">' + ctHead('期号', cols.map(function (c) { return c.t; }));
-    rows.slice().reverse().forEach(function (d, ri) {
-      var line = cnt[total - 1 - ri], cells = '';
+    tbIdx(total).forEach(function (di, ri) {
+      var d = rows[di], line = cnt[di], cells = '';
       for (var q = 0; q < n; q++) cells += ctCell(line[q] || '·', line[q] ? 'on' : 'off');
       h += ctRow(d[0], cells, ri % 2 === 1);
     });
@@ -2522,7 +2582,6 @@
     h += '<div class="legend"><span>每期 6 个红球，按分类统计个数</span><span>红球长期按号码个数比例分配</span></div>';
     return h;
   }
-
   // 重号走势：与上一期红球重复的号码
   function repeatBody() {
     var map = repMap(), rows = trendRows().slice(-60);
@@ -2533,8 +2592,8 @@
     for (i = D.all.length - 1; i >= 1; i--) { if ((map[D.all[i][0]] || []).length > 0) break; noRep++; }
     var h = '<div class="hint" style="margin-bottom:8px">与上一期红球重复的号码（近 ' + rows.length + ' 期）</div>' +
       '<div class="gridwrap">' + ctHead('期号', ['个数', '重号']);
-    rows.slice().reverse().forEach(function (d, ri) {
-      var same = map[d[0]] || [];
+    tbIdx(rows.length).forEach(function (di, ri) {
+      var d = rows[di], same = map[d[0]] || [];
       h += ctRow(d[0], ctCell(same.length, 'v') +
         ctCell(same.length ? same.map(function (n) { return pad(n); }).join(' ') : '—', 'v num'), ri % 2 === 1);
     });
@@ -2544,14 +2603,12 @@
     h += '<div class="legend"><span>当前已连续 ' + noRep + ' 期没有重号</span><span>号码是否重出只是历史记录</span></div>';
     return h;
   }
-
   function acBody() {
     var ac = (D.stats && D.stats.acHist) || {};
     return seriesTable('ac') +
       '<div class="sec-title" style="margin:14px 0 8px">AC 值分布</div>' + bars(ac, {}) +
       '<div class="legend"><span>AC = 6 个号两两差值种类数 − 5</span><span>6–9 为历史高频区</span></div>';
   }
-
   // 开奖日走势：按开奖日期筛出周二 / 周四 / 周日，再套红球走势表
   var WD_T = { 0: '周日', 2: '周二', 4: '周四' };
   function wdOf(d) {
@@ -2593,52 +2650,6 @@
     }
     state.missN = n; render();
   };
-
-  function blueMissBody() {
-    var bs = (D.stats && D.stats.bmiss) || { cur: [], avg: [], max: [], cnt: [] };
-    var mx = Math.max.apply(null, bs.cur);
-    var h = '<div class="card-h"><h3>蓝球当前遗漏</h3><span class="sub">最深 ' + mx + ' 期</span></div><div class="heat" style="grid-template-columns:repeat(4,1fr)">';
-    for (var j = 0; j < 16; j++) {
-      var c = bs.cur[j] || 0, a = mx ? Math.min(.6, .04 + c / mx * .52) : .1;
-      h += '<div class="hc" style="background:rgba(47,111,237,' + a.toFixed(3) + ');border-color:rgba(47,111,237,' + (a * .8).toFixed(3) + ')' + (a > .26 ? ';color:#fff' : '') + '">' +
-        '<b>' + pad(j + 1) + '</b><s>遗漏 ' + c + '</s></div>';
-    }
-    h += '</div>';
-    h += '<div class="sec-title" style="margin:16px 0 8px">蓝球遗漏明细</div>' +
-      '<div class="gridwrap">' + ctHead('号码', ['当前', '平均', '最大', '次数']);
-    for (var k = 0; k < 16; k++) {
-      h += ctRow(pad(k + 1),
-        ctCell(bs.cur[k] || 0, 'v' + ((bs.cur[k] || 0) > 12 ? ' hot' : '')) +
-        ctCell(bs.avg[k] || 0, 'v dim2') + ctCell(bs.max[k] || 0, 'v dim2') + ctCell(bs.cnt[k] || 0, 'v dim2'),
-        k % 2 === 1);
-    }
-    h += '</div><div class="legend"><span>色越深 = 当前遗漏越长</span><span>遗漏长不等于“该出了”</span></div>';
-    return h;
-  }
-
-  function sumMissBody() {
-    // 与「和值走势」同口径：按 10 一档，某档的遗漏 = 距离该档内任一和值开出过了多少期
-    var hist = (D.stats && D.stats.sumHist) || {};
-    var seen = {}, cnt = 0, i;
-    for (i = D.all.length - 1; i >= 0; i--) {
-      var b = Math.floor(dSum(D.all[i]) / 10) * 10;
-      if (seen[b] === undefined) seen[b] = cnt;
-      cnt++;
-    }
-    var keys = Object.keys(hist).map(Number).filter(function (k) { return hist[k] >= 8; }).sort(function (a, b2) { return a - b2; });
-    var mx = 0;
-    keys.forEach(function (k) { var m = seen[k] === undefined ? D.all.length : seen[k]; if (m > mx) mx = m; });
-    var h = '<div class="hint" style="margin-bottom:8px">按 10 一档，看每一档距离上次开出过了多少期（共 ' + keys.length + ' 档）</div>';
-    keys.forEach(function (k) {
-      var m = seen[k] === undefined ? D.all.length : seen[k], w = mx ? m / mx * 100 : 0;
-      h += '<div class="bar-row"><span class="bar-l" style="width:60px;min-width:60px;white-space:nowrap">' + k + '–' + (k + 9) + '</span>' +
-        '<div class="bar-track"><div class="bar-fill' + (m === 0 ? ' blue' : (m >= 60 ? '' : ' gray')) + '" style="width:' + Math.max(2, w).toFixed(1) + '%"></div></div>' +
-        '<span class="bar-v">' + (m ? m + ' 期' : '刚出') + '</span></div>';
-    });
-    h += '<div class="legend"><span>红色 = 遗漏 ≥ 60 期</span><span>蓝色 = 最新一期就落在这档</span><span>和值 21–183，中段最常见</span></div>';
-    return h;
-  }
-
   function newChartBody(k) {
     if (k === 'sum') return sumTrend();
     if (k === 'sumtail') return tailTrend();
@@ -2662,21 +2673,13 @@
     if (k === 'repeat') return repeatBody();
     if (k === 'ac') return acBody();
     if (k === 'week') return weekBody();
-
-
     return '';
   }
-
-  function tCell(label, act, data) {
-    return '<button class="tcell" onclick="' + act + '">' + label + '</button>';
-  }
-
   var DIGIT_KIND = {
     birthday: { t: '生日号', ph: '例：19900312', tip: '把生日里的数字串当输入（年月日或月日都行）' },
     anniv: { t: '纪念日号', ph: '例：0512 或 20190618', tip: '纪念日、结婚日、见面的那天都行' },
     phone: { t: '手机号', ph: '例：13800001234', tip: '用手机号后 8–11 位数字' }
   };
-
   // 同一串数字 → 固定一注（哈希做种子，纯玩法）
   function hashNote(str) {
     var digits = String(str).replace(/\D/g, '');
@@ -2699,7 +2702,6 @@
     var blue = 1 + Math.floor(rnd() * 16);
     return { reds: reds, blue: blue, digits: digits };
   }
-
   function viewDigit(kind) {
     var k = DIGIT_KIND[kind] || DIGIT_KIND.birthday;
     var h = '<div class="card"><div class="card-h"><h3>' + k.t + '</h3><span class="sub">同一串数字 → 同一注</span></div>' +
@@ -2719,7 +2721,6 @@
     h += '<div class="disclaim">同一串数字永远对应同一注，方便反复对照；换个数字就是另一注。开奖是独立随机事件，这类组合不改变任何概率。</div>';
     return h;
   }
-
   window.GEN = function () {
     var el = document.getElementById('dInput');
     var raw = el ? el.value : '';
@@ -2737,11 +2738,11 @@
     render();
     toast('已填入诊断');
   };
-
   window.CH = function (k) {
     if (chartOff(k)) { toast('这个图表暂时关闭了'); return; }
-    if (chartVip(k) && !vipActive()) {
-      toast('这是会员功能，先看下会员权益');
+    var ct = chartTier(k);
+    if (ct && myTier() < ct) {
+      toast(ct >= 2 && myTier() >= 1 ? '这是 SVIP 专属图表，先看下档位说明' : '这是会员功能，先看下会员权益');
       state.tab = 'tools'; state.tool = 'member'; render(); window.scrollTo({ top: 0 });
       return;
     }
@@ -2769,7 +2770,6 @@
     }
     GO(k);
   };
-
   // ------------------------------------------------ 拍票查奖（本机核对，只算中奖情况，不含兑奖）
   var TK_KEY = 'ssq_ticket_v1';
   // v1171：iOS 壳里拍照与识别都交给原生（系统相机 + Vision），网页这套 Tesseract 只做兜底。
@@ -2797,7 +2797,6 @@
   var TK_RECS = null;
   var TK_LV = ['', '一等奖', '二等奖', '三等奖', '四等奖', '五等奖', '六等奖'];
   var TK_STD = { 3: 3000, 4: 200, 5: 10, 6: 5 };
-
   function tkRecords() {
     if (TK_RECS) return TK_RECS;
     try { TK_RECS = JSON.parse(localStorage.getItem(TK_KEY) || '[]') || []; } catch (e) { TK_RECS = []; }
@@ -2828,7 +2827,6 @@
     h += '</select></div>';
     return h;
   }
-
   // 双色球固定奖级判定：6+1 / 6+0 / 5+1 / 5+0·4+1 / 4+0·3+1 / 蓝球
   function tkPrize(r, b) {
     if (r === 6 && b) return 1;
@@ -2839,15 +2837,6 @@
     if (b && r <= 2) return 6;
     return 0;
   }
-  function tkMoneyText(code, lv) {
-    var det = detailOf(code);
-    if (det && det.grades) {
-      for (var i = 0; i < det.grades.length; i++) {
-        if (det.grades[i].t === lv) return comma(det.grades[i].m) + ' 元';
-      }
-    }
-    return TK_STD[lv] ? comma(TK_STD[lv]) + ' 元' : '浮动';
-  }
   function tkMoneyNum(code, lv) {
     var det = detailOf(code);
     if (det && det.grades) {
@@ -2855,7 +2844,6 @@
     }
     return TK_STD[lv] || 0;
   }
-
   // 蓝球兼容单值/数组（复式）
   function tkBs(w) {
     if (Array.isArray(w.b)) return w.b.slice().sort(function (a, b) { return a - b; });
@@ -2895,13 +2883,11 @@
       blues.forEach(function (bl) { cb(full, bl); });
     });
   }
-
   // 号码后面的倍数小标：票上写几倍就是几倍，1 倍也显示（不再靠文字里夹「×2 倍」）
   function tkMultTag(r) {
     var m = (r && r.m) ? r.m : 1;
     return '<i class="tk-mbadge' + (m > 1 ? ' on' : '') + '">' + m + ' 倍</i>';
   }
-
   // 一注/一复式的奖级小字
   function tkWayLabel(r) {
     if (!r || !r.combos) return '<i class="tk-lvt">—</i>';
@@ -2917,7 +2903,6 @@
     if (r.win) return '<i class="tk-lvt win">' + TK_LV[r.best] + ' · ' + comma(r.money) + ' 元</i>';
     return '<i class="tk-lvt">未中奖</i>';
   }
-
   function tkRows() {
     var code = tkIssueCode(), draw = tkPickDraw(code);
     var rows = [], total = 0, win = 0, bets = 0, maxM = 1, lvN = {};
@@ -2948,7 +2933,6 @@
     return { code: code, draw: draw, rows: rows, total: total, win: win, n: bets, ways: state.tkWays.length, maxM: maxM, lvN: lvN,
       float: rows.some(function (r) { return r.best === 1 || r.best === 2; }) };
   }
-
   function tkCompress(file, max, q, cb) {
     var fr = new FileReader();
     fr.onload = function () {
@@ -2966,7 +2950,6 @@
     };
     fr.readAsDataURL(file);
   }
-
   window.TK_PICK = function () {
     // v1171：壳里直接从系统相册选，选完由原生识别回填
     var h = nativeOcr();
@@ -2979,15 +2962,26 @@
     if (!f) return;
     state.tkOcr = null; state.tkOcrLines = []; state.tkOcrRaw = []; state.tkWinPop = 0;
     state.tkNative = 0;   // 网页选的图，壳里没有原图，重识别走 Tesseract
-    // 显示用：1000px 轻压缩；识别用：1600px 高质量（小字才认得出）
+    state.tkPre = null;
+    // 显示用：1000px 轻压缩；识别/预检用：1600px 高质量（小字才认得出）
     tkCamStop();
-    tkCompress(f, 1600, 0.88, function (hi) { state.tkPhotoHi = hi; });
-    tkCompress(f, 1000, 0.62, function (url) { state.tkPhoto = url; render(); toast('票面已存到本机'); tkAutoOcr(); });
+    var hiReady = 0, loReady = 0;
+    function afterBoth() {
+      if (!hiReady || !loReady) return;
+      render(); tkPreStart();
+    }
+    tkCompress(f, 1600, 0.88, function (hi) { state.tkPhotoHi = hi; hiReady = 1; afterBoth(); });
+    tkCompress(f, 1000, 0.62, function (url) {
+      state.tkPhoto = url; loReady = 1;
+      if (hiReady) toast('票面已存到本机');
+      afterBoth();
+    });
     input.value = '';
   };
   window.TK_PHOTOCLR = function () {
     state.tkPhoto = ''; state.tkPhotoHi = ''; state.tkOcr = null;
     state.tkOcrLines = []; state.tkOcrRaw = []; state.tkAuto = 0; state.tkWinPop = 0;
+    state.tkPre = null;
     state.tkNative = 0;
     render();
     state.tkCamOff = 0; setTimeout(tkCamAuto, 220);
@@ -2997,11 +2991,286 @@
     window.TK_PHOTOCLR();
     setTimeout(function () { if (nativeCam() && !state.tkPhoto) tkNCamBoot(0); }, 260);
   };
+  /* ---------- v1180：拍票预检（纯本机，不上传图） ----------
+     只拦“肯定读不了”的图：解码失败、太小、几乎全黑/全白、找不到票面。
+     模糊 / 反光 / 倾斜只给软提醒，用户点「仍要识别」仍可进 OCR。 */
+  var TK_PRE_DEF = {
+    enabled: true,
+    minTicketPx: 900,
+    blurWarn: 70,
+    blurHard: 40,
+    lumaMin: 35,
+    lumaMax: 235,
+    glareRatio: 8,
+    maxTilt: 8,
+    typeRelax: 15,
+    configVersion: ''
+  };
+  function tkPreNum(v, d) {
+    var n = parseFloat(v);
+    return isFinite(n) ? n : d;
+  }
+  function tkPreCfg() {
+    var p = (typeof CFG !== 'undefined' && CFG && CFG.ticketPre) || {};
+    var c = {
+      enabled: !(p.on === false || p.on === 0 || p.on === '0' || p.on === 'false'),
+      minTicketPx: tkPreNum(p.minPx, TK_PRE_DEF.minTicketPx),
+      blurWarn: tkPreNum(p.blurWarn, TK_PRE_DEF.blurWarn),
+      blurHard: tkPreNum(p.blurHard, TK_PRE_DEF.blurHard),
+      lumaMin: tkPreNum(p.lumaMin, TK_PRE_DEF.lumaMin),
+      lumaMax: tkPreNum(p.lumaMax, TK_PRE_DEF.lumaMax),
+      glareRatio: tkPreNum(p.glareRatio, TK_PRE_DEF.glareRatio),
+      maxTilt: tkPreNum(p.maxTilt, TK_PRE_DEF.maxTilt),
+      typeRelax: tkPreNum(p.typeRelax, TK_PRE_DEF.typeRelax),
+      configVersion: p.version || ''
+    };
+    if (c.minTicketPx < 200) c.minTicketPx = TK_PRE_DEF.minTicketPx;
+    if (c.lumaMax <= c.lumaMin) { c.lumaMin = TK_PRE_DEF.lumaMin; c.lumaMax = TK_PRE_DEF.lumaMax; }
+    if (state.tkType !== 'single') {
+      // 复式/胆拖号码更密，门槛稍微放宽，避免一上来就被“太小/太斜”挡住
+      var r = Math.max(0, Math.min(30, c.typeRelax)) / 100;
+      c.minTicketPx = Math.round(c.minTicketPx * (1 - r));
+      c.maxTilt += 2;
+      c.glareRatio += 2;
+    }
+    return c;
+  }
+  function tkTypeName(t) {
+    return t === 'multi' ? '复式' : (t === 'dan' ? '胆拖' : '单式');
+  }
+  window.TK_TYPE = function (t) {
+    if (t !== 'single' && t !== 'multi' && t !== 'dan') return;
+    state.tkType = t;
+    // 已拍完但还没出识别结果时改票型：旧阈值作废，重新按新口径预检，不能让“识别票面号码”绕过预检
+    if (state.tkPhoto && !(state.tkOcr && state.tkOcr.st === 'done')) {
+      state.tkPre = null;
+      render();
+      tkPreStart();
+      return;
+    }
+    render();
+  };
+  // 一张图算一次：亮度 / 高光 / 清晰度 / 票面范围 / 倾斜；不写回 state，避免重复 render
+  function tkPreAnalyze(url) {
+    return new Promise(function (res, rej) {
+      var img = new Image();
+      img.onerror = function () { rej(new Error('这张图读不出来')); };
+      img.onload = function () {
+        var ow = img.width, oh = img.height;
+        if (!ow || !oh) { rej(new Error('这张图读不出来')); return; }
+        var max = 1600, sc = Math.min(1, max / Math.max(ow, oh));
+        var w = Math.max(1, Math.round(ow * sc)), h = Math.max(1, Math.round(oh * sc));
+        var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        var g = cv.getContext('2d');
+        g.drawImage(img, 0, 0, w, h);
+        var px = g.getImageData(0, 0, w, h).data;
+        var gray = new Uint8Array(w * h), i, j;
+        for (i = 0, j = 0; i < px.length; i += 4, j++) {
+          gray[j] = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) | 0;
+        }
+        // 只看中间 84%：用户已经把票放进框里，边上的桌面/手指不参与判断
+        var cx0 = Math.floor(w * 0.08), cx1 = Math.ceil(w * 0.92);
+        var cy0 = Math.floor(h * 0.08), cy1 = Math.ceil(h * 0.92);
+        var cw = Math.max(1, cx1 - cx0), ch = Math.max(1, cy1 - cy0), cn = cw * ch;
+        // 票面是白底，亮区就是票；全局均值偏暗时阈值跟着降，避免深色桌面把整张票吞掉
+        var allSum = 0;
+        for (i = 0; i < gray.length; i++) allSum += gray[i];
+        var allMean = allSum / gray.length;
+        var thr = Math.max(145, Math.min(225, allMean + 18));
+        var cnt = 0, sum = 0, sumSq = 0, brightSum = 0, glare = 0;
+        var bx0 = w, bx1 = 0, by0 = h, by1 = 0;
+        for (var y = cy0; y < cy1; y++) {
+          for (var x = cx0; x < cx1; x++) {
+            var v = gray[y * w + x];
+            if (v >= thr) {
+              cnt++; brightSum += v;
+              if (x < bx0) bx0 = x; if (x > bx1) bx1 = x;
+              if (y < by0) by0 = y; if (y > by1) by1 = y;
+              if (v >= 235) {
+                // 反光看“局部比别人亮”的白斑，不是看整张白纸：纯白票纸四周也是 255，差值算 0
+                var up = y > 2 ? gray[(y - 2) * w + x] : v;
+                var dn = y < h - 3 ? gray[(y + 2) * w + x] : v;
+                var lf = x > 2 ? gray[y * w + x - 2] : v;
+                var rt = x < w - 3 ? gray[y * w + x + 2] : v;
+                var lm = (up + dn + lf + rt) / 4;
+                if (v > lm + 14) glare++;
+              }
+            }
+            sum += v; sumSq += v * v;
+          }
+        }
+        if (!cnt) { bx0 = cx0; bx1 = cx1 - 1; by0 = cy0; by1 = cy1 - 1; }
+        var bw = Math.max(1, bx1 - bx0 + 1), bh = Math.max(1, by1 - by0 + 1);
+        var paperLong = Math.max(bw, bh);
+        var mean = sum / cn;
+        var std = Math.sqrt(Math.max(0, sumSq / cn - mean * mean));
+        var brightMean = cnt ? brightSum / cnt : 0;
+        // 清晰度：拉普拉斯方差，只在票面范围里算；采样步长 2，手机上一帧内能跑完
+        var lapN = 0, lapSum = 0, lapSq = 0;
+        for (var yy = Math.max(1, by0); yy < Math.min(h - 1, by1); yy += 2) {
+          for (var xx = Math.max(1, bx0); xx < Math.min(w - 1, bx1); xx += 2) {
+            var k = yy * w + xx;
+            var lap = gray[k] * 4 - gray[k - w] - gray[k + w] - gray[k - 1] - gray[k + 1];
+            lapSum += lap; lapSq += lap * lap; lapN++;
+          }
+        }
+        var lapMean = lapN ? lapSum / lapN : 0;
+        var lapVar = lapN ? Math.max(0, lapSq / lapN - lapMean * lapMean) : 0;
+        // 倾斜：票面亮区左边缘随 y 的斜率；找不到足够边缘点就返回 null，不强行判斜
+        var pts = [], stepY = Math.max(2, Math.round(ch / 55));
+        for (var ly = by0 + Math.floor(bh * 0.18); ly <= by1 - Math.floor(bh * 0.18); ly += stepY) {
+          var lx = bx0;
+          while (lx <= bx1 && gray[ly * w + lx] < thr) lx++;
+          if (lx <= bx1) pts.push({ x: lx, y: ly });
+        }
+        var tilt = null;
+        if (pts.length >= 8) {
+          var sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0, n = pts.length;
+          for (i = 0; i < n; i++) {
+            sx += pts[i].x; sy += pts[i].y;
+            sxx += pts[i].x * pts[i].x; sxy += pts[i].x * pts[i].y; syy += pts[i].y * pts[i].y;
+          }
+          var den = n * syy - sy * sy;
+          if (Math.abs(den) > 0.001) {
+            var slope = (n * sxy - sx * sy) / den;  // x = a*y+b 的 a
+            if (isFinite(slope)) tilt = Math.atan(slope) * 180 / Math.PI;
+          }
+        }
+        res({
+          w: w, h: h, srcW: ow, srcH: oh,
+          mean: mean, std: std, brightMean: brightMean,
+          paperRatio: cnt / cn, paperLong: paperLong,
+          bw: bw, bh: bh, bbox: { x0: bx0, y0: by0, x1: bx1, y1: by1 },
+          // 纯白票纸本身也会被算成高光；反光只统计局部突出的白斑
+          glarePct: cnt ? (glare / cnt * 100) : 0,
+          blurVar: lapVar, tilt: tilt
+        });
+      };
+      img.src = url;
+    });
+  }
+  function tkPreReason(code, title, msg, sev) {
+    return { code: code, title: title, msg: msg, sev: sev || 'warn' };
+  }
+  function tkPreDecide(m, cfg) {
+    var rs = [], hard = false;
+    if (m.paperRatio < 0.05) {
+      rs.push(tkPreReason('noTicket', '没找到完整票面', '把彩票放进框里，别只拍到一角，也别让桌面/手指占太多。', 'bad'));
+      hard = true;
+    }
+    if (m.bw < 80 || m.bh < 80) {
+      rs.push(tkPreReason('tiny', '这张图太小', '换一张清晰的原图，别用截图或缩略图；也可以手工录入。', 'bad'));
+      hard = true;
+    }
+    if (m.mean < 8) {
+      rs.push(tkPreReason('dark', '画面几乎全黑', '这边光线太暗了，换个亮一点的地方再拍。', 'bad'));
+      hard = true;
+    }
+    if (m.mean > 250 && m.std < 8) {
+      rs.push(tkPreReason('blank', '画面几乎全白', '票面过曝了，避开强光/闪光，稍微侧一点再拍。', 'bad'));
+      hard = true;
+    }
+    if (!hard && m.paperLong < cfg.minTicketPx * 0.55) {
+      rs.push(tkPreReason('tooFar', '离得太远，号码太小', '靠近一点，让票面四边都留一点边，号码才认得出。', 'bad'));
+      hard = true;
+    }
+    if (!hard && m.paperLong < cfg.minTicketPx) {
+      rs.push(tkPreReason('small', '票面偏小', '可以再靠近一点，或者把照片放大一点再识别。'));
+    }
+    if (m.mean < cfg.lumaMin) rs.push(tkPreReason('dark', '画面偏暗', '找个亮一点的地方，别背着光拍。'));
+    if (m.mean > cfg.lumaMax) rs.push(tkPreReason('bright', '画面偏亮', '避开强光或闪光，别让票面过曝。'));
+    if (m.glarePct > cfg.glareRatio) rs.push(tkPreReason('glare', '票面有反光', '稍微换个角度，避开灯光在票面上的白斑。'));
+    if (m.tilt != null && Math.abs(m.tilt) > cfg.maxTilt) {
+      rs.push(tkPreReason('tilt', '票没放平', '沿着框线摆正，别斜着拍。'));
+    }
+    if (m.blurVar < cfg.blurHard) {
+      rs.push(tkPreReason('blur', '画面很虚', '稳住手机，等对焦清楚再按快门。'));
+    } else if (m.blurVar < cfg.blurWarn) {
+      rs.push(tkPreReason('blur', '画面有点虚', '稳住手机，等对焦清楚再拍。'));
+    }
+    // 硬失败只保留第一条；软提醒按反光 > 倾斜 > 清晰度 > 亮度排，主文案只给最高优先级
+    if (hard) {
+      var bad = rs.filter(function (r) { return r.sev === 'bad'; })[0] || rs[0];
+      return { st: 'fail', msg: bad.msg, reasons: [bad], metrics: m, cfg: cfg, canContinue: false };
+    }
+    var order = { glare: 1, tilt: 2, blur: 3, bright: 4, dark: 5, small: 6 };
+    rs.sort(function (a, b) { return (order[a.code] || 9) - (order[b.code] || 9); });
+    return {
+      st: rs.length ? 'warn' : 'pass',
+      msg: rs.length ? rs[0].msg : '票面看起来清楚，正在本机识别号码。',
+      reasons: rs.slice(0, 3), metrics: m, cfg: cfg, canContinue: true
+    };
+  }
+  function tkPreStart() {
+    if (!state.tkPhoto) return;
+    var cfg = tkPreCfg();
+    state.tkPre = { st: 'run', msg: '正在本机预检画面…', reasons: [], metrics: null, cfg: cfg };
+    render();
+    if (!cfg.enabled) {
+      state.tkPre = { st: 'pass', msg: '预检已关闭，直接识别。', reasons: [], metrics: null, cfg: cfg, canContinue: true };
+      render();
+      tkAutoOcr();
+      return;
+    }
+    tkPreAnalyze(state.tkPhotoHi || state.tkPhoto).then(function (m) {
+      var d = tkPreDecide(m, cfg);
+      state.tkPre = { st: d.st, msg: d.msg, reasons: d.reasons, metrics: d.metrics, cfg: d.cfg, canContinue: d.canContinue };
+      render();
+      if (d.st === 'pass') tkAutoOcr();
+    }).catch(function () {
+      // 预检自己出错不能挡住拍票：退回直接识别
+      state.tkPre = { st: 'pass', msg: '预检没跑起来，直接识别。', reasons: [], metrics: null, cfg: cfg, canContinue: true };
+      render();
+      tkAutoOcr();
+    });
+  }
+  window.TK_PRE_CONTINUE = function () {
+    if (!state.tkPhoto || !state.tkPre || !state.tkPre.canContinue) return;
+    state.tkPre.st = 'pass';
+    state.tkPre.msg = '按你的选择继续识别。';
+    render();
+    setTimeout(function () { TK_OCR(); }, 80);
+  };
+  function tkPreMetricTx(p) {
+    if (!p || !p.metrics) return '';
+    var m = p.metrics, parts = [];
+    if (m.blurVar) parts.push('清晰度 ' + Math.round(m.blurVar));
+    if (m.glarePct) parts.push('反光 ' + Math.round(m.glarePct) + '%');
+    if (m.tilt != null) parts.push('倾斜 ' + Math.round(Math.abs(m.tilt)) + '°');
+    if (m.paperLong) parts.push('票面 ' + Math.round(m.paperLong) + 'px');
+    return parts.length ? '<div class="tk-pre-metrics">' + parts.join(' · ') + '</div>' : '';
+  }
+  function tkPreExamples() {
+    // 本地 CSS 画的四格示例，不联网加载图片
+    return '<div class="tk-pre-ex">' +
+      '<div class="tk-pre-ex-i ok"><i></i><b>合格</b><span>票面完整、正、光匀</span></div>' +
+      '<div class="tk-pre-ex-i tilt"><i></i><b>倾斜</b><span>沿框线摆正</span></div>' +
+      '<div class="tk-pre-ex-i glare"><i></i><b>反光</b><span>避开灯光白斑</span></div>' +
+      '<div class="tk-pre-ex-i far"><i></i><b>太远</b><span>靠近、拍全</span></div>' +
+      '</div>';
+  }
+  function tkPreBox() {
+    var p = state.tkPre || {};
+    var bad = p.st === 'fail';
+    var main = (p.reasons && p.reasons[0]) || { title: bad ? '这张票暂时读不了' : '票面可以再稳一点', msg: p.msg || '' };
+    var h = '<div class="tk-pre ' + (bad ? 'bad' : 'warn') + '">' +
+      '<div class="tk-pre-h"><span class="tk-pre-ico">' + (bad ? '!' : '!') + '</span><div><b>' + main.title + '</b>' +
+      '<p>' + main.msg + '</p></div></div>';
+    if (p.reasons && p.reasons.length > 1) {
+      h += '<div class="tk-pre-more">' + p.reasons.slice(1).map(function (r) { return r.title; }).join(' · ') + '</div>';
+    }
+    h += tkPreMetricTx(p) + tkPreExamples();
+    h += bad
+      ? '<div class="tk-pre-act"><button class="btn primary" onclick="TK_RESHOOT()">重拍一张</button>' +
+        '<button class="btn" onclick="TK_MANOPEN()">手工录入</button></div>'
+      : '<div class="tk-pre-act"><button class="btn primary" onclick="TK_PRE_CONTINUE()">仍要识别</button>' +
+        '<button class="btn" onclick="TK_RESHOOT()">重拍一张</button></div>';
+    h += '<div class="tk-pre-note">本地预检只筛明显读不了的图；这张图不会上传，识别结果仍以官方为准。</div></div>';
+    return h;
+  }
 
-  /* ---------- 票面数字识别（Tesseract.js，脚本/核心/语言包都放在 assets/tess，离线可用） ---------- */
   var TK_TESS = null, TK_WK = null;
   var TK_TESS_DIR = 'assets/tess/';
-
   function tkTessLoad() {
     if (TK_TESS) return TK_TESS;
     TK_TESS = new Promise(function (res, rej) {
@@ -3014,7 +3283,6 @@
     });
     return TK_TESS;
   }
-
   // 灰度 → 自动对比拉伸 → Otsu 二值化，输出黑白票面（宽度上限 1600）
   function tkOcrBase() {
     return new Promise(function (res, rej) {
@@ -3062,7 +3330,6 @@
       img.src = state.tkPhotoHi || state.tkPhoto;
     });
   }
-
   // 估计倾斜角（度）：把图按不同角度旋转，行剖面越“分明”说明越正
   function tkOcrSkew(bin) {
     var small = document.createElement('canvas');
@@ -3096,7 +3363,6 @@
     }
     return best;
   }
-
   function tkOcrRotate(src, deg) {
     if (!deg) return src;
     var cv = document.createElement('canvas');
@@ -3109,7 +3375,6 @@
     g.drawImage(src, 0, 0);
     return cv;
   }
-
   // 按行切图：横向投影找文字行，返回 [[y0,y1], …]
   function tkOcrBands(bin) {
     var w = bin.width, h = bin.height;
@@ -3136,20 +3401,7 @@
       return hh >= 7 && hh <= h * 0.16 && ratio < 0.30;
     }).slice(0, 12);
   }
-
   // 裁一条行、两侧留白，矮行放大 2 倍
-  function tkOcrCrop(bin, y0, y1) {
-    var pad = Math.round((y1 - y0) * 0.3) + 4;
-    var y = Math.max(0, y0 - pad), hh = Math.min(bin.height, y1 + pad) - y;
-    var sc = hh < 52 ? 2 : 1;
-    var cv = document.createElement('canvas');
-    cv.width = bin.width * sc; cv.height = hh * sc;
-    var g = cv.getContext('2d');
-    g.imageSmoothingEnabled = true;
-    g.drawImage(bin, 0, y, bin.width, hh, 0, 0, cv.width, cv.height);
-    return cv;
-  }
-
   // 红球严格升序 + 全部 1-33 + 不重复；票面就是这么印的，用这条挡住读错一位的「假注」
   function tkAsc(a) {
     if (!a || !a.length) return false;
@@ -3469,7 +3721,6 @@
     });
     return out.length ? out : null;
   }
-
   // 一次识别结果 → 结构化注：复式/胆拖先按栏目标签整页读，读不到再退回逐行单式
   function tkOcrWays(items) {
     var sheet = tkOcrSheet(items);
@@ -3500,7 +3751,6 @@
     });
     return out;
   }
-
   var tkOcrMaskIv = null;
   function tkOcrMask(on) {
     var ex = document.getElementById('tkOcrMask');
@@ -3527,13 +3777,11 @@
     tkOcrMask(!!o && o.st === 'run');
     render();
   }
-
   // 识别结果填进粘贴框：完整的在前，残缺的行在后（等用户补齐）
   function tkPasteSeed() {
     var a = (state.tkOcrLines || []).slice(), b = (state.tkOcrRaw || []).slice();
     return a.concat(b).join('\n');
   }
-
   function tkOcrWorker() {
     return tkTessLoad().then(function () {
       if (TK_WK) return TK_WK;
@@ -3550,7 +3798,6 @@
       });
     });
   }
-
   // 整张识别一遍，顺便拿到每一行的框（Tesseract blocks 结果），按框逐行放大重认更准
   function tkOcrDetect(src) {
     return tkOcrWorker().then(function (w) {
@@ -3569,7 +3816,6 @@
       });
     });
   }
-
   // 按框裁一条行（左右留白、矮行放大到 ~76px 高）
   function tkOcrCropBox(src, b) {
     var padY = Math.max(3, Math.round((b.y1 - b.y0) * 0.22));
@@ -3585,7 +3831,6 @@
     g.drawImage(src, x, y, ww, hh, 0, 0, cv.width, cv.height);
     return cv;
   }
-
   function tkOcrLineTexts(src, boxes) {
     var texts = [], seq = Promise.resolve();
     boxes.slice(0, 14).forEach(function (b) {
@@ -3606,10 +3851,14 @@
     });
     return seq.then(function () { return texts; });
   }
-
   window.TK_OCR = function () {
     if (!state.tkPhoto) return toast('先拍一张或选一张票面');
     if (state.tkOcr && state.tkOcr.st === 'run') return;
+    if (state.tkPre && state.tkPre.st === 'run') return toast('正在预检，稍等一下');
+    if (state.tkPre && (state.tkPre.st === 'fail' || state.tkPre.st === 'warn')) {
+      // 预检没通过 / 只是提醒但用户还没点「仍要识别」——不能偷偷进 OCR
+      return toast(state.tkPre.st === 'fail' ? '这张图先重拍一张，或手工录入' : '先点「仍要识别」再识别');
+    }
     // v1171：这张图是原生拍的，原图还在壳里 —— 直接让它重认一遍（比 Tesseract 快得多）
     if (state.tkNative) {
       var h = nativeOcr();
@@ -3664,16 +3913,25 @@
       tkOcrSet({ st: 'err', msg: (e && e.message) ? e.message : '识别出错了，点「再识别一次」重试' });
     });
   };
-
-
   // v1171：壳识别完把结果递回来 —— {lines:[{t:'09 11 22 27 30 33 05'}], photo:'data:image/jpeg;base64,…', err:''}
   window.XCZ_OCR_RESULT = function (j) {
     j = j || {};
     var err = String(j.err || '');
     if (err && err !== 'cancel') toast(err);
     if (err === 'cancel') return;
+    // v1180：原生只把图递回来，先本地预检；通过或用户点「仍要识别」后再发 redo 走 Vision
+    if (j.stage === 'capture') {
+      if (!j.photo) { toast('这张图没拍成，再拍一次'); return; }
+      state.tkPhoto = j.photo;
+      state.tkPhotoHi = j.photo;
+      state.tkNative = 1;
+      state.tkOcr = null; state.tkOcrLines = []; state.tkOcrRaw = [];
+      state.tkWinPop = 0; state.tkPre = null;
+      render();
+      tkPreStart();
+      return;
+    }
     if (!j.photo && !(j.lines && j.lines.length)) return;
-
     if (j.photo) {
       state.tkPhoto = j.photo;
       state.tkPhotoHi = j.photo;
@@ -3700,7 +3958,6 @@
       } else if (hit) { state.tkIssue = code; issueHint = '第 ' + code + ' 期'; }
     }
     render();
-
     if (ways.length) {
       var nb = ways.reduce(function (a, w) { return a + tkBetCount(w) * (w.m || 1); }, 0);
       var isSheet = ways.some(function (w) { return w.d || (w.r && w.r.length > 6) || Array.isArray(w.b); });
@@ -3719,7 +3976,6 @@
       tkOcrSet({ st: 'fail', msg: '没读出号码，改用下方手动录入或粘贴' });
     }
   };
-
   // 手工录入可能开在弹窗里：弹窗开着就只重绘弹窗，别整页重来把滚动位置跳走
   function tkAfterPick() {
     if (state.tkManPop && document.getElementById('tkManMask')) { tkManRefresh(); return; }
@@ -3860,18 +4116,15 @@
     TK_RECS = tkRecords().filter(function (r) { return r.id !== id; });
     tkPersist(); render();
   };
-
   /* ================= 开奖直播（官网按期录像） ================= */
   /* 官方直播流：tv-wangsu.cwl.gov.cn，HLS + SM3 签名的 wsSecret（与官网 kkzb 页同一套算法） */
   var LV_KEY = 'kR3N4#qwoRTM', LV_PATH = '/channels/fckj/kjzb/playlist.m3u8';
   var lvHls = null, lvTimer = null;
-
   function lvLiveUrl() {
     var t = String(Math.floor((Date.now() + 5 * 3600 * 1000) / 1000)).slice(0, 10);
     var hash = (typeof sm3 === 'function') ? sm3(LV_KEY + LV_PATH + t) : '';
     return 'https://tv-wangsu.cwl.gov.cn' + LV_PATH + '?wsSecret=' + hash + '&wsTime=' + t;
   }
-
   // 直播时段：开奖日（周二 / 四 / 日）21:14–21:40
   function lvWin() {
     var now = new Date(), day = now.getDay();
@@ -3888,14 +4141,12 @@
       text: p2(Math.floor(left / 3600000)) + ':' + p2(Math.floor(left / 60000 % 60)) + ':' + p2(Math.floor(left / 1000 % 60))
     };
   }
-
   function lvStop() {
     if (lvTimer) { clearInterval(lvTimer); lvTimer = null; }
     if (lvHls) { try { lvHls.destroy(); } catch (e) { } lvHls = null; }
     var v = document.getElementById('lvLive');
     if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { } }
   }
-
   /* ---------- 开奖提醒：本机定时 + 服务端 Web Push（关掉页面也能收） ---------- */
   var AL_KEY = 'ssq_alert', alTimer = null, alPush = null; // alPush: 'ok' | 'none' | 'off'
   // v1170：壳（iOS）里提醒交给本地通知，开关状态以壳为准（__XCZ_AL 由壳在文档开始前注入）
@@ -3918,7 +4169,7 @@
   window.XCZ_AL_RESULT = function (n) {
     window.__XCZ_AL = n === 1 ? 1 : 0;
     toast(n === 1 ? '已开启：开奖日 21:09 系统通知'
-      : n === 2 ? '没打开通知权限，请到「设置 → 通知 → 小彩主」里允许'
+      : n === 2 ? '没打开通知权限，请到「设置 → 通知 → 彩数网」里允许'
         : '已关闭开奖提醒');
     try { window.RENDER && window.RENDER(); } catch (e) { }
   };
@@ -3941,7 +4192,6 @@
       alertSchedule();
     }, wait);
   }
-
   function pushReady() {
     return 'serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext;
   }
@@ -3985,7 +4235,6 @@
         .then(function (r) { return r.ok ? 'ok' : 'none'; });
     }).then(finish, function (e) { finish('none'); });
   }
-
   window.TK_ALERT = function () {
     var on = !alOn();
     alSet(on);
@@ -4034,7 +4283,6 @@
     if (window.Notification && Notification.permission !== 'granted') { alPush = 'none'; return; }
     pushToggle(true, function (st) { alPush = st; });
   }
-
   function lvLiveCard() {
     var s = lvWin();
     var h = '<div class="card lv-live-card"><div class="card-h"><h3>开奖直播</h3>' +
@@ -4060,7 +4308,6 @@
         : '推送由本机 `push_server.py` 在开奖日 21:10 发出，走系统通知；网页版另留一层页面内提醒兜底。开奖时间：每周二 / 四 / 日 21:15。') + '</div></div>';
     return h;
   }
-
   // 进页面：直播时段自动连流，非直播时段跑倒计时，到点自动切换
   function lvLiveAuto() {
     var s = lvWin();
@@ -4075,10 +4322,8 @@
       el.textContent = cur.text;
     }, 1000);
   }
-
   function viewLiveList() {
     var h = lvLiveCard();
-
     h += '<div class="card lv-hist"><div class="card-h"><h3>往期录像</h3><span class="sub">最近 8 期</span></div>';
     D.all.slice(-8).reverse().forEach(function (d, i) {
       h += '<div class="lv-row"><div class="lv-row-hd">' +
@@ -4095,11 +4340,9 @@
     h += '<div class="disclaim">录像来源：中国福利彩票官方网站（video.cwl.gov.cn）。页面只提供按期回放入口，不转码、不缓存。</div>';
     return h;
   }
-
   /* ================= 模拟选号（本地随机，不是预测） ================= */
   var SIM_NUMS = [1, 5, 10, 20];
   var SIM_MODES = [{ k: 'even', t: '均匀' }, { k: 'hot', t: '偏热' }, { k: 'cold', t: '偏冷' }];
-
   function redFreq(nD) {
     var from = Math.max(0, D.all.length - nD), cnt = new Array(34).fill(0);
     D.all.slice(from).forEach(function (d) { d[2].forEach(function (n) { cnt[n]++; }); });
@@ -4137,7 +4380,6 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { toast('已复制 ' + state.simRes.length + ' 注'); }, function () { toast('复制失败，手动截图吧'); });
     else toast('这台设备不支持一键复制');
   };
-
   function viewSimPick() {
     var h = '<div class="card"><div class="card-h"><h3>模拟选号</h3><span class="sub">只生成号码，不投注</span></div>';
     h += '<div class="sim-row"><span class="sim-lab">注数</span><div class="chips">';
@@ -4154,7 +4396,6 @@
       '<button class="btn" onclick="SIM_CP()">复制号码</button></div>';
     h += '<div class="tk-tip">「偏热 / 偏冷」只是按最近 30 期出现次数加权，让号码看起来更\"跟手\"，<b>不是预测</b>，也不改变中奖概率。</div>';
     h += '</div>';
-
     h += '<div class="card"><div class="card-h"><h3>本次结果</h3><span class="sub">只作号码参考，不参与兑奖</span></div>';
     if (!state.simRes.length) {
       h += '<div class="tk-empty">点上面「机选 N 注」生成一批号码</div>';
@@ -4167,37 +4408,11 @@
     h += '</div>';
     return h;
   }
-
   /* ================= 模拟摇奖：摇奖器（二级页）+ 选号单（三级页） ================= */
   var SK_KEY = 'ssq_sk_notes', SK_PLAN_KEY = 'ssq_sk_plans', SK_CNT_KEY = 'ssq_sk_cnt', SK_HIST_KEY = 'ssq_sk_hist', SK_CACHE = null;
   var skTimer = null, skCdTimer = null, skStepTimer = null, skEndTimer = null;
-
   // 顶部彩种横条：只做双色球，其余仅做陈列
-  var SK_TYPES = [
-    { t: '快乐8', c1: '#ffb3e0', c2: '#c05ce0' },
-    { t: '七乐彩', c1: '#a8ddff', c2: '#3f7ce8' },
-    { t: '7星彩', c1: '#ffe08a', c2: '#e8933b' },
-    { t: '双色球', c1: '#ffd9f2', c2: '#a24ae2', on: 1 },
-    { t: '大乐透', c1: '#a8ecc8', c2: '#2f9f74' },
-    { t: '福彩3D', c1: '#d8b8ff', c2: '#7d4bd4' },
-    { t: '排列5', c1: '#b3ccff', c2: '#4763d8' }
-  ];
   // 球腹里浮着的球，位置只算一次，避免每次重绘乱跳
-  var SK_PINS = (function () {
-    var a = [], i;
-    for (i = 0; i < 15; i++) {
-      a.push({
-        x: (10 + Math.random() * 74).toFixed(1),
-        y: (43 + Math.random() * 43).toFixed(1),
-        s: 9 + Math.round(Math.random() * 4),
-        du: (1.1 + Math.random() * 1.3).toFixed(2),
-        dx: Math.round(Math.random() * 20 - 10),
-        dy: Math.round(Math.random() * 18 - 9)
-      });
-    }
-    return a;
-  })();
-
   function skNotes() {
     if (SK_CACHE) return SK_CACHE;
     try { SK_CACHE = JSON.parse(localStorage.getItem(SK_KEY) || '[]') || []; } catch (e) { SK_CACHE = []; }
@@ -4223,33 +4438,7 @@
       mi = Math.floor(t % 36e5 / 6e4), s = Math.floor(t % 6e4 / 1000);
     return (d ? d + '天' : '') + pad(h) + '时' + pad(mi) + '分' + pad(s) + '秒';
   }
-  function skBallsHtml(res) {
-    var h = '<div class="sk-row">', i;
-    for (i = 0; i < 3; i++) h += '<span class="sk-rb" style="animation-delay:' + (i * 0.08).toFixed(2) + 's">' + pad(res.r[i]) + '</span>';
-    h += '</div><div class="sk-row">';
-    for (i = 3; i < 6; i++) h += '<span class="sk-rb" style="animation-delay:' + (i * 0.08).toFixed(2) + 's">' + pad(res.r[i]) + '</span>';
-    h += '</div><div class="sk-row"><span class="sk-rb b" style="animation-delay:.48s">' + pad(res.b) + '</span></div>';
-    return h;
-  }
-
-  window.__SKREFILL = function () {
-    var list = document.querySelectorAll('.skc-ball'), i;
-    for (i = 0; i < list.length; i++) {
-      (function (el, ix) {
-        var d = 14 * (13 - ix) + 16;
-        el.style.transition = 'none';
-        el.style.transform = 'translateY(-30px)';
-        el.style.opacity = '.5';
-        setTimeout(function () {
-          el.style.transition = 'transform .40s cubic-bezier(.3,1.1,.45,1), opacity .30s ease';
-          el.style.transform = '';
-          el.style.opacity = '';
-          setTimeout(function () { el.style.transition = ''; }, 470);
-        }, d);
-      })(list[i], i);
-    }
-  };
-  /* v454 摇完：只更新文案与按钮，机台上的球保持在落底后的位置，不重建 DOM */
+    /* v454 摇完：只更新文案与按钮，机台上的球保持在落底后的位置，不重建 DOM */
   window.__SK_LAND = function () {
     var board = document.querySelector('.skc-board');
     if (!board) { render(); return; }
@@ -4287,9 +4476,7 @@
       skKillRaf();
     }, 1900);
   };
-
-  window.SK_TIP = function () { toast('这个工具只做双色球，其他彩种暂不做'); };
-  window.SK_GO = function () {
+    window.SK_GO = function () {
     if (state.skRun) return;
     var res = simOne('even');
     state.skRun = true; state.skRes = res;
@@ -4297,7 +4484,6 @@
     if (skStepTimer) { clearTimeout(skStepTimer); skStepTimer = null; }
     if (skEndTimer) { clearTimeout(skEndTimer); skEndTimer = null; }
     render();
-
     var page = document.querySelector('.skc-page');
     var chute = document.querySelector('.skc-chute');
     var slots = document.querySelectorAll('.skc-slot');
@@ -4307,7 +4493,6 @@
     var cr = chute.getBoundingClientRect();
     var sx = cr.left - pr.left + cr.width / 2;
     var sy = cr.top - pr.top + cr.height - 3;
-
     /* v429 物理翻滚：绝对坐标物理 + 相对 base 的位移渲染 */
     if (window.skPhysStop) window.skPhysStop();
     var drumEl = document.querySelector('.skc-drum');
@@ -4400,7 +4585,6 @@
         window.__SKPRAF = requestAnimationFrame(pstep);
       }, 320);
     }
-
     var n = 0;
     function step() {
       if (n >= 7) {
@@ -4422,7 +4606,6 @@
       var ex = sr.left - pr.left + sr.width / 2;
       var ey = sr.top - pr.top + sr.height / 2;
       var dx = ex - sx, dy = ey - sy;
-
       var fly = document.createElement('i');
       fly.className = 'skc-fly' + (k === 6 ? ' b' : '');
       fly.style.left = (sx - 12) + 'px';
@@ -4433,7 +4616,6 @@
         offBall.classList.add('off');
         for (var gi = 0; gi < PX.length; gi++) { if (PX[gi].el === offBall) PX[gi].gone = true; }
       }
-
       try {
         fly.animate([
           { transform: 'translate(0px,0px) scale(.84)', offset: 0, easing: 'cubic-bezier(.4,0,.9,.6)' },
@@ -4443,8 +4625,6 @@
           { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(1)', offset: 1 }
         ], { duration: 400, fill: 'forwards' });
       } catch (e) { }
-
-
       setTimeout(function () {
         slot.classList.add('on');
         if (fly.parentNode) fly.parentNode.removeChild(fly);
@@ -4455,13 +4635,11 @@
             (t === 6 ? '红球齐了 · 最后摇蓝球' : '7 个球全部落槽');
         }
       }, 400);
-
       n++;
       skStepTimer = setTimeout(step, 430);
     }
     skStepTimer = setTimeout(step, 1150);   /* v425 先翻滚一会儿再出球 */
   };
-
   window.SK_USE = function (ix) {
     var a = skHist().slice().reverse(), x = a[ix];
     if (!x) return;
@@ -4471,7 +4649,6 @@
     window.scrollTo(0, 0);
     toast('已载入这次摇出，可存入选号单');
   };
-
   window.SK_CLR = function () {
     if (skTimer) { clearTimeout(skTimer); skTimer = null; }
     if (skStepTimer) { clearTimeout(skStepTimer); skStepTimer = null; }
@@ -4531,20 +4708,7 @@
     render(); window.scrollTo(0, 0);
     toast('已载入这注，可以重摇或再存');
   };
-  window.SK_SAVE_ALL = function () {
-    var notes = skNotes(), m = state.skMult || 1;
-    if (!notes.length) return toast('选号单是空的，先机选或摇号');
-    var plans = [];
-    try { plans = JSON.parse(localStorage.getItem(SK_PLAN_KEY) || '[]') || []; } catch (e) { plans = []; }
-    if (!Array.isArray(plans)) plans = [];
-    plans.push({ t: Date.now(), mult: m, notes: notes.map(function (n) { return { r: n.r.slice(), b: n.b }; }) });
-    try { localStorage.setItem(SK_PLAN_KEY, JSON.stringify(plans.slice(-20))); }
-    catch (e) { return toast('本机存储满了，删掉旧方案再存'); }
-    render();
-    toast('模拟方案已存本机（' + notes.length + ' 注 · ' + m + ' 倍）');
-  };
-
-  function skCnt() {
+    function skCnt() {
     try { return +(localStorage.getItem(SK_CNT_KEY) || 0) || 0; } catch (e) { return 0; }
   }
   function skBumpCnt() {
@@ -4568,7 +4732,6 @@
     var d = new Date(ts), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
     return p2(d.getHours()) + ':' + p2(d.getMinutes());
   }
-
   function skcLbl() {
     var res = state.skRes, saved = !!res && skNotes().some(function (n) { return skSame(res, n); });
     if (state.skRun) return { l: '摇奖中…', a: '', c: ' dis' };
@@ -4627,7 +4790,6 @@
     h += '</div>';
     return h;
   }
-
   // v467 随机重力堆叠：球从上方落下，遇阻向两侧滑开，落定后再随机滚一段，堆形不规则
   function skStackPts(n) {
     var W = 224, H = 190, GAP = 26, R = 14, pts = [];
@@ -4690,7 +4852,6 @@
     }
     return pts;
   }
-
   function viewShake() {
     var res = state.skRes, notes = skNotes(), i;
     var plans = [];
@@ -4698,15 +4859,12 @@
     if (!Array.isArray(plans)) plans = [];
     var money = notes.length * 2;
     var saved = !!res && notes.some(function (n) { return skSame(res, n); });
-
     var lbl, act, cls = '';
     if (state.skRun) { lbl = '摇奖中…'; act = ''; cls = ' dis'; }
     else if (res && !saved) { lbl = '存入选号单'; act = 'SK_SAVE()'; }
     else if (res && saved) { lbl = '再摇一组'; act = 'SK_GO()'; }
     else { lbl = '开始摇奖'; act = 'SK_GO()'; }
-
     var h = '<div class="skc-page">';
-
     // ① 顶栏
     var bstate = state.skRun ? '摇奖中' : (res ? '已出号' : '待摇');
     var bcls = state.skRun ? ' run' : (res ? ' done' : '');
@@ -4714,7 +4872,6 @@
       '<b class="skc-title">模拟摇奖</b><span class="skc-tag">第 ' + D.meta.next + ' 期</span></div>';
     h += '<div class="skc-sub"><i class="skc-dot"></i><b>双色球 · 6+1</b>' +
       '<span class="skc-bstate">' + bstate + '</span><span class="skc-bmeta">模拟模式</span></div>';
-
     // ② 机台卡片：抬头 / 机台 / 出号窗口
     h += '<div class="skc-board' + bcls + '">' +
       '<div class="skc-stage' + (state.skRun ? ' run' : '') + '">' +
@@ -4729,7 +4886,6 @@
       '<i class="skc-chute"></i>' +
       '<div class="skc-plinth"></div>' +
       '<span class="skc-cap">模拟摇奖 · 非投注</span></div>';
-
     // ③ 出号窗口
     h += '<div class="skc-window"><div class="skc-wlab">本期摇出</div><div class="skc-slots">';
     for (i = 0; i < 6; i++) {
@@ -4738,24 +4894,19 @@
     }
     h += '<span class="skc-slot blue' + (res && !state.skRun ? ' on' : '') + '" data-i="6">' +
       (res ? pad(res.b) : '') + '</span></div>';
-
     h += '<div class="skc-status" id="skcSt">' +
       (state.skRun ? '出球中 · 号码逐个落槽…' :
         (res ? (saved ? '已在这张选号单里 · 可再摇一组' : '摇好了 · 可存入选号单，也可以再摇一组') : '点「开始摇奖」，出一组 6 红 1 蓝')) +
       '</div></div></div>';
-
     h += skcBarHtml() + skcMetaHtml() + skcHistHtml();
-
     // ⑥ 说明
     h += '<div class="skc-notes">' +
       '<div><i></i><span>号码由浏览器随机数生成，每次独立，不受历史影响。</span></div>' +
       '<div><i></i><span>记录与选号单只存这台设备，换设备不同步。</span></div>' +
       '<div><i></i><span>模拟结果不对应任何投注与兑奖。</span></div></div>';
-
     h += '</div>';
     return h;
   }
-
   function viewShakeList() {
     var notes = skNotes(), m = state.skMult || 1, money = notes.length * 2 * m;
     var h = '<div class="sk-page sk-light">';
@@ -4793,11 +4944,9 @@
     h += '</div>';
     return h;
   }
-
   /* ================= 奖金计算（按官方奖金算单式中奖） ================= */
   window.CALC_ISSUE = function (c) { state.calcIssue = c; state.calcRes = null; render(); };
-  window.CALC_TEXT = function (el) { state.calcText = el.value; };
-  window.CALC_GO = function () {
+    window.CALC_GO = function () {
     var box = $('#calcBox');
     if (box) state.calcText = box.value;
     var code = state.calcIssue || D.meta.last, draw = tkPickDraw(code);
@@ -4839,7 +4988,6 @@
       '<button class="btn" onclick="CALC_CLR()">清空</button></div>';
     h += '<div class="tk-tip">只支持单式（6 红 + 1 蓝）逐行填写；行尾写「2倍」或「×2」就按倍数算奖金。一 / 二等奖金额取该期官方公告单注金额，没抓到显示「浮动」。</div>';
     h += '</div>';
-
     if (res) {
       h += '<div class="card"><div class="card-h"><h3>第 ' + res.code + ' 期计算结果</h3>' +
         '<button class="tk-mini" onclick="CALC_GO()">重算</button></div>';
@@ -4859,7 +5007,6 @@
     }
     return h;
   }
-
   /* ================= 经验技巧（信息型内容，不荐号） ================= */
   var TIPS = [
     { t: '一等奖概率有多低', s: '单注一等奖概率约 1/17,721,088：红球 33 选 6 有 1,107,568 种组合，再乘蓝球 16 种。换句话说，比"一年里被雷劈中两次"还低。任何方法都无法改变这个分母。' },
@@ -4869,7 +5016,6 @@
     { t: '票据要留好', s: '纸质彩票是唯一兑奖凭证，别折、别污损条码和二维码；拍照存档只能用于自己核对（本应用「拍票查奖」就是干这个的），不能代替原件兑奖。' }
   ];
   window.TIPS_OPEN = function (i) { state.tipsOpen = (state.tipsOpen === i ? -1 : i); render(); };
-
   // 技巧分类：封面 + 关键词归类
   var TIPC = [
     { k: 'sum', t: '和值', cv: 'assets/news/tipc_sum.jpg', kw: ['和值', '平均数'] },
@@ -4902,12 +5048,8 @@
     return tipIdeaCv(x);
   }
   var tipVarCnt = {};
-  function tipVar(x) {
-    var k = tipKind(x) || 'misc';
-    var n = (tipVarCnt[k] = (tipVarCnt[k] || 0) + 1);
-    return n > 1 ? ' v' + ((n - 2) % 2 + 1) : '';
-  }
   function tipTxt(x) {
+    if (x.ex) return x.ex;
     var b = String(x.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (b.length > 88) b = b.slice(0, 88) + '…';
     return b || x.s || '';
@@ -4919,7 +5061,6 @@
   window.TIPS_CAT = function (k) { state.tipsCat = k; state.tipsLimit = 13; render(); };
   window.TIPS_KNOW = function () { state.tipsKnow = !state.tipsKnow; render(); };
   window.TIPS_MORE = function () { state.tipsLimit = (state.tipsLimit || 13) + 13; render(); };
-
   function viewTips() {
     // 方法技巧：站内整理，正文已转录到本地，点开在站内读完
     var arts = (NEWS.items || []).filter(function (x) { return x.cat === 'tip'; })
@@ -4928,11 +5069,9 @@
     var list = cat === 'all' ? arts : arts.filter(function (x) { return tipKind(x) === cat; });
     var top = list[0], rest = list.slice(1);
     tipVarCnt = {};
-
     // v1111 做薄：整页只剩「一行小字说明 + 一行筛选 + 一个列表 + 一行常识入口」。
     // 原来那四层框架（说明卡 / 分类按钮排 / 通栏头条 / 结尾常识卡）压在一起太碎。
     var h = '<div class="tips-lead">站内整理的双色球选号思路，点开在站内读完 · 不构成投注建议</div>';
-
     // 筛选：一行文字，不做按钮块
     h += '<div class="tips-filters"><button class="' + (cat === 'all' ? 'on' : '') + '" onclick="TIPS_CAT(\'all\')">全部<i>' + arts.length + '</i></button>';
     TIPC.forEach(function (c) {
@@ -4941,7 +5080,6 @@
       h += '<button class="' + (cat === c.k ? 'on' : '') + '" onclick="TIPS_CAT(\'' + c.k + '\')">' + c.t + '<i>' + n + '</i></button>';
     });
     h += '</div>';
-
     if (!arts.length) {
       h += '<div class="tips-empty">方法库还没同步上，刷新一下或等下次自动更新。</div>';
     } else if (!list.length) {
@@ -4966,7 +5104,6 @@
         h += '<button class="tips-more-btn" onclick="TIPS_MORE()">显示更多 · 还有 ' + more + ' 篇</button>';
       }
     }
-
     // 购彩常识：默认只留一行入口，点开就地展开
     var knowOpen = !!state.tipsKnow;
     h += '<div class="tips-more" onclick="TIPS_KNOW()"><span>购彩常识 · ' + TIPS.length + ' 条</span><i>' + (knowOpen ? '收起' : '展开') + ' ›</i></div>';
@@ -4981,29 +5118,24 @@
       });
       h += '</div>';
     }
-
-    h += '<div class="disclaim">理性购彩，量力而行；未成年人不得购买彩票。</div>';
+    h += '<div class="disclaim">' + uiEsc(uiLabel('disclaimerBet', '理性购彩，量力而行；未成年人不得购买彩票。')) + '</div>';
     return h;
   }
-
   // 取景框四个绿角
   function tkCorners() {
     return '<div class="tk-frame"><i></i><i></i><i></i><i></i></div>';
   }
   /* ---------- 页面内取景：能开就自动开（localhost / https 才有摄像头权限） ---------- */
   var tkStream = null;
-
   function tkCamOn() {
     var v = document.getElementById('tkVideo');
     return !!tkStream || !!(v && v.srcObject);
   }
-
   function tkCamStop() {
     if (tkStream) { tkStream.getTracks().forEach(function (t) { t.stop(); }); tkStream = null; }
     var box = document.getElementById('tkScan');
     if (box) box.classList.remove('live');
   }
-
   // 自动取景：只有浏览器已经授权过（或本站记过「已允许」）才静默开，避免每次进页面弹权限框
   var TK_CAM_KEY = 'ssq_cam_ok';
   function tkCamFlag() { try { return localStorage.getItem(TK_CAM_KEY) === '1'; } catch (e) { return false; } }
@@ -5013,7 +5145,6 @@
     state.tkCamOff = true; tkCamFlagSet(false); tkCamStop();
     tkCamTip('浏览器禁用了摄像头权限，点「相册」选一张拍好的票面');
   }
-
   function tkCamAuto() {
     var fallback = function (st) {
       state.tkCamOff = true;
@@ -5038,7 +5169,6 @@
     }
     fallback('prompt');
   }
-
   function tkCamStart() {
     if (state.tkCamOff || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) {
       // 拿不到网页摄像头（手机走局域网 http 就是这种）→ 只提示，不弹系统相机
@@ -5063,7 +5193,6 @@
       if (!tkStream) tkCamTip('没拿到摄像头权限，点「相册」选一张拍好的票面');
     }, 3200);
   }
-
   // 从实时画面抓一帧：高清版给 OCR，缩到 1000px 给页面显示
   function tkCamShot() {
     var v = document.getElementById('tkVideo');
@@ -5083,10 +5212,9 @@
     }
     tkCamStop();
     render();
-    tkAutoOcr();
+    tkPreStart();
     return true;
   }
-
   /* ---------- v1173：壳里把实时画面放进取景框（原生 AVCapture，不再弹全屏系统相机） ---------- */
   function nativeCam() {
     try {
@@ -5094,7 +5222,6 @@
     } catch (e) { return null; }
   }
   var tkCamLive = false;
-
   // 取景框的可视位置（视口坐标，扣掉底部三按钮那条的高度）
   function tkCamRectNow() {
     var el = document.getElementById('tkScan');
@@ -5104,7 +5231,6 @@
     var bh = bar ? bar.offsetHeight : 107;
     return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height - bh) };
   }
-
   function tkNCamStart() {
     var h = nativeCam();
     if (!h || state.tkPhoto) return false;
@@ -5119,14 +5245,12 @@
     tkCamOverlaySync();
     return true;
   }
-
   function tkNCamRect() {
     var h = nativeCam();
     if (!h || !tkCamLive) return;
     var q = tkCamRectNow();
     if (q) { try { h.postMessage({ act: 'rect', rect: q }); } catch (e) { } }
   }
-
   /* ---------- v1185：滑返时让原生画面跟着页面一起走 ---------- */
   // 取景画面是盖在网页上的一层，页面被手指拖走它不会跟着动，而是定在原地等换页后
   // 才被 stop 掉 —— 那几百毫秒就是「返回后拍照窗口逗留一下」。
@@ -5161,7 +5285,6 @@
     if (h) { try { h.postMessage({ act: 'rect', rect: base }); } catch (e) { } }
     setTimeout(function () { tkNCamRect(); }, 300);  // 回弹落位后再按真实位置校正一次
   }
-
   /* ---------- v1185b：滑返一启动就把画面收掉 ---------- */
   // 拖动期跟手那套要每 6px 才走一次桥，真机上 JS 忙着铺幽灵/快照时消息会滞后，
   // 画面仍旧能看到「定在原地」那一下。这里再加一条最轻的：起手就 hide，
@@ -5184,7 +5307,6 @@
     tkCamSay('show');
     setTimeout(function () { if (tkCamLive && !tkCamHi) tkNCamRect(); }, 220);
   }
-
   /* ---------- v1185：取景自愈 ---------- */
   // 从图标重新打开（前后台切换回来）时，系统会把采集会话掐掉；
   // 另外页面刚挂上时取景框可能还没量出尺寸。这两种都会表现为「框里没有画面、只剩一张底图」。
@@ -5205,7 +5327,6 @@
       tkNCamBoot(0);                                // 该有画面却没有：自己再起一次
     }, 1400);
   })();
-
   function tkNCamStop() {
     tkCamLive = false;
     tkCamHi = false;
@@ -5217,14 +5338,12 @@
     var box = document.getElementById('tkScan');
     if (box) box.classList.remove('live');
   }
-
   function tkNCamShoot() {
     var h = nativeCam();
     if (!h) return false;
     try { h.postMessage({ act: 'shoot' }); } catch (e) { return false; }
     return true;
   }
-
   /* ---------- v1179：点屏对焦 + 手电筒（只在壳里的内嵌取景有） ---------- */
   var tkTorch = false;
   function tkNCamFocus(nx, ny) {
@@ -5234,13 +5353,7 @@
       h.postMessage({ act: 'focus', nx: Math.round(nx * 1000) / 1000, ny: Math.round(ny * 1000) / 1000 });
     } catch (e) { }
   }
-  function tkNCamTorch(on) {
-    var h = nativeCam();
-    if (!h || !tkCamLive) return false;
-    try { h.postMessage({ act: 'torch', on: on ? 1 : 0 }); } catch (e) { return false; }
-    return true;
-  }
-  // 原生那边点完手电会回一句：on = 最终状态，ok = 这台设备能不能用
+    // 原生那边点完手电会回一句：on = 最终状态，ok = 这台设备能不能用
   window.XCZ_CAM_TORCH = function (on, ok) {
     tkTorch = !!on;
     var b = document.getElementById('tkFlash');
@@ -5266,13 +5379,7 @@
     el.appendChild(ring);
     setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 640);
   };
-  window.TK_FLASH = function () {
-    if (!nativeCam()) { toast('网页版没有手电筒，用灯照着票拍就行'); return; }
-    if (!tkCamLive) { toast('等画面出来再点手电'); return; }
-    if (!tkNCamTorch(!tkTorch)) { toast('这台设备用不了手电'); return; }
-  };
-
-  // 取景框会跟着页面滚动/回弹走，滚动时把新位置报给原生（每帧一次，跟手不错位）
+    // 取景框会跟着页面滚动/回弹走，滚动时把新位置报给原生（每帧一次，跟手不错位）
   (function () {
     var pending = 0;
     function onScroll() {
@@ -5285,7 +5392,6 @@
     }
     window.addEventListener('scroll', onScroll, true);
   })();
-
   /* ---------- 弹窗 / 遮罩出现时先把画面收起来（原生预览会盖在网页上层，广告弹窗会被它挡） ---------- */
   var tkCamHi = false;                 // 现在是否是"临时收起"状态
   function tkCamOverlayOn() {
@@ -5331,7 +5437,6 @@
   })();
   // 兜底：有些浮层是同一节点换 class，观察器偶尔漏一拍
   setInterval(function () { if (tkCamLive) tkCamOverlaySync(); }, 700);
-
   // 壳那边取景失败 / 权限被拒的回话
   window.XCZ_CAM_STATE = function (t) {
     tkCamLive = false;
@@ -5340,12 +5445,11 @@
     if (box) box.classList.remove('live');
     tkNCamStop();
     if (t === 'denied') {
-      tkCamTip('相机权限没开：到「设置 → 小彩主 → 相机」允许后这里会直接出画面，也可以点「相册」选票面');
+      tkCamTip('相机权限没开：到「设置 → 彩数网 → 相机」允许后这里会直接出画面，也可以点「相册」选票面');
     } else {
       toast(t || '取景没开起来，点「相册」选一张票面');
     }
   };
-
   window.TK_SHOOT = function () {
     // v1173：壳里有内嵌取景 → 直接用框里的画面拍，不再弹全屏相机
     if (nativeCam()) {
@@ -5375,14 +5479,12 @@
       toast('没拿到实时摄像头，点「相册」选一张');
     }, 1800);
   };
-
   // 有照片就自动开始识别
   function tkAutoOcr() {
     if (!state.tkPhoto) return;
     if (state.tkOcr && state.tkOcr.st === 'run') return;
     setTimeout(function () { if (state.tkPhoto) TK_OCR(); }, 260);
   }
-
   // 查奖结果弹窗：恭喜中奖！+ 中奖金额，详情在本弹窗里下拉展开
   function tkWinClose() {
     var e = document.getElementById('tkWinMask');
@@ -5464,7 +5566,6 @@
     m.addEventListener('click', function (e) { if (e.target === m) tkWinClose(); });
     document.body.appendChild(m);
   }
-
   // 识别出完整注后自动入票、直接出结果（仍可点「继续录入」修正）
   // lines 可以是字符串（"06 10 14 19 22 29 12 ×2"），也可以是结构化的 {r, b, m, d}
   function tkAutoImport(lines) {
@@ -5508,7 +5609,6 @@
       if (el) window.scrollTo({ top: el.offsetTop - 58, behavior: 'smooth' });
     });
   }
-
   window.TK_AGAIN = function () {
     state.tkPhoto = ''; state.tkPhotoHi = ''; state.tkOcr = null;
     state.tkOcrLines = []; state.tkOcrRaw = [];
@@ -5517,7 +5617,6 @@
     render();
     window.scrollTo(0, 0);
   };
-
   // 本票卡（录入态）：号码列表 → 请选择期数 → 开始核对 / 存进票夹
   // ===== 手工录入（弹窗版）=====
   // 红球可以「设胆」：开了标胆，点球就是胆（每注必含），再点取消，其余当拖
@@ -5534,7 +5633,6 @@
       'placeholder="可整段粘贴：09 11 22 27 30 33 05（多注换行）">' +
       (state.tkPasteTxt || tkPasteSeed()) + '</textarea>' +
       '<button class="tk-mini" onclick="TK_PASTE()">导入</button></div>';
-
     h += '<div class="picker"><div class="ph"><b>红球 1-33</b><span>' +
       '<button class="tk-danbtn' + (state.tkDanOn ? ' on' : '') + '" onclick="TK_DAN()">' +
       (state.tkDanOn ? '标胆中' : '设胆') + '</button>' +
@@ -5544,14 +5642,12 @@
       h += '<button class="pt' + (inD ? ' sel dn' : (inR ? ' sel' : '')) + '" onclick="TKR(' + i + ')">' + pad(i) + '</button>';
     }
     h += '</div></div>';
-
     h += '<div class="picker"><div class="ph"><b>蓝球 1-16</b><span>已选 ' + B + ' / 1' +
       (B > 1 ? '（复式 ' + B + ' 倍）' : '') + '</span></div><div class="pgrid">';
     for (var j = 1; j <= 16; j++) {
       h += '<button class="pt' + (state.tkB.indexOf(j) >= 0 ? ' bsel' : '') + '" onclick="TKB(' + j + ')">' + pad(j) + '</button>';
     }
     h += '</div></div>';
-
     var mp = state.tkMultPick || 1;
     h += '<div class="picker"><div class="ph"><b>倍数</b><span>票上每注后面的「[1倍]」，点 − / + 自己调</span></div>' +
       '<div class="mstep">' +
@@ -5563,7 +5659,6 @@
         ? ('这一票 ' + nb + ' 注 · 合计 ' + comma(nb * 2 * mp) + ' 元')
         : (D ? ('胆 ' + D + ' 个，再选 ' + need + ' 个拖球') : '先选够 6 个红球和 1 个蓝球')) +
       (nb > 0 ? '（1‑99 倍都能调，票面写几就调几）' : '') + '</div></div>';
-
     h += '<div class="tk-act">' +
       '<button class="btn" onclick="TK_CLR()">清空内容</button>' +
       '<button class="btn primary" onclick="TK_ADD()">加入本票</button></div>';
@@ -5599,7 +5694,6 @@
     state.tkManPop = 1;
   };
   window.TK_MANCLOSE = function () { tkManClose(); };
-
   function tkWaysCard(code, draw) {
     if (!state.tkWays.length) return '';
     var totalBets = state.tkWays.reduce(function (a, w) { return a + tkBetCount(w) * (w.m || 1); }, 0);
@@ -5628,14 +5722,18 @@
       '<button class="btn" onclick="TK_SAVE()">存进票夹</button></div></div>';
     return h;
   }
-
   function viewTicket() {
     var code = tkIssueCode(), draw = tkPickDraw(code);
     var h = '';
-
     // ① 取景 / 票面照片
     h += '<div class="card tk-card tk-cam"><div class="card-h"><h3>拍票查奖</h3>' +
       '<span class="sub">只存本机，不上传</span></div>';
+    // v1180：拍前先选票型，预检按票型放款；不选按单式保守跑
+    h += '<div class="tk-type"><span class="tk-type-lb">票型</span>' +
+      '<button class="tk-type-b' + (state.tkType === 'single' ? ' on' : '') + '" onclick="TK_TYPE(\'single\')">单式</button>' +
+      '<button class="tk-type-b' + (state.tkType === 'multi' ? ' on' : '') + '" onclick="TK_TYPE(\'multi\')">复式</button>' +
+      '<button class="tk-type-b' + (state.tkType === 'dan' ? ' on' : '') + '" onclick="TK_TYPE(\'dan\')">胆拖</button>' +
+      '<span class="tk-type-tip">' + (state.tkType === 'single' ? '按单式保守预检' : '复式/胆拖已放宽门槛') + '</span></div>';
     // ② 相机条：拍票页三个入口直接压在取景框底部（v1172）
     var camBar = '<div class="tk-cambar">' +
       '<div class="tk-slot"><button class="tk-album" onclick="TK_PICK(\'lib\')"><i class="tk-tool">' + IC.pic + '</i><span>相册</span></button></div>' +
@@ -5651,7 +5749,6 @@
     } else {
       h += '<div class="tk-scan tk-scan-empty" id="tkScan" onclick="TK_FOCUS(event)">' +
         '<video id="tkVideo" class="tk-scan-video" playsinline autoplay muted></video>' +
-        '<img class="tk-scan-bg" src="assets/ssq_mark.png" alt="">' +
         tkCorners() +
         '<span class="tk-scan-tip">' +
         (nativeCam() ? '把票放平，整张拍全 · 点画面可对焦' : '正在打开摄像头…放平彩票对准框内') + '</span>' + camBar + '</div>';
@@ -5670,8 +5767,13 @@
       state.tkAuto = 1;
       setTimeout(function () { if (!state.tkPhoto && !tkCamOn()) { tkCamStop(); tkCamAuto(); } }, 260);
     }
-
     if (state.tkPhoto) {
+      var pre = state.tkPre;
+      if (pre && pre.st === 'run') {
+        h += '<div class="tk-pre-run"><i></i><span>' + (pre.msg || '正在本机预检画面…') + '</span></div>';
+      } else if (pre && (pre.st === 'fail' || pre.st === 'warn')) {
+        h += tkPreBox();
+      } else {
       var oc = state.tkOcr;
       if (!(oc && oc.st === 'run')) {
         var ocFail = !!(oc && oc.st === 'fail');
@@ -5696,12 +5798,11 @@
             : (oc ? oc.msg : (nativeOcr() ? '原生识别，只在这台设备上算' : '本地识别，只在这台设备上算'))) +
           '</span></div>';
       }
+      }
     }
     h += '<input id="tkFileLib" type="file" accept="image/*" style="display:none" onchange="TK_PHOTO(this)">';
     h += '</div>';
-
     // ② 请选择期数（收进下面的号码卡里，紧贴号码选择上方）
-
     if (state.tkShow === 'result') {
       // ③ 结果（对齐「未中奖 / 中奖」大横幅 + 开奖号码 vs 您的号码）
       var res = tkRows();
@@ -5751,14 +5852,12 @@
       // ③ 本票卡（手工录入不再占页面，收进相机条右侧的图标 + 弹窗里）
       h += tkWaysCard(code, draw);
     }
-
     // ⑤ 结果态的继续录入 / 存票夹
     if (state.tkWays.length && state.tkShow === 'result') {
       h += '<div class="card tk-card"><div class="tk-act">' +
         '<button class="btn" onclick="TK_EDIT()">继续录入</button>' +
         '<button class="btn" onclick="TK_SAVE()">存进票夹</button></div></div>';
     }
-
     // ⑤ 票夹
     var recs = tkRecords();
     h += '<div class="card tk-card"><div class="card-h"><h3>票夹</h3><span class="sub">最近 ' + recs.length + ' 张（只在本机）</span></div>';
@@ -5774,14 +5873,10 @@
       });
     }
     h += '<div class="tk-tip">票面照片和号码只保存在这台设备的浏览器里，不会上传；清理浏览器数据会一起清掉。</div></div>';
-
     return h;
   }
-
-
   // ------------------------------------------------ 社区互动（分享 · 讨论 · 关注 · 话题 · 视频 · 消息）
   var CM_KEY = 'ssq_cm_v2';
-
   // 服务端全站帖子（发帖会同时上报，后台才能跨设备看到与管理）
   var CM_SRV = null, CM_SRV_READY = false;
   function cmSrvLoad() {
@@ -5795,7 +5890,6 @@
       })
       .catch(function () { CM_SRV = []; });
   }
-
   // 本机历史帖补传：升级前发的帖子只在浏览器里，进社区页自动补到服务端（每条只传一次）
   function cmSrvPush() {
     var st = CM.load(), todo = (st.posts || []).filter(function (p) { return !p.sp; });
@@ -5822,17 +5916,7 @@
       }).catch(function () { });
     });
   }
-
-  window.CM_SRV_DEL = function (id) {
-    // 本地隐藏服务端帖：只是本机不看，后台仍保留
-    var st = CM.load(), h = st.srvHide || (st.srvHide = {});
-    h[id] = 1;
-    if (!CM.save(st)) return;
-    render(); toast('本机已隐藏这条');
-  };
-
-
-  // v948 全局默认头像：没有上传头像的用户统一显示 config.site.defAva（后台「公告与开关」可改），一处设定全站生效
+    // v948 全局默认头像：没有上传头像的用户统一显示 config.site.defAva（后台「公告与开关」可改），一处设定全站生效
   function defAvaUrl() {
     var v = cfgGet('site', 'defAva', 'assets/avatar_xcz.png');
     return String(v || 'assets/avatar_xcz.png');
@@ -5842,111 +5926,22 @@
     var real = /^(?:https?:|data:image\/|\/|assets\/|\.\/)/.test(s);   // 有真头像地址就用真头像
     return '<img class="cm-av-img" src="' + (real ? s : defAvaUrl()) + '" alt="">';
   }
-
   // 作者库（本地演示数据；uid 用于「关注」关系）
-  var CM_AUTHORS = {
-    sys: { nm: '站内公告', av: '投', lv: '官方', lvc: 'blue', z: 0, f: 0 },
-    a1: { nm: '张大哥', av: '张', lv: 'Lv5', z: 80, f: 1200 },
-    a2: { nm: '余飞飞', av: '余', lv: 'Lv12', svip: true, z: 132, f: 3400 },
-    a3: { nm: '快八玄学者', av: '玄', lv: 'Lv4', z: 46, f: 640 },
-    a4: { nm: '老陈看盘', av: '陈', lv: 'Lv8', lvc: 'gold', z: 39, f: 2100 },
-    a5: { nm: '小敏', av: '敏', lv: 'Lv6', z: 61, f: 980 },
-    a6: { nm: '阿坤', av: '坤', lv: 'Lv3', z: 22, f: 380 }
+    var CM_AUTHORS = {
+    sys: { nm: '站内公告', av: '投', lv: '官方', lvc: 'blue', z: 0, f: 0 }
   };
-
-  var CM_POSTS = [
-    {
-      id: 'd1', uid: 'a1', tm: '11-26 21:32', topic: '连号还是断区',
-      tt: '这期红球三连号带重号，下期一区还要不要补？',
-      tx: '2026136 期开 09 11 22 27 30 33 + 05，红球连号一出来就有人喊断区，我倒觉得下期一区还得回补。用工具箱把 3533 期筛了一遍，连号之后一区回补的次数确实不少，各位怎么看？',
-      shots: [
-        { r: '09 11 22 27 30 33', b: '05' },
-        { r: '03 08 14 19 26 31', b: '12' },
-        { r: '05 10 16 21 28 32', b: '08' }
-      ],
-      s: 1, c: 38, z: 80
-    },
-    {
-      id: 'd2', uid: 'a2', tm: '15 小时前', topic: '挑战每日十注',
-      tt: '本期纯凭感觉，10 注单式，大家帮我掌掌眼',
-      tx: '上期蓝球真香，这期还在慢慢摸，希望能再摸对一次，帮我看看这 10 注的分布有没有偏。',
-      elite: true, s: 2, c: 56, z: 132
-    },
-    {
-      id: 'd3', uid: 'a3', tm: '18 小时前', topic: '蓝球怎么选',
-      tt: '冷号憋了 9 期没出，是该盯还是该放？',
-      tx: '统计里 20 期未出的红号一共 3 个，历史上一旦扎堆超过 15 期，后面回补往往一起回来。这期我把其中 2 个放进了自己的 10 注里，剩下一个再看看。',
-      shots: [
-        { r: '02 07 13 20 25 32', b: '16' },
-        { r: '04 09 15 23 29 33', b: '11' }
-      ],
-      s: 0, c: 21, z: 46
-    },
-    {
-      id: 'd4', uid: 'a4', tm: '昨天 09:12', topic: '本期号码讨论',
-      tt: '和值连着两期落在 120-130，这次要不要往低走',
-      tx: '把近 100 期的和值拉成曲线，120 以上的连出很少超过 2 期。这期我倾向于 95-110 这个区间，蓝球还是小号为主。',
-      shots: [{ r: '06 12 18 24 29 31', b: '03' }],
-      s: 3, c: 17, z: 39
-    },
-    {
-      id: 'd5', uid: 'a5', tm: '昨天 22:40', topic: '晒我的模拟单',
-      tt: '模拟单 10 注打卡，第 8 天',
-      tx: '不吹不黑，就是每天固定 10 注模拟单，中了就记一下。好玩归好玩，别上头。',
-      shots: [{ r: '01 09 17 21 28 32', b: '07' }],
-      s: 0, c: 12, z: 34
-    },
-    {
-      id: 'd6', uid: 'a1', tm: '11-27 10:05', topic: '本期号码讨论', kind: 'video',
-      tt: '第 2026136 期开奖全程回放，连号出现在三区',
-      tx: '官方开奖录像，配上走势图看更直观。',
-      vid: { code: '2026136', dt: '2026-11-26', cover: 'assets/nxp/kai.jpg', sec: '04:12', play: '8.6万' },
-      s: 5, c: 9, z: 96
-    },
-    {
-      id: 'd7', uid: 'a4', tm: '11-26 19:30', topic: '蓝球怎么选', kind: 'video',
-      tt: '三分钟看懂蓝球遗漏值：怎么算、怎么用',
-      tx: '把遗漏值讲清楚，比死记冷热号有用。',
-      vid: { code: '2026135', dt: '2026-11-24', cover: 'assets/nxp/data.jpg', sec: '03:05', play: '3.1万' },
-      s: 4, c: 6, z: 58
-    },
-    {
-      id: 'd8', uid: 'a6', tm: '11-25 14:18', topic: '经验技巧分享',
-      tt: '三天打鱼两天晒网，反而更容易瞎选',
-      tx: '我的教训：看到谁中了个大的就跟着换号，最后什么都没沉淀。固定按自己的 10 注节奏走，至少能复盘。',
-      s: 2, c: 4, z: 17
-    }
-  ];
-
+  var CM_POSTS = [];
   var CM_TOPICS = [
-    { t: '挑战每日十注', n: '1.2 万人在聊', hot: 92 },
-    { t: '晒我的模拟单', n: '8843 人在聊', hot: 78 },
-    { t: '本期号码讨论', n: '6510 人在聊', hot: 71 },
-    { t: '蓝球怎么选', n: '4127 人在聊', hot: 63 },
-    { t: '连号还是断区', n: '3072 人在聊', hot: 55 },
-    { t: '经验技巧分享', n: '2480 人在聊', hot: 48 }
+    { t: '站务', n: '2 条帖子', hot: 92 },
+    { t: '开奖', n: '2 条帖子', hot: 84 },
+    { t: '开奖日历', n: '1 条帖子', hot: 76 },
+    { t: '新手指南', n: '1 条帖子', hot: 66 },
+    { t: '方法', n: '1 条帖子', hot: 56 },
+    { t: '工具', n: '1 条帖子', hot: 46 },
+    { t: '公益', n: '1 条帖子', hot: 36 }
   ];
-
-  var CM_SEED_CMT = {
-    d1: [
-      { u: '彩迷老王', t: '一区确实该补，上期断得太狠', tm: '21:44' },
-      { u: '小敏', t: '我下期放 3 个一区号，跟了', tm: '22:03' }
-    ],
-    d2: [
-      { u: '阿坤', t: '10 注跨度有点大，建议收一收', tm: '09:10' }
-    ],
-    d6: [
-      { u: '彩迷老王', t: '这期开奖节奏挺快，28 分钟就走完了', tm: '10:22' }
-    ]
-  };
-
-  var CM_MSGS = [
-    { k: 'zan', u: '彩迷老王', t: '赞了你的帖子', tm: '12 分钟前' },
-    { k: 'cmt', u: '小敏', t: '回复你：一区确实该补，上期断得太狠', tm: '1 小时前' },
-    { k: 'follow', u: '老陈看盘', t: '关注了你', tm: '3 小时前' },
-    { k: 'sys', u: '社区公告', t: '社区公约已更新：友善发言，不承诺收益，不晒票据信息', tm: '昨天' }
-  ];
-
+  var CM_SEED_CMT = {};
+  var CM_MSGS = [];
   var CM = (function () {
     function blank() { return { posts: [], likes: {}, cmts: {}, follow: {}, joined: {}, read: {} }; }
     function load() {
@@ -5964,11 +5959,9 @@
     }
     return { load: load, save: save };
   })();
-
   function cmAuthor(uid) {
     return CM_AUTHORS[uid] || { nm: '我', av: '我', lv: 'Lv1', z: 0, f: 0 };
   }
-
   function cmAll() {
     cmSrvLoad();
     var st = CM.load();
@@ -6017,29 +6010,24 @@
       };
     }));
   }
-
   function cmFollowed(uid) {
     if (!uid) return false;
     return !!CM.load().follow[uid];
   }
-
   function cmCmtCount(id, base) {
     var st = CM.load();
     var seed = (CM_SEED_CMT[id] || []).length, own = (st.cmts[id] || []).length;
     return (base || 0) + seed + own;
   }
-
   function cmBall(n, blue) {
     return '<i class="cm-b' + (blue ? ' bl' : '') + '">' + n + '</i>';
   }
-
   function shotCount(rn, bn) {
     if (rn < 6 || bn < 1) return 0;
     var c = 1;
     for (var i = 1; i <= 6; i++) c = c * (rn - 6 + i) / i;
     return Math.round(c) * bn;
   }
-
   function cmShot(it) {
     var r = it.r.split(' '), b = it.b ? it.b.split(' ') : [];
     var fs = r.length > 6 || b.length > 1;
@@ -6050,12 +6038,10 @@
     h += '<div class="cm-shot-f">模拟单 · 仅供娱乐</div></div>';
     return h;
   }
-
   function cmTopicTag(t) {
     if (!t) return '';
     return '<button class="cm-tag" onclick="event.stopPropagation();CM_TOPIC(\'' + t + '\')">#' + t + '</button>';
   }
-
   function cmPostHtml(p, st) {
     var h = '<div class="cm-post' + (p.mine ? ' cm-mine' : '') + '"' +
       ' onclick="CM_OPEN_DETAIL(\'' + p.id + '\')">';
@@ -6093,7 +6079,7 @@
         '<span>双色球 2026137 期</span></div>' +
         '<div class="cm-chip">上期模拟中 4+1</div>' +
         '<div class="cm-elite-f"><span class="cm-in">内含</span>' +
-        '<i>10 注单式</i><i>8+2 分享</i>' +
+        '<i>20 注单式</i><i>8+2 分享</i>' +
         '<span class="cm-an">分析</span><b class="cm-dia">◆ 38</b><span class="cm-ar">›</span></div></div>';
     }
     var liked = st.likes[p.id] ? 1 : 0;
@@ -6107,11 +6093,9 @@
       '</span></div></div>';
     return h;
   }
-
   function cmEmpty(icon, t, s, extra) {
     return '<div class="cm-empty-card"><b>' + t + '</b><p>' + s + '</p>' + (extra || '') + '</div>';
   }
-
   function cmVideoCard(p, st) {
     return '<div class="cm-vcard" onclick="CM_OPEN_DETAIL(\'' + p.id + '\')">' +
       '<div class="cm-vcover" onclick="event.stopPropagation();CM_VIDEO(\'' + p.vid.code + '\',\'' + p.vid.dt + '\')">' +
@@ -6122,7 +6106,6 @@
       '<div class="cm-vacts">' + CM_ICON.zan + '<u>' + (p.z + (st.likes[p.id] ? 1 : 0)) + '</u>' +
       CM_ICON.cmt + '<u>' + cmCmtCount(p.id, p.c) + '</u></div></div></div>';
   }
-
   // A/B 分组：同一台设备固定落在某一组（首次随机，之后写死），两组的曝光/点击各记各的
   function adBucket(pos) {
     try {
@@ -6144,7 +6127,6 @@
       '<img class="cm-ad-th" src="' + imgSrc(a.img, 'assets/ads/news_a.jpg') + '" alt="" loading="lazy">' +
       adX(a) + '</div>';
   }
-
   function cmFeedHtml(list, st) {
     var ad = cmAdRow(), out = [];
     list.forEach(function (p, i) {
@@ -6154,7 +6136,6 @@
     if (ad && list.length < 3) out.push(ad);
     return out.join('');
   }
-
   function cmFeedOf(tab) {
     var st = CM.load(), all = cmAll();
     if (tab === 'focus') return all.filter(function (p) { return p.mine || cmFollowed(p.uid); });
@@ -6166,14 +6147,12 @@
     }
     return all;
   }
-
   function viewCommunity() {
     var st = CM.load();
     var tab = state.cmTab || 'share';
     var all = cmAll();
     var cur = state.cmTopic ? all.filter(function (p) { return p.topic === state.cmTopic; }) : null;
     var h = '';
-
     if (state.cmTopic) {
       var tp = null;
       CM_TOPICS.forEach(function (x) { if (x.t === state.cmTopic) tp = x; });
@@ -6187,7 +6166,6 @@
         : cmEmpty('', '这个话题还没有帖子', '你可以发第一条，说说自己的看法。', '<button class="cm-btn" onclick="CM_OPEN_POST()">发帖</button>')) + '</div>' + cmPager(prT);
       return h;
     }
-
     h += '<div class="cm-seg">' +
       '<div class="cm-seg-l">' +
       ['focus:关注', 'share:分享', 'rec:推荐', 'video:视频'].map(function (x) {
@@ -6197,16 +6175,13 @@
       '</div>' +
       '<button class="cm-msg" onclick="CM_MSG()">' + CM_ICON.bell +
       (cmUnread() ? '<i class="cm-dot">' + cmUnread() + '</i>' : '') + '</button></div>';
-
     if (tab === 'share') {
       h += '<div class="cm-topicbar"><span class="cm-tb-l">正在热议</span>' + CM_TOPICS.slice(0, 3).map(function (x) {
         return '<button class="cm-tchip" onclick="CM_TOPIC(\'' + x.t + '\')">#' + x.t + '</button>';
       }).join('') + '</div>';
     }
-
     var list = cur || cmFeedOf(tab);
     var pr = cmPaged(list);
-
     if (tab === 'focus' && !list.length) {
       h += cmEmpty('', '还没有关注的人', '关注后，他们的新帖会出现在这里。');
       h += '<div class="cm-sug"><div class="cm-sug-h">推荐关注</div>' + Object.keys(CM_AUTHORS).slice(0, 4).map(function (uid) {
@@ -6221,45 +6196,31 @@
     } else {
       h += '<div class="cm-feed">' + cmFeedHtml(pr.rows, st) + '</div>' + cmPager(pr);
     }
-
     if (tab === 'rec') {
       h += '<div class="cm-rec-t"><b>你可能感兴趣的话题</b></div>' +
         '<div class="cm-hot-g">' + CM_TOPICS.slice(1, 5).map(function (t) {
           return '<button onclick="CM_TOPIC(\'' + t.t + '\')"><i>#</i>' + t.t + '</button>';
         }).join('') + '</div>';
     }
-
     h += '<div class="cm-hot"><div class="cm-hot-h"><b>热门话题</b>' +
       '<button onclick="CM_TOPIC_BOARD()">更多 ›</button></div>' +
       '<div class="cm-hot-g">' + CM_TOPICS.map(function (t) {
         return '<button onclick="CM_TOPIC(\'' + t.t + '\')"><i>#</i>' + t.t + '</button>';
       }).join('') + '</div></div>';
-
     h += '<div class="cm-rule"><b>社区公约</b><span>友善交流，不辱骂不引战；只聊数据与玩法，不承诺收益、不荐号收费；' +
       '不晒票据二维码与个人信息；未成年人请勿参与任何彩票相关话题。</span></div>';
-
     return h;
   }
-
   function cmUnread() {
     var st = CM.load();
     return CM_MSGS.filter(function (m, i) { return !st.read['m' + i]; }).length;
   }
-
   var CM_ICON = {
     share: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 13.6v5.2c0 .8.6 1.4 1.4 1.4h12c.8 0 1.4-.6 1.4-1.4v-5.2"/><path d="M12 15.4V4.2"/><path d="M8.2 7.8 12 4l3.8 3.8"/></svg>',
     cmt: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 12.2c0 3.7-3.9 6.7-8.6 6.7-1 0-2-.1-2.9-.4L4.4 20l1.4-3.5c-1.2-1.2-1.9-2.7-1.9-4.3 0-3.7 3.9-6.7 8.6-6.7s8.1 3 8.1 6.7z"/></svg>',
     zan: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 10.6 11 3.4c1.5 0 2.4 1 2.4 2.6v3h4.6c1.2 0 2 1 1.8 2.2l-1 5.4c-.2 1-1 1.6-2 1.6H7.4"/><path d="M3.6 10.6h1.8v7.6H3.6z"/></svg>',
     bell: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 10.4a5.4 5.4 0 0 1 10.8 0v3.2l1.5 2.4H5.1l1.5-2.4z"/><path d="M10 19.2a2.2 2.2 0 0 0 4 0"/></svg>'
   };
-
-  function cmNow() {
-    var d = new Date();
-    var mm = ('0' + (d.getMonth() + 1)).slice(-2), dd = ('0' + d.getDate()).slice(-2);
-    var hh = ('0' + d.getHours()).slice(-2), mi = ('0' + d.getMinutes()).slice(-2);
-    return mm + '-' + dd + ' ' + hh + ':' + mi;
-  }
-
   function cmSheet(inner) {
     window.CM_CLOSE();
     var d = document.createElement('div');
@@ -6267,12 +6228,10 @@
     d.innerHTML = '<i class="cm-mask" onclick="CM_CLOSE()"></i>' + inner;
     document.body.appendChild(d);
   }
-
   window.CM_CLOSE = function () {
     var d = document.getElementById('cmSheet');
     if (d) d.remove();
   };
-
   // ---- 页签 / 话题 / 关注
   window.CM_TAB = function (t) {
     state.cmTab = t;
@@ -6281,32 +6240,27 @@
     render();
     window.scrollTo({ top: 0 });
   };
-
   window.CM_TOPIC = function (t) {
     state.cmTopic = t;
     state.cmPg = 1;
     render();
     window.scrollTo({ top: 0 });
   };
-
   window.CM_BACK_TOPIC = function () {
     state.cmTopic = '';
     state.cmPg = 1;
     render();
   };
-
   window.CM_JOIN_TOPIC = function () {
     var st = CM.load(), t = state.cmTopic;
     if (st.joined[t]) { delete st.joined[t]; CM.save(st); render(); return toast('已退出话题'); }
     st.joined[t] = 1; CM.save(st); render(); toast('已参与 #' + t);
   };
-
   window.CM_FOLLOW = function (uid) {
     var st = CM.load(), a = cmAuthor(uid);
     if (st.follow[uid]) { delete st.follow[uid]; CM.save(st); render(); return toast('已取消关注'); }
     st.follow[uid] = 1; CM.save(st); render(); toast('已关注 ' + a.nm);
   };
-
   window.CM_TOPIC_BOARD = function () {
     var max = CM_TOPICS[0].hot;
     cmSheet('<div class="cm-sheet"><div class="cm-sh"><b>热门话题榜</b>' +
@@ -6319,7 +6273,6 @@
           '<span class="cm-tb-c">' + t.n + '</span></div>';
       }).join('') + '</div></div>');
   };
-
   // ---- 帖子详情
   var CM_CMTS = {}, CM_CUR = '';
   function cmSrvPid(id) {
@@ -6393,7 +6346,6 @@
       '<button class="cm-pub sm" onclick="CM_SEND_CMT(\'' + id + '\')">发送</button></div></div>';
     cmSheet(body);
   };
-
   // ---- 更多（举报 / 不感兴趣）
   window.CM_MORE = function (id) {
     var mp = cmAll().filter(function (x) { return x.id === id; })[0];
@@ -6405,18 +6357,15 @@
       '<button class="cm-rowbtn" onclick="CM_CLOSE();CM_SHARE(\'' + id + '\')">复制分享链接</button>' +
       '</div></div>');
   };
-
   window.CM_REPORT = function () {
     CM_CLOSE();
     toast('已提交举报，我们会按社区公约处理');
   };
-
   // ---- 视频
   window.CM_VIDEO = function (code, dt) {
     CM_CLOSE();
     LV.open(code, dt);
   };
-
   // ---- 分享 / 点赞 / 删除
   window.CM_SHARE = function (id) {
     var url = location.href.replace(/#.*$/, '') + (id ? ('#post-' + id) : '');
@@ -6424,14 +6373,12 @@
       navigator.clipboard.writeText(url).then(function () { toast('已复制分享链接'); }, function () { toast('复制失败'); });
     } else { toast('这台设备不支持一键复制'); }
   };
-
   window.CM_ZAN = function (id) {
     var st = CM.load();
     if (st.likes[id]) delete st.likes[id]; else st.likes[id] = 1;
     CM.save(st);
     render();
   };
-
   // 详情层点赞：不重建整层，只就地更新按钮，保住评论草稿与滚动位置
   window.CM_ZAN_DT = function (id) {
     var st = CM.load();
@@ -6444,7 +6391,6 @@
       b.innerHTML = CM_ICON.zan + (p.z + on);
     }
   };
-
   window.CM_DEL = function (id) {
     var st = CM.load();
     st.posts = st.posts.filter(function (p) { return p.id !== id; });
@@ -6453,7 +6399,6 @@
     render();
     toast('已删除');
   };
-
   // ---- 编辑自己的帖子：标题/正文/话题/附带号码/付费都能改，评论/点赞/发布时间都不动
   var CM_EDIT_ID = '';
   window.CM_OPEN_EDIT = function (id) {
@@ -6519,7 +6464,6 @@
     }
     setTimeout(function () { var i = document.getElementById('cmPostTt'); if (i) i.focus(); }, 120);
   };
-
   window.CM_SAVE_EDIT = function (id) {
     var tt = ((document.getElementById('cmPostTt') || {}).value || '').trim();
     var tx = ((document.getElementById('cmPostTx') || {}).value || '').trim();
@@ -6577,7 +6521,6 @@
       saveLocal(1, '已改在本机，联网后再保存');
     }).catch(function () { saveLocal(1, '已改在本机，联网后再保存'); });
   };
-
   // ---- 发帖
   window.CM_OPEN_POST = function () {    CM_EDIT_ID = ''; var tops = CM_TOPICS.map(function (t) {
       return '<button class="cm-tchip" data-t="' + t.t + '" onclick="CM_PICK_TOPIC(this)">#' + t.t + '</button>';
@@ -6616,14 +6559,12 @@
       '<div class="cm-rule sm">发布即表示同意社区公约：不承诺收益、不荐号收费、不晒票据个人信息。</div>' +
       '</div><div class="cm-sf"><button class="cm-pub" id="cmFootBtn" onclick="CM_FOOT()">发布</button></div></div>');
   };
-
   var CM_TOPIC_PICK = '';
   window.CM_PICK_TOPIC = function (b) {
     var on = b.classList.contains('on');
     Array.prototype.forEach.call(document.querySelectorAll('.cm-pick .cm-tchip'), function (x) { x.classList.remove('on'); });
     if (!on) { b.classList.add('on'); CM_TOPIC_PICK = b.dataset.t; } else { CM_TOPIC_PICK = ''; }
   };
-
   // 可附带的号码：模拟摇奖刚出的一注 + 本期 10 注
   var CM_SHOTS = [], CM_SHOT_OPTS_CACHE = null, CM_MAN_SEL = { r: [], b: [] };
   var CM_SHOT_MAX = 5;
@@ -6645,14 +6586,11 @@
     CM_SHOT_OPTS_CACHE = out;
     return out;
   }
-
   function cmShotKey(o) { return o.lab + '|' + o.r + '|' + o.b; }
-
   function cmShotLabel() {
     var b = document.getElementById('cmShotOn');
     if (b) b.textContent = CM_SHOTS.length ? ('已选 ' + CM_SHOTS.length + ' 注 ›') : '选择 ›';
   }
-
   function cmShotPaintRows() {
     var opts = cmShotOpts();
     Array.prototype.forEach.call(document.querySelectorAll('#cmShotList .cm-srow'), function (x) {
@@ -6661,13 +6599,12 @@
       x.classList.toggle('on', !!key && CM_SHOTS.some(function (s) { return s.key === key; }));
     });
   }
-
   function cmShotPreview() {
     var pv = document.getElementById('cmShotPv');
     if (!pv) return;
     if (!CM_SHOTS.length) {
       pv.innerHTML = '<span class="cm-spv-t">最多带 ' + CM_SHOT_MAX +
-        ' 注：可以从本期 10 注里多选，也可以手动填（支持复式）</span>';
+        ' 注：可以从本期 20 注里多选，也可以手动填（支持复式）</span>';
       return;
     }
     pv.innerHTML = CM_SHOTS.map(function (s, i) {
@@ -6679,15 +6616,12 @@
         '<button class="cm-spvx" onclick="CM_SHOT_REMOVE(' + i + ')" aria-label="移除">×</button></div>';
     }).join('');
   }
-
   window.CM_SHOT_REMOVE = function (i) {
     if (!CM_SHOTS[i]) return;
     CM_SHOTS.splice(i, 1);
     cmShotPaintRows(); cmShotLabel(); cmShotPreview();
   };
-
   var CM_PAY_ON = false;
-
   window.CM_TOGGLE_PAY = function () {
     if (!CM_PAY_ON && !vipActive()) return cmPayNeedVip();
     CM_PAY_ON = !CM_PAY_ON;
@@ -6699,28 +6633,24 @@
       setTimeout(function () { if (box) box.scrollIntoView({ block: 'nearest' }); }, 80);
     }
   };
-
   function cmPayNeedVip() {
     var h = document.getElementById('cmPayHint');
     if (!h) return;
     h.style.display = 'block';
     setTimeout(function () { h.scrollIntoView({ block: 'nearest' }); }, 80);
   }
-
   function cmUnlockList() {
     try { return JSON.parse(localStorage.getItem('ssq_unlocked') || '[]') || []; } catch (e) { return []; }
   }
   function cmUnlocked(id) { return cmUnlockList().indexOf(id) >= 0; }
   // v940：带 pay 的帖子（要扣积分的）默认不列号码；v943 起改回「积分解锁」，本机付过、作者本人、帖子免费都直接看
   function cmPaid(p) { return !!(p && p.pay && p.shots); }
-
   function cmPayUnlocked(p) {
     if (!p || !p.pay) return true;
     if (p.mine || p.me || (p.uid && p.uid === accUid())) return true;
     if (!(Number(p.pay.pts) > 0)) return true;
     return cmUnlocked(p.id);
   }
-
   function cmPayBlock(p) {
     var n = (p.shots || []).length;
     if (cmPayUnlocked(p)) {
@@ -6744,10 +6674,8 @@
       (need > 0 ? (have >= need ? '解锁看号码' : '积分不够 · 去攒') : '直接查看') + '</span></div></div>' +
       '<div class="cm-dl-line"><i onclick="event.stopPropagation();CM_DL()">下载 App 装到手机上 ›</i></div>';
   }
-
   // 兼容旧调用名
   function cmPayCard(p) { return cmPayBlock(p); }
-
   // ---------- v940 社区列表分页：每页 10 条 ----------
   var CM_PG_SIZE = 10;
   function cmPaged(list) {
@@ -6770,9 +6698,8 @@
     render();
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
   };
-
   // ---------- v940 安装到手机弹层；v949 改用 App：直接给安卓安装包 ----------
-  var APK_FALLBACK = { name: '小彩主-1.7.apk', kb: 297, ver: '1.7' };
+  var APK_FALLBACK = { name: '小彩主-1.9.0.apk', kb: 29749, ver: '1.9.0' };
   window.CM_DL = function () {
     var now = '';
     try { now = location.protocol + '//' + location.host; } catch (e) { now = ''; }
@@ -6805,7 +6732,6 @@
       .then(function (d) { clearTimeout(timer); fill(d, false); })
       .catch(function () { clearTimeout(timer); fill(null, true); });
   };
-
   window.CM_DL_SHEET = function (o) {
     o = o || {};
     var ua = navigator.userAgent || '';
@@ -6831,7 +6757,7 @@
     var steps = mob
       ? '<div class="cm-dl-step" style="text-align:left"><em>1</em><div>点上面按钮下载安装包，下完在通知栏点一下开始安装</div></div>' +
         '<div class="cm-dl-step" style="text-align:left"><em>2</em><div>系统提示「未知来源应用」时，允许这一次（本站不走应用商店，属正常）</div></div>' +
-        '<div class="cm-dl-step" style="text-align:left"><em>3</em><div>桌面出现「小彩主」图标，第一次打开填下面这个服务器地址，之后点开就直接进</div></div>'
+        '<div class="cm-dl-step" style="text-align:left"><em>3</em><div>桌面出现「彩数网」图标，第一次打开填下面这个服务器地址，之后点开就直接进</div></div>'
       : '<div class="cm-dl-step" style="text-align:left"><em>1</em><div>' +
         (pub ? '手机用 4G/5G 或任意 Wi-Fi 都能下载安装，不用连这台电脑的网络'
           : '手机和这台电脑连同一个 Wi-Fi') + '</div></div>' +
@@ -6855,7 +6781,6 @@
       '<p class="cm-paynote" style="text-align:left">装的只是打开本站的壳，号码看不看得到只看积分，跟装不装没关系；装不上也能用浏览器打开，功能一样。</p>' +
       '<button class="cm-rowbtn" onclick="CM_CLOSE()">我知道了</button></div></div>');
   };
-
   window.CM_DL_COPY = function (id) {
     var t = '';
     try { t = (document.getElementById(id || 'cmDlUrl') || {}).innerText || ''; } catch (e) { }
@@ -6866,7 +6791,93 @@
     } catch (e) { }
     toast('长按地址手动复制');
   };
-
+  // ---------- v198：App 壳内版本探查 / 更新提示（网页版不打扰） ----------
+  function updNativeVer() {
+    try {
+      var v = String(window.__XCZ_VER__ || '').trim();
+      if (v) return v;
+      var ua = navigator.userAgent || '';
+      var m = ua.match(/XiaoCaiZhuApp\/([0-9]+(?:\.[0-9]+)*)/i);
+      if (m && m[1] === '1.0') return '1.9.7'; // 1.9.7 及更早的壳 UA 写死 1.0，按实际末版显示
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  }
+  function updCmp(a, b) {
+    var pa = String(a || '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
+    var pb = String(b || '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
+    var n = Math.max(pa.length, pb.length);
+    for (var i = 0; i < n; i++) {
+      var x = pa[i] || 0, y = pb[i] || 0;
+      if (x > y) return 1;
+      if (x < y) return -1;
+    }
+    return 0;
+  }
+  function updEsc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function updSkipKey() { return 'xcz_upd_skip_v1'; }
+  function updSkipped(v) {
+    try {
+      var o = JSON.parse(localStorage.getItem(updSkipKey()) || '{}');
+      return o && o.v === v && (Date.now() - Number(o.t || 0) < 24 * 3600 * 1000);
+    } catch (e) { return false; }
+  }
+  window.CM_UPDATE_LATER = function () {
+    try {
+      var o = window.__XCZ_UPD_LAST || {};
+      localStorage.setItem(updSkipKey(), JSON.stringify({ v: o.latest || '', t: Date.now() }));
+    } catch (e) { }
+    window.CM_CLOSE();
+  };
+  window.CM_UPDATE_SHEET = function (d, cur) {
+    d = d || {};
+    var latest = String(d.latest || '').trim();
+    var force = !!d.force || (!!d.min && updCmp(cur, d.min) < 0);
+    var notes = String(d.notes || '').trim();
+    var noteHtml = notes ? '<div class="cm-upd-notes">' + updEsc(notes).replace(/\n/g, '<br>') + '</div>' : '';
+    var url = String(d.url || '').trim();
+    if (!latest || !url) return;
+    window.__XCZ_UPD_LAST = { latest: latest, force: force };
+    var size = d.kb ? (' · ' + d.kb + ' KB') : '';
+    cmSheet('<div class="cm-sheet cm-sheet-sm cm-upd">' +
+      '<div class="cm-sh"><b>发现新版本</b>' +
+      (force ? '' : '<button class="cm-x" onclick="CM_UPDATE_LATER()">×</button>') + '</div>' +
+      '<div class="cm-sb">' +
+      '<div class="cm-upd-hero"><span class="cm-upd-badge">' + (force ? '必须更新' : '可更新') + '</span>' +
+      '<div class="cm-upd-vs"><b>v' + updEsc(latest) + '</b><em>当前 v' + updEsc(cur) + '</em></div></div>' +
+      noteHtml +
+      '<a class="cm-dl-get cm-upd-get" href="' + updEsc(url) + '" download><b>立即更新</b>' +
+      '<i>安卓安装包' + size + ' · 安装后数据不会丢</i></a>' +
+      (force
+        ? '<p class="cm-paynote">这个版本必须更新后才能继续使用；更新不会删除账号、积分和历史记录。</p>'
+        : '<button class="cm-rowbtn" onclick="CM_UPDATE_LATER()">以后再说</button>' +
+          '<p class="cm-paynote">更新不会删除账号、积分和历史记录；不更新也能继续用当前版本。</p>') +
+      '</div></div>');
+  };
+  window.CM_UPDATE_CHECK = function (manual) {
+    try {
+      if (!manual && window.__XCZ_UPD_CHECKED) return;
+      var ua = navigator.userAgent || '';
+      var inApp = !!(window.__XCZ_APP__ || /;\s*wv\)/i.test(ua) || /XiaoCaiZhuApp\//i.test(ua));
+      if (!inApp) return;
+      if (/iPhone|iPad|iPod/i.test(ua)) return; // iOS 不能直接装 IPA，不在这里弹
+      var cur = updNativeVer();
+      if (!cur) return;
+      window.__XCZ_UPD_CHECKED = 1;
+      fetch('api/app/version?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || !d.ok || d.enabled === false || !d.latest) return;
+          if (updCmp(cur, d.latest) >= 0) return;
+          var force = !!d.force || (!!d.min && updCmp(cur, d.min) < 0);
+          if (!force && !manual && updSkipped(d.latest)) return;
+          window.CM_UPDATE_SHEET(d, cur);
+        })
+        .catch(function () { });
+    } catch (e) { }
+  };
   window.CM_UNLOCK = function (id) {
     var p = cmAll().filter(function (x) { return x.id === id; })[0];
     if (!p || !p.pay) return;
@@ -6897,7 +6908,6 @@
       '<button class="cm-rowbtn" onclick="CM_CLOSE()">先不看</button>' +
       '</div></div>');
   };
-
   window.CM_DO_UNLOCK = function (id) {
     var p = cmAll().filter(function (x) { return x.id === id; })[0];
     var need = (p && p.pay && Number(p.pay.pts) > 0) ? Number(p.pay.pts) : 0;
@@ -6930,7 +6940,6 @@
       })
       .catch(function () { toast('解锁失败：服务没响应'); });
   };
-
   function cmPayHit(shots) {
     var rv = (D && D.review) || null;
     if (!rv || !rv.red) return '—';
@@ -6943,7 +6952,6 @@
     });
     return best + '+' + blue;
   }
-
   function cmPayTags(shots) {
     var fs = shots.filter(function (x) { return x.r.split(' ').length > 6 || x.b.split(' ').length > 1; })[0];
     var out = [shots.length + ' 注号码'];
@@ -6951,7 +6959,6 @@
     else out.push('单式');
     return out;
   }
-
   window.CM_TOGGLE_SHOT = function () {
     var box = document.getElementById('cmShotList'), b = document.getElementById('cmShotOn');
     if (!box) return;
@@ -6971,7 +6978,6 @@
           ball(parseInt(o.b, 10), true, 'xs') +
           '<span class="cm-sc">✓</span></button>';
       }).join('') : '<div class="cm-spv-t" style="padding:10px">本期还没有可选号码</div>';
-
       box.dataset.filled = '1';
       box.dataset.cur = '';
     }
@@ -6979,7 +6985,6 @@
     if (b) b.textContent = open ? '收起' : (CM_SHOTS.length ? ('已选 ' + CM_SHOTS.length + ' 注 ›') : '选择 ›');
     cmShotPreview();
   };
-
   window.CM_PICK_SHOT = function (k) {
     var opts = cmShotOpts(), o = opts[k];
     if (!o) return;
@@ -6992,7 +6997,6 @@
     }
     cmShotPaintRows(); cmShotLabel(); cmShotPreview();   // 列表保持展开，方便继续点
   };
-
   function cmManGrid() {
     var red = document.getElementById('cmManRed'), blue = document.getElementById('cmManBlue');
     if (!red || red.dataset.filled) return;
@@ -7004,7 +7008,6 @@
     blue.innerHTML = h;
     red.dataset.filled = '1';
   }
-
   function cmManPaint() {
     var sel = CM_MAN_SEL;
     Array.prototype.forEach.call(document.querySelectorAll('#cmManRed .cm-mnum'), function (x) {
@@ -7017,7 +7020,6 @@
     if (sum) sum.textContent = '已选 ' + sel.r.length + ' 红 ' + sel.b.length + ' 蓝' +
       (shotCount(sel.r.length, sel.b.length) ? ' · ' + shotCount(sel.r.length, sel.b.length) + ' 注' : '');
   }
-
   window.CM_MAN_OPEN = function () {
     var list = document.getElementById('cmShotList'), man = document.getElementById('cmManBox'),
       b = document.getElementById('cmShotOn');
@@ -7031,7 +7033,6 @@
     if (b) b.textContent = '收起';
     cmManPaint();
   };
-
   window.CM_MAN_TOGGLE = function (n, blue) {
     var sel = CM_MAN_SEL, arr = blue ? sel.b : sel.r, lim = blue ? 16 : 20, min = blue ? 1 : 6;
     var at = arr.indexOf(n);
@@ -7042,12 +7043,10 @@
     }
     cmManPaint();
   };
-
   window.CM_MAN_RESET = function () {
     CM_MAN_SEL = { r: [], b: [] };
     cmManPaint();
   };
-
   window.CM_MAN_OK = function () {
     var sel = CM_MAN_SEL;
     if (sel.r.length < 6) return toast('红球至少 6 个');
@@ -7067,14 +7066,12 @@
     if (man) man.style.display = 'none';
     cmManPaint(); cmShotPaintRows(); cmShotLabel(); cmShotPreview();
   };
-
   window.CM_FOOT = function () {
     var sh = document.querySelector('.cm-sheet');
     if (sh && sh.classList.contains('man')) return CM_MAN_OK();
     if (CM_EDIT_ID) return CM_SAVE_EDIT(CM_EDIT_ID);
     return CM_PUBLISH();
   };
-
   window.CM_PUBLISH = function () {
     var tt = (document.getElementById('cmPostTt') || {}).value || '';
     var tx = (document.getElementById('cmPostTx') || {}).value || '';
@@ -7141,7 +7138,6 @@
       saveLocal(0); clearDraft(); render(); toast('已存本机，联网后再发一次');
     });
   };
-
   // ---- 评论
   window.CM_OPEN_CMT = function (id) {
     CM_OPEN_DETAIL(id);
@@ -7150,7 +7146,6 @@
       if (i) i.focus();
     }, 120);
   };
-
   window.CM_SEND_CMT = function (id) {
     var el = document.getElementById('cmCmtIn');
     var v = el ? el.value.trim() : '';
@@ -7187,7 +7182,6 @@
       saveLocal(0); CM_OPEN_DETAIL(id); render(); toast('已在本机发出，联网后再试');
     });
   };
-
   // ---- 消息中心
   window.CM_MSG = function () {
     var st = CM.load();
@@ -7207,19 +7201,13 @@
       '<div class="cm-msg-f"><button onclick="CM_CLOSE();CM_TAB(\'focus\')">看看关注的人的动态 ›</button></div>' +
       '</div></div>');
   };
-
   window.CM_READ_ALL = function () {
     var st = CM.load();
     CM_MSGS.forEach(function (m, i) { st.read['m' + i] = 1; });
     CM.save(st);
     CM_CLOSE(); render(); toast('已全部标为已读');
   };
-
-  /* ---------- 情报资讯 ---------- */
-  function nwBall(n, blue) {
-    return '<i class="nw-b' + (blue ? ' blue' : '') + '">' + (n < 10 ? '0' : '') + n + '</i>';
-  }
-
+  /* ---------- 资讯动态 ---------- */
   /* ---------- 资讯板块（大奖新闻式布局，内容全部由本地开奖库生成） ---------- */
   function nxpStats(n) {
     var arr = D.all.slice(-n), cnt = {};
@@ -7250,7 +7238,7 @@
       if (g1.m) ns.push({ t: '第 ' + m.last + ' 期一等奖单注 ' + nxpMoney(g1.m) + '，当期派奖 ' + nxpMoney(dd.add2), chip: '派奖', s: '福彩公告', img: 'pai', go: 'draw' });
       if (dd.pool) ns.push({ t: '奖池滚存 ' + nxpMoney(dd.pool) + '，下期一等奖派奖继续', chip: '奖池', s: '福彩公告', img: 'pai', go: 'draw' });
       if (g2.n) ns.push({ t: '二等奖 ' + g2.n + ' 注，单注 ' + nxpMoney(g2.m), chip: '奖金', s: '福彩公告', img: 'pai', go: 'draw' });
-      if (!ns.length) ns.push({ t: '本期 ' + (fc ? fc.period : m.next) + ' 的 10 注模拟单已生成', chip: '模拟单', s: '数据台', img: 'pai', go: 'rec' });
+      if (!ns.length) ns.push({ t: '本期 ' + (fc ? fc.period : m.next) + ' 的 20 注模拟单已生成', chip: '模拟单', s: '数据台', img: 'pai', go: 'rec' });
       return ns;
     }
     var out = [];
@@ -7259,8 +7247,8 @@
     } else {
       out.push({ t: '第 ' + m.last + ' 期开奖：' + last.map(p2).join(' ') + ' ＋ ' + p2(m.lastBlue), chip: '双色球', s: '本地开奖库', img: 'kai', go: 'draw' });
     }
-    out.push({ t: '本期 ' + (fc ? fc.period : m.next) + ' 的 10 注模拟单已生成', chip: '模拟单', s: '数据台', img: 'data', go: 'rec' });
-    out.push({ t: rv ? ('上期 10 注里最好一注中 ' + rv.bestRed + ' 个红球') : '上期模拟复盘', chip: '复盘', s: '数据复盘', img: 'kai', go: 'news' });
+    out.push({ t: '本期 ' + (fc ? fc.period : m.next) + ' 的 20 注模拟单已生成', chip: '模拟单', s: '数据台', img: 'data', go: 'rec' });
+    out.push({ t: rv ? ('上期 ' + (rv.n || 20) + ' 注里最好一注中 ' + rv.bestRed + ' 个红球') : '上期模拟复盘', chip: '复盘', s: '数据复盘', img: 'kai', go: 'news' });
     return out;
   }
   // 每期开奖快讯：从中奖新闻背后补齐条数，数据全部来自本地官方开奖库
@@ -7319,13 +7307,11 @@
       else window.scrollTo(0, y);
     });
   };
-
   // v1139：资讯列表用的深蓝封面（之前的蓝色那套，按行轮换）
   var NXP_CV_BLUE = ['assets/nxp/blue_1.jpg', 'assets/nxp/blue_2.jpg', 'assets/nxp/blue_3.jpg', 'assets/nxp/blue_4.jpg', 'assets/nxp/blue_5.jpg', 'assets/nxp/blue_6.jpg'];
-
   function viewNxp() {
     var tab = state.newsTab || 'kai';
-    var tabs = [['kai', '中奖新闻'], ['data', '新浪名家'], ['ke', '派奖活动'], ['more', '更多资讯']];
+    var tabs = [['kai', uiLabel('newsTabWin', '中奖新闻')], ['data', uiLabel('newsTabSina', '新浪名家')], ['ke', uiLabel('newsTabAct', '派奖活动')], ['more', uiLabel('newsTabMore', '更多资讯')]];
     var off = function (c) {
       return (NEWS.items || []).filter(function (x) { return x.cat === c; });
     };
@@ -7371,7 +7357,7 @@
     var h = '<div class="nxp">' +
       '<div class="nxp-tabs">' + tabs.map(function (x) {
         var on = tab === x[0];
-        return '<button class="nxp-tb' + (on ? ' on' : '') + '" onclick="NXP_TAB(\'' + x[0] + '\')">' + x[1] + '</button>';
+        return '<button class="nxp-tb' + (on ? ' on' : '') + '" onclick="NXP_TAB(\'' + x[0] + '\')">' + uiEsc(x[1]) + '</button>';
       }).join('') + '</div>' +
       '<div class="nxp-list">' + rows.map(function (it, i) {
         var act = it.url ? "NXP_OPEN('" + it.url + "')" : "GO('" + it.go + "')";
@@ -7391,11 +7377,51 @@
       '<div class="nxp-src">' + note + '</div></div>';
     return h;
   }
-
   // 站内资讯阅读（覆盖层，正文已采集到本地 news.json，不外链）
   window.NXP_OPEN = function (url, backLabel) {
     var it = (NEWS.items || []).filter(function (x) { return x.url === url; })[0];
     if (!it) return toast('这条资讯没找到');
+    // v20261218news1：首屏索引不带正文，点开时再取单篇，避免把 2MB 正文全量下载
+    if (!it.body && it.k) {
+      var lel = document.getElementById('nxpRead');
+      if (!lel) {
+        lel = document.createElement('div');
+        lel.id = 'nxpRead';
+        lel.className = 'nxpr';
+        document.body.appendChild(lel);
+      }
+      lel.innerHTML = '<div class="nxpr-hd"><button class="backbtn" onclick="NXP_CLOSE()">&lt; 返回' +
+        (backLabel || '资讯列表') + '</button></div><div class="loading"><div><div class="skel"></div><div>正在打开文章…</div></div></div>';
+      lel.classList.add('on');
+      if (!window.NXPH) {
+        try { history.pushState({ nxp: 1 }, ''); window.NXPH = true; } catch (err) { }
+      }
+      // 文章正文异步返回时，用户可能已经关掉阅读层或改点了另一篇；用 token 让旧请求失效
+      window.__NXPT = (window.__NXPT || 0) + 1;
+      var nxpToken = window.__NXPT;
+      fetch('data/news_bodies/' + it.k + '.json')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (x) {
+          if (nxpToken !== window.__NXPT) return;
+          var cur = document.getElementById('nxpRead');
+          if (!cur || !cur.classList.contains('on')) return;
+          if (x && x.body) {
+            it.body = x.body;
+            window.NXP_OPEN(url, backLabel);
+          } else {
+            toast('正文没取到，请稍后再试');
+            window.NXP_CLOSE();
+          }
+        })
+        .catch(function () {
+          if (nxpToken !== window.__NXPT) return;
+          var cur = document.getElementById('nxpRead');
+          if (!cur || !cur.classList.contains('on')) return;
+          toast('正文没取到，请检查网络');
+          window.NXP_CLOSE();
+        });
+      return;
+    }
     var el = document.getElementById('nxpRead');
     if (!el) {
       el = document.createElement('div');
@@ -7433,9 +7459,9 @@
       (body || '<p class="nxpr-empty">这篇的正文还没采到，等下次自动更新后再看。</p>') +
       adEnd('readEnd') +
       '<div class="nxpr-src">' + (it.cat === 'tip'
-        ? '内容为站内整理的方法思路，整理于 ' + it.date + '；仅供阅读参考，不构成投注建议，请理性购彩。'
-        : '内容采集自 ' + it.s + '，发布于 ' + it.date + '，仅作资讯展示。' +
-        (it.cat === 'exp' ? ' 名家观点仅供数据参考，不构成投注建议，请理性购彩。' : '')) + '</div></div>';
+        ? uiTpl('newsFootTip', '内容为站内整理的方法思路，整理于 {date}；仅供阅读参考，不构成投注建议，请理性购彩。', { date: it.date })
+        : uiTpl('newsFootSrc', '内容采集自 {src}，发布于 {date}，仅作资讯展示。', { src: it.s, date: it.date }) +
+        (it.cat === 'exp' ? ' ' + uiLabel('newsFootExp', '名家观点仅供数据参考，不构成投注建议，请理性购彩。') : '')) + '</div></div>';
     el.classList.add('on');
     el.querySelector('.nxpr-bd').scrollTop = 0;
     if (!window.NXPH) {
@@ -7451,16 +7477,13 @@
       try { history.back(); } catch (err) { window.__nxpPop = false; }
     }
   };
-
   function viewNews() {
-    // 情报资讯页只保留资讯板块（四页签 + 列表），页签以上的卡片全部去掉
+    // 资讯动态页只保留资讯板块（四页签 + 列表），页签以上的卡片全部去掉
     var h = '';
     h += '<div id="nxpSec">' + viewNxp() + '</div>';
-    h += '<div class="disclaim">数据均由本地开奖库统计生成，仅供信息参考；理性购彩，未成年人不得购买彩票。</div>';
+    h += '<div class="disclaim">' + uiEsc(uiLabel('disclaimerData', '数据均由本地开奖库统计生成，仅供信息参考；理性购彩，未成年人不得购买彩票。')) + '</div>';
     return h;
   }
-
-
   /* ================= 图阵：幻圆九转连环图（中衡 17）/ 四阶完美幻方图 ================= */
   // 幻圆：16 组「和为 34」的互补号码对填进 4 环 × 4 轴，任意落位都自动满足「每环 8 数和 136、每轴 8 数和 136」
   var HALO_MAGIC = [[16, 2, 3, 13], [5, 11, 10, 8], [9, 7, 6, 12], [4, 14, 15, 1]];
@@ -7469,7 +7492,6 @@
   var HALO_RING = ['二环', '三环', '四环', '外环'];
   var HALO_RAD = [44, 84, 124, 164];
   var HALO_C = 210;
-
   function haloNodes() {
     var out = [];
     for (var r = 0; r < 4; r++) for (var a = 0; a < 4; a++) for (var s2 = 0; s2 < 2; s2++) {
@@ -7481,9 +7503,7 @@
     return out;
   }
   var HALO_NODES = haloNodes();
-
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
-
   // 最近 n 期：红球命中次数、蓝球命中、期号
   function haloStat(n) {
     var ds = D.all.slice(-n), hit = {}, cnt = {}, blue = {};
@@ -7493,7 +7513,6 @@
     });
     return { ds: ds, hit: hit, cnt: cnt, blue: blue };
     }
-
   function haloRingCount(st) {
     var r = [0, 0, 0, 0], a = [0, 0, 0, 0];
     HALO_NODES.forEach(function (o) {
@@ -7502,14 +7521,12 @@
     });
     return { r: r, a: a };
   }
-
   function viewHalo() {
     var n = state.haloN || 1, st = haloStat(n), rc = haloRingCount(st);
     var h = subLine('杨辉攒九图的数阵：中心定 17，四环四轴每线 8 个号，环和与线和都等于 136');
     h += '<div class="halo-seg">' + [1, 3, 5].map(function (x) {
       return '<button class="' + (n === x ? 'on' : '') + '" onclick="HALO_N(' + x + ')">最近 ' + x + ' 期</button>';
     }).join('') + '</div>';
-
     h += '<div class="halo-card"><svg class="halo-svg" viewBox="0 0 420 420" role="img" aria-label="幻圆九转连环图">';
     HALO_RAD.forEach(function (rad) {
       h += '<circle cx="210" cy="210" r="' + rad + '" fill="none" stroke="#eec2c4" stroke-width="1.4"/>';
@@ -7539,14 +7556,12 @@
     h += '<div class="halo-legend"><span><i class="hl-r"></i>红球命中</span><span><i class="hl-b"></i>蓝球</span>' +
       '<span><i class="hl-n"></i>未出</span><span class="halo-tip">由内到外：二环 → 外环；小数字＝叠期内出了几次</span></div>';
     h += '</div>';
-
     h += '<div class="halo-chips"><span class="hc-h">环</span>' + rc.r.map(function (v, i) {
       return '<span class="hc' + (v >= 4 ? ' hot' : '') + '">' + HALO_RING[i] + ' ' + v + '/8</span>';
     }).join('') + '</div>';
     h += '<div class="halo-chips"><span class="hc-h">线</span>' + rc.a.map(function (v, i) {
       return '<span class="hc' + (v >= 4 ? ' hot' : '') + '">' + HALO_AXIS[i] + ' ' + v + '/8</span>';
     }).join('') + '</div>';
-
     var hitN = Object.keys(st.hit).length;
     h += '<div class="halo-cov">33 个位置里落了 <b>' + hitN + '</b> 个（' + Math.round(hitN / 33 * 100) + '%）' +
       '<span>同一号码叠期内重复出现，格子上会标次数</span></div>';
@@ -7554,7 +7569,6 @@
     h += '<div class="halo-note">' + (maxv >= 4
       ? '有环或线上落进了 ' + maxv + ' 个红球：分布偏集中，同一环/同一线同时再压多个号的意义不大，可以留意空白区。'
       : '环与线的落点最多 ' + maxv + ' 个，分布还算散；空白区是这张图里唯一能看的东西，别当成预测。') + '</div>';
-
     h += '<div class="halo-ds">' + st.ds.slice().reverse().map(function (d) {
       return '<div class="halo-drow"><b>' + d[0] + '</b><span>' + d[2].map(pad2).join(' ') +
         '</span><em>+ ' + pad2(d[3]) + '</em></div>';
@@ -7562,15 +7576,7 @@
     h += '<div class="hint" style="padding:6px 2px 0;line-height:1.8">每环每线的和为 136 是数阵自身的性质（1–33 去掉 17 后两两配对，任意落位都成立），跟下一期出什么没有关系；这张图只用来摆放最近几期的号码，看分布是否挤在一处。</div>';
     return h;
   }
-
   window.HALO_N = function (n) { state.haloN = n; render(); };
-
-  function msqSquare() {
-    var q = [], r, c;
-    for (r = 0; r < 4; r++) for (c = 0; c < 4; c++) q.push(HALO_MAGIC[r][c]);
-    return q;
-  }
-
   function msqGrid(base, st, label) {
     var h = '<div class="msq-blk"><div class="msq-lab">' + label + '</div><div class="msq-grid">';
     for (var r = 0; r < 4; r++) {
@@ -7592,14 +7598,12 @@
     h += '</div></div>';
     return h;
   }
-
   function viewMagicSq() {
     var n = state.msqN || 1, st = haloStat(n);
     var h = subLine('两个四阶幻方上下对置，中心 17 不动；每行、每列、两条对角线和四个 2×2 子阵的和都相等');
     h += '<div class="halo-seg">' + [1, 3, 5].map(function (x) {
       return '<button class="' + (n === x ? 'on' : '') + '" onclick="MSQ_N(' + x + ')">最近 ' + x + ' 期</button>';
     }).join('') + '</div>';
-
     h += '<div class="halo-card msq-card">';
     h += msqGrid(0, st, '1 – 16 区 · 幻和 34');
     h += '<div class="msq-mid"><span>中衡 · 17</span></div>';
@@ -7607,25 +7611,19 @@
     h += '<div class="halo-legend"><span><i class="hl-r"></i>红球命中</span><span><i class="hl-b"></i>蓝球</span>' +
       '<span><i class="hl-n"></i>未出</span><span class="halo-tip">小数字＝叠加期内出现次数</span></div>';
     h += '</div>';
-
     h += '<div class="halo-chips"><span class="hc-h">性质</span>' +
       '<span class="hc">行和 34 / 102</span><span class="hc">列和 34 / 102</span><span class="hc">对角 34 / 102</span><span class="hc">2×2 子阵同幻和</span></div>';
-
     var hitN = Object.keys(st.hit).length;
     h += '<div class="halo-note">最近 ' + n + ' 期一共落进 ' + hitN + ' 个红球；' +
       '按图看，命中的格子如果集中在同一行或同一 2×2 子阵，说明这几期号码在这 16 个格子里是成片出的。' +
       '幻方只负责摆位置，不预测。' + '</div>';
-
     h += '<div class="halo-ds">' + st.ds.slice().reverse().map(function (d) {
       return '<div class="halo-drow"><b>' + d[0] + '</b><span>' + d[2].map(pad2).join(' ') + '</span><em>+ ' + pad2(d[3]) + '</em></div>';
     }).join('') + '</div>';
     h += '<div class="hint" style="padding:6px 2px 0;line-height:1.8">幻方是把 1–16、18–33 各放进一个 4×4 方阵，按杨辉《续古摘奇算法》里的四阶构造法排列；它保证每行每列每条对角线都一样，但这只是排列方式的性质。</div>';
     return h;
   }
-
   window.MSQ_N = function (n) { state.msqN = n; render(); };
-
-
   /* ================= 图表工具页：图标 + 卡片版式 ================= */
   var TGI = {
     trend: '<path d="M3 17.5l4.4-5.6L12 15l5-7.6"/><circle cx="20.4" cy="6.6" r="1.5"/><path d="M3 20.5h17"/>',
@@ -7658,7 +7656,10 @@
     cube: '<path d="M12 3l8 4.6v8.8L12 21l-8-4.6V7.6z"/><path d="M4 7.6l8 4.6 8-4.6M12 12.2V21"/>',
     cake: '<path d="M5.6 12.4h12.8v6.8H5.6z"/><path d="M5.6 12.4c1.6-1.5 3.2-1.5 4.8 0s3.2 1.5 4.8 0 3.2-1.5 3.2 0"/><path d="M12 9.4V6.6"/><path d="M12 3.6c.9.9.9 1.8 0 2.7-.9-.9-.9-1.8 0-2.7z"/>',
     cal: '<rect x="4" y="5.6" width="16" height="15" rx="2.6"/><path d="M4 10.2h16M8 3.6v4M16 3.6v4"/>',
-    phone: '<rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M10.4 5.8h3.2"/>'
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M10.4 5.8h3.2"/>',
+    live: '<rect x="3.6" y="5.4" width="16.8" height="13.2" rx="3"/><path d="M10.4 9.6l4.8 2.4-4.8 2.4z"/><circle cx="6.8" cy="7.6" r="1"/>',
+    shake: '<path d="M5 9.6h14l-1.7 9.4H6.7z"/><circle cx="9.6" cy="14" r="1.2"/><circle cx="14.2" cy="14" r="1.2"/><path d="M7.6 9.6c1.2-2.4 2.6-3.6 4.4-3.6s3.2 1.2 4.4 3.6"/>',
+    pickh: '<path d="M5.6 5.6h5.2v5.2H5.6zM13.2 5.6h5.2v5.2h-5.2zM5.6 13.2h5.2v5.2H5.6z"/><path d="M13.6 15.6l1.9 1.9 3.2-3.6"/>'
   };
   function tgIcon(k) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
@@ -7677,13 +7678,11 @@
     return '<div class="tg-card"><div class="tg-h"><b>' + title + '</b><span>' + (tip || '') + '</span></div>' +
       '<div class="tg-grid">' + body + '</div></div>';
   }
-
   // ===== 荐票频道 v1390 =====
   // 多来源各出一组：每个来源按它公开的规则，在本站历史数据上复算一组，
   // 只做口径对照展示，不调用那些仓库的在线服务，也不构成投注建议。
   var CHN_W = 30;
   var CHN_MEM = null;
-
   function chnCalc() {
     var last = D.all[D.all.length - 1], code = String(last[0]);
     if (CHN_MEM && CHN_MEM.code === code) return CHN_MEM;
@@ -7732,10 +7731,8 @@
     };
     return CHN_MEM;
   }
-
   function chnP(n) { return (n < 10 ? '0' : '') + n; }
   function chnTxt(p) { return p.reds.map(chnP).join(' ') + ' + ' + chnP(p.blue); }
-
   // 结构均衡取号：三区各不超过 2 个、奇偶按目标配比；取不满就放宽一次再补
   function chnBalanced(rank, oddTarget) {
     var pick = [], z = [0, 0, 0], odd = 0, even = 0;
@@ -7756,14 +7753,12 @@
     }
     return pick.sort(function (a, b) { return a - b; });
   }
-
   function chnBuild() {
     var c = chnCalc();
     if (c.picks) return c.picks;
     var nums = [], i;
     for (i = 1; i <= 33; i++) nums.push(i);
     var picks = [];
-
     // 1 热号追随
     var hotRank = nums.slice().sort(function (a, b) { return c.fR[b] - c.fR[a] || a - b; });
     var hot = hotRank.slice(0, 6).sort(function (a, b) { return a - b; });
@@ -7773,7 +7768,6 @@
       name: '热号追随', tag: '冷热表 Skill', reds: hot, blue: bHot,
       why: '近 ' + CHN_W + ' 期出现次数最多的 6 个红球，蓝球取同期出现最多的号码。频次口径与那份 Skill 的冷热表一致。'
     });
-
     // 2 冷号逆向
     var coldRank = nums.slice().sort(function (a, b) { return c.fR[a] - c.fR[b] || c.oR[b] - c.oR[a] || a - b; });
     var cold = coldRank.slice(0, 6).sort(function (a, b) { return a - b; });
@@ -7783,7 +7777,6 @@
       name: '冷号逆向', tag: '冷热表 Skill', reds: cold, blue: bCold,
       why: '取近 ' + CHN_W + ' 期出现最少、且遗漏最长的 6 个红球，蓝球取遗漏最久的一个。'
     });
-
     // 3 蓝球七维（ssq-fusion 口径：遗漏 / 频次 / 均值回归 加权）
     var red3 = chnBalanced(hotRank, c.avgOdd);
     var best = 1, bestV = -1e9;
@@ -7798,7 +7791,6 @@
       name: '蓝球七维', tag: '双色球融合引擎', reds: red3, blue: best,
       why: '红球按奇偶 ' + c.avgOdd + ':' + (6 - c.avgOdd) + '、三区各不超过 2 个的配比取；蓝球按遗漏、频次、均值回归三维加权打分取最高。'
     });
-
     // 4 一阶马尔可夫
     var sc = {};
     nums.forEach(function (n) { sc[n] = 0; });
@@ -7814,7 +7806,6 @@
       name: '一阶马尔可夫', tag: '开奖数据包', reds: mkReds, blue: bMk,
       why: '统计全历史「上一期出 a、下一期出 b」的转移次数，以上一期 6 个红球为起点累加，取转移最多的 6 个；蓝球用蓝球转移矩阵同理。'
     });
-
     // 5 结构均衡
     var mean = CHN_W * 6 / 33;
     var red5 = chnBalanced(nums.slice().sort(function (a, b) {
@@ -7829,7 +7820,6 @@
       name: '结构均衡', tag: '开奖数据包', reds: red5, blue: b5,
       why: '红球频次贴着理论均值取（三态偏离最小），奇偶 3:3、三区各不超过 2 个；蓝球取遗漏与频次都不极端的那一个。'
     });
-
     // 撞号就顺移末位，避免两组一模一样的票
     for (i = 1; i < picks.length; i++) {
       for (var j = 0; j < i; j++) {
@@ -7843,7 +7833,6 @@
     c.picks = picks;
     return picks;
   }
-
   window.CHN_COPY = function (i) {
     var p = chnBuild()[i];
     if (!p) return;
@@ -7858,7 +7847,6 @@
     } catch (e) { }
     try { toast('已复制：' + t); } catch (e2) { }
   };
-
   function viewChannel() {
     var picks = chnBuild(), c = chnCalc(), last = c.last;
     var h = '<div class="card" style="padding:14px">' +
@@ -7866,7 +7854,6 @@
       '<div class="hint">数据截止 <b>' + last[0] + ' 期（' + last[1] + '）</b>，统计窗口近 ' + CHN_W +
       ' 期。每组按该来源公开的规则在本站历史数据上复算，不是调用它们的在线服务；点卡片可复制号码。</div>' +
       '<div class="hint" style="margin-top:6px">来源项目：Konata9/chinese-lottery-predict · longgeyyds/ssq-fusion · ai-caipiao/ai-caipiao</div></div>';
-
     picks.forEach(function (p, i) {
       h += '<div class="card" style="padding:14px" onclick="CHN_COPY(' + i + ')">' +
         '<div class="card-h"><h3>' + p.name + '</h3><span class="sub">' + p.tag + '</span></div>' +
@@ -7875,14 +7862,12 @@
         '<span class="sep"></span>' + ball(p.blue, true, '') + '</div>' +
         '<div class="hint">' + p.why + '</div></div>';
     });
-
     h += '<div class="card" style="padding:14px">' +
-      '<div class="card-h"><h3>风险提示</h3><span class="sub">必读</span></div>' +
-      '<div class="hint">双色球每期独立开奖，历史冷热与转移概率都不改变单注 1/17721088 的头奖概率。' +
-      '本频道只做统计口径的横向对照，不构成投注建议，也不代表任何来源的官方输出。</div></div>';
+      '<div class="card-h"><h3>' + uiEsc(uiLabel('riskTitle', '风险提示')) + '</h3><span class="sub">' + uiEsc(uiLabel('riskSub', '必读')) + '</span></div>' +
+      '<div class="hint">' + uiEsc(uiLabel('riskP1', '双色球每期独立开奖，历史冷热与转移概率都不改变单注 1/17721088 的头奖概率。')) +
+      uiEsc(uiLabel('riskP2', '本频道只做统计口径的横向对照，不构成投注建议，也不代表任何来源的官方输出。')) + '</div></div>';
     return h;
   }
-
   function viewTools() {
     if (state.tool === 'trend') {
       var nm = { base: '基本走势', red: '红球走势', blue: '蓝球走势', cons: '连号走势', rep: '重号走势', big: '大小走势', odd: '奇偶走势', miss: '红球遗漏', shape: '形态分布' };
@@ -7913,21 +7898,19 @@
     if (state.tool === 'msq') return backBar('四阶完美幻方图', '走势图') + viewMagicSq();
     if (state.tool === 'channel') return backBar('荐票频道', '首页') + viewChannel();
     if (state.tool === 'tips') return backBar('经验技巧', state.tipsFrom === 'home' ? '首页' : '工具箱') + viewTips();
-    // 情报资讯页的返回直接回首页（不再绕回工具箱）
-    if (state.tool === 'news') return '<div class="backbar"><button class="backbtn" onclick="GO(\'home\')">&lt; 首页</button><span>情报资讯</span></div>' + viewNews();
+    // 资讯动态页的返回直接回首页（不再绕回工具箱）
+    if (state.tool === 'news') return '<div class="backbar"><button class="backbtn" onclick="GO(\'home\')">&lt; 首页</button><span>资讯动态</span></div>' + viewNews();
     if (state.tool === 'chart') return backBar(chartTitle(state.chart), '走势图') + chartView(state.chart);
     if (state.tool === 'digit') {
       var dk = DIGIT_KIND[state.digitKind] || DIGIT_KIND.birthday;
       return backBar(dk.t, '工具箱') + viewDigit(state.digitKind);
     }
-
     var tab = state.toolTab || 'chart';
     // 560：左侧补「‹ 首页」返回胶囊，与二级页顶栏同款
     // v1400：图表与工具拆成两个入口 —— 走势图只放图表，工具箱只放工具，页内不再切页签
     var pgT = tab === 'tool' ? '工具箱' : '走势图';
     var pgS = tab === 'tool' ? '本机计算 · 全部可用' : '双色球 · ' + D.meta.total + ' 期';
     var h = '<div class="pghead"><button class="backbtn" data-bk="首页" onclick="BACK()">&lt; ' + backName('首页') + '</button><b>' + pgT + '</b><span>' + pgS + '</span></div>';
-
     if (tab === 'chart') {
       // 非会员的免费图表每日额度提示（会员 / Lv3 起不显示）
       var gi0 = (window.GROW_INFO ? window.GROW_INFO() : null);
@@ -7954,13 +7937,15 @@
         }
       }
       // v1403：走势图目录对齐用户给的参考清单（21 项，同义的并成一条）
-      var cgroups = [
+      var cgroupsBase = [
         ['走势', '基本 / 红球 / 蓝球 / 连号 / 重号 / 开奖日 / 大小 / 奇偶', ['trend', 'red', 'blue', 'cons', 'repeat', 'week', 'big', 'odd']],
-        ['红球形态', '质合 · 012 路 · 五行', ['prime', 'road', 'wx']],
-        ['数值走势', '和值 / 和尾 / 跨度 / AC / 区间', ['sum', 'sumtail', 'span', 'ac', 'zone']],
+        ['红球形态', '质合 · 012 路 · 五行 · 区间', ['prime', 'road', 'wx', 'zone']],
+        ['数值走势', '和值 / 和尾 / 跨度 / AC', ['sum', 'sumtail', 'span', 'ac']],
         ['分布与遗漏', '尾数 / 红蓝球 / 和值 / 比值 / 跨度', ['tail', 'miss', 'bmiss', 'summiss', 'dxmiss', 'jomiss', 'kdmiss', 'zhmiss']],
         ['号码与边界', '频次 / 头尾 / 尾数 / 冷热', ['redfreq', 'head', 'bluetail', 'hot']]
       ];
+      // 后台 charts.list 配了 cat 就用它分组（顺序 / 显隐 / 名称都跟着配置走）
+      var cgroups = chartGroupsFromCfg() || cgroupsBase;
       var cmeta = {
         trend: ["ACT('trend')", 'trend', 'tone-b', '红球 + 蓝球综合'],
         red: ["GO('red')", 'freq', 'tone-r', '33 个号遗漏 + 分析'],
@@ -7996,42 +7981,56 @@
         var keep = g[2].filter(function (k) { return !chartOff(k); });
         if (!keep.length) return;
         h += tgCard(g[0], g[1], keep.map(function (k, i) {
-          var m = cmeta[k] || [], vip = chartVip(k);
-          return tgItem(chartTitle(k) + (vip ? ' · 会员' : ''), m[0] || '', m[1] || '', m[2] || '', m[3] || '',
+          var m = cmeta[k] || [], ct = chartTier(k);
+          return tgItem(chartTitle(k) + (ct >= 2 ? ' · SVIP' : (ct >= 1 ? ' · 会员' : '')), m[0] || '', m[1] || '', m[2] || '', m[3] || '',
             (i === keep.length - 1 && keep.length % 2 === 1) ? 1 : 0);
         }).join(''));
       });
-      h += tgCard('图阵', '把号码摆进数阵',
-        tgItem('幻圆九转', "GO('halo')", 'halo', 'tone-r', '四环四轴数阵') +
-        tgItem('四阶幻方', "GO('msq')", 'grid4', 'tone-r', '1–16 / 18–33 双阵'));
+      var pageGrid = (pageOn('halo') ? tgItem('幻圆九转', "GO('halo')", 'halo', 'tone-r', '四环四轴数阵') : '') +
+        (pageOn('msq') ? tgItem('四阶幻方', "GO('msq')", 'grid4', 'tone-r', '1–16 / 18–33 双阵') : '');
+      if (pageGrid) h += tgCard('图阵', '把号码摆进数阵', pageGrid);
     } else {
-      h += tgCard('选号与分析', '本机计算',
-        tgItem('号码诊断', "ACT('diag')", 'search', 'tone-b', '一组号对 3533 期') +
-        tgItem('遗漏选号', "ACT('miss')", 'clock', 'tone-b', '按遗漏挑号') +
-        tgItem('机选一注', "ACT('random')", 'dice', 'tone-b', '随机一注，可直接拿去诊断', 1));
+      // 后台 tools.list 配了 cat 就按配置分组渲染（分类 / 顺序 / 显隐 / 改名 / 档位都跟配置走）
+      var tgroups = toolGroupsFromCfg();
+      if (tgroups) {
+        tgroups.forEach(function (g) {
+          var keep = g[2].filter(function (k) { return !toolOff(k); });
+          if (!keep.length) return;
+          h += tgCard(g[0], g[1], keep.map(function (k) {
+            var m = TOOL_META[k] || [];
+            return tgItem(toolTitle(k) || k, "ACT('" + k + "')", m[0] || 'calc', m[1] || 'tone-t', m[2] || '',
+              (k === 'phone' ? 1 : 0));
+          }).join(''));
+        });
+      } else {
       h += tgCard('常用', '查奖与算奖',
+        tgItem('开奖直播', "ACT('live')", 'live', 'tone-t', '按开奖日实时看') +
+        tgItem('模拟摇奖', "ACT('shake')", 'shake', 'tone-t', '摇出一注练手') +
+        tgItem('模拟选号', "ACT('simpick')", 'pickh', 'tone-t', '点号成注再诊断') +
         tgItem('拍票查奖', "ACT('ticket')", 'camera', 'tone-t', '拍照，本地比对') +
         tgItem('快速查奖', "ACT('quick')", 'bolt', 'tone-t', '填一注秒对开奖') +
         tgItem('奖金计算', "ACT('calc')", 'calc', 'tone-t', '按奖级算金额') +
         tgItem('历史开奖', "ACT('draw')", 'list', 'tone-t', '3533 期全量') +
-        tgItem('AI 预测', "ACT('prob')", 'spark', 'tone-t', '每期 10 注参考'));
+        tgItem('AI 预测', "ACT('prob')", 'spark', 'tone-t', '每期 20 注参考'));
+      h += tgCard('选号与分析', '本机计算',
+        tgItem('号码诊断', "ACT('diag')", 'search', 'tone-b', '一组号对 3533 期') +
+        tgItem('遗漏选号', "ACT('miss')", 'clock', 'tone-b', '按遗漏挑号'));
       h += tgCard('助选', '缩小范围',
         tgItem('缩水过滤', "ACT('shrink')", 'funnel', 'tone-v', '池内缩到 10 注') +
         tgItem('历史跟随', "ACT('follow')", 'git', 'tone-v', '同形态后续走势') +
         tgItem('选号分布', "ACT('distsel')", 'dist', 'tone-v', '区间 奇偶 大小') +
         tgItem('旋转矩阵', "ACT('wheel')", 'cube', 'tone-v', '4 号保底覆盖') +
-        tgItem('绕胆图', "ACT('dan')", 'pin', 'tone-v', '胆码必含 · 配 10 注', 1));
-      h += tgCard('推荐号码', '本期参考',
-        tgItem('彩迷推荐', "ACT('star')", 'starb', 'tone-g', '5 套思路 · 近 20 期回看', 1));
+        tgItem('绕胆图', "ACT('dan')", 'pin', 'tone-v', '胆码必含 · 配 10 注') +
+        tgItem('彩迷推荐', "ACT('star')", 'starb', 'tone-g', '5 套思路 · 20 期回看'));
       h += tgCard('趣味组合', '数字映射成号',
         tgItem('生日号', "ACT('birthday')", 'cake', 'tone-r', '日期映射一注') +
         tgItem('纪念日号', "ACT('anniv')", 'cal', 'tone-r', '纪念日映射一注') +
         tgItem('手机号', "ACT('phone')", 'phone', 'tone-r', '11 位数字拆成一组号', 1));
-      h += '<div class="hint" style="padding:2px 4px 6px;margin-top:10px">机选一注只是随机出号，趣味组合是把生日 / 纪念日 / 手机号这类数字映射成固定一注；都只用于对照诊断，不涉及投注。</div>';
+      }
+      h += '<div class="hint" style="padding:2px 4px 6px;margin-top:10px">趣味组合是把生日 / 纪念日 / 手机号这类数字映射成固定一注，只用于对照诊断，不涉及投注。</div>';
     }
     return h;
   }
-
   // ------------------------------------------------ 我的（个人中心）
   function minePlans() {
     try {
@@ -8039,24 +8038,8 @@
       return Array.isArray(p) ? p : [];
     } catch (e) { return []; }
   }
-
-  function mineGridItem(act, t, img, tag) {
-    return '<button class="mg" onclick="' + act + '">' +
-      '<span class="mgi"><img src="' + img + '" alt=""></span>' +
-      '<span>' + t + '</span>' + (tag ? '<span class="mgtag">' + tag + '</span>' : '') + '</button>';
-  }
-
-  function mineRow(ic, cls, t, sub, act, tag) {
-    return '<button class="mrow" onclick="' + act + '">' +
-      '<span class="mrg ' + cls + '">' + ic + '</span>' +
-      '<span class="mr-tx"><b>' + t + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
-      (tag ? '<span class="mr-tag">' + tag + '</span>' : '') +
-      '<span class="mr-ar">›</span></button>';
-  }
-
   // ——— 签到 / 关注 / 消息：三个纯本机功能 ———
   var CK_KEY = 'ssq_checkin_v1', FAV_KEY = 'ssq_fav_v1', MSG_READ_KEY = 'ssq_msg_read';
-
   function dstr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function todayStr() { return dstr(new Date()); }
   function wkOf(s) {
@@ -8065,7 +8048,6 @@
     return '周' + '日一二三四五六'[new Date(+p[1], +p[2] - 1, +p[3]).getDay()];
   }
   function mmdd(s) { var a = String(s || '').split('-'); return a.length === 3 ? (+a[1] + '/' + +a[2]) : String(s || ''); }
-
   function ckState() {
     try {
       var o = JSON.parse(localStorage.getItem(CK_KEY) || 'null');
@@ -8074,7 +8056,6 @@
     return { last: '', streak: 0, total: 0 };
   }
   function ckDone() { return ckState().last === todayStr(); }
-
   window.CHECKIN = function () {    var o = ckState(), t = todayStr();
     if (o.last === t) { toast('今天已经签过了 · 连续 ' + o.streak + ' 天'); return; }
     var y = new Date(); y.setDate(y.getDate() - 1);
@@ -8097,13 +8078,11 @@
       }).catch(function () { });
     }
   };
-
   // 会员到期提醒横条：关掉后同一节点不再出现（服务端也按节点只发一次）
   window.MINE_TIPX = function (k) {
     try { localStorage.setItem('ssq_viptip', String(k || '')); } catch (e) { }
     render();
   };
-
   function favList() {
     try {
       var a = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
@@ -8135,7 +8114,6 @@
       if (sp) sp.textContent = ix < 0 ? '已关注' : '关注';
     }
   };
-
   function msgUnread() {
     if (!nfOn('cmt')) return 0;
     try { return localStorage.getItem(MSG_READ_KEY) ? 0 : 1; } catch (e) { return 1; }
@@ -8148,7 +8126,7 @@
       tm: '今晚', act: "GO('draw')", tag: '开奖'
     });
     l.push({
-      k: 'news', cls: 'g2', t: '情报资讯已更新 ' + (cn || 50) + ' 篇',
+      k: 'news', cls: 'g2', t: '资讯动态已更新 ' + (cn || 50) + ' 篇',
       s: '中奖新闻 · 开奖公告 · 行业动态，全部站内直读不外跳',
       tm: '今天 ' + ((String(nw.updated || '').split(' ')[1]) || '18:14'), act: "GO('news')", tag: '资讯'
     });
@@ -8163,13 +8141,12 @@
       tm: '今日', act: 'CHECKIN()', tag: '签到'
     });
     l.push({
-      k: 'vip', cls: 'g1', t: vipActive() ? memCfg().title + ' · 生效中' : memCfg().title + ' · ' + MEMBER_TIERS.vip.length + ' 项权益',
+      k: 'vip', cls: 'g1', t: vipActive() ? memCfg().title + ' · 生效中' : memCfg().title + ' · ' + memPlanItems('vip').length + ' 项权益',
       s: vipActive() ? '全站已免广告，有效期至 ' + (localStorage.getItem(VIP_KEY) || '') : '全站免广告 · 全部图表 · 五个辅助工具',
       tm: '权益', act: 'MINE_MEMBER()', tag: '会员'
     });
     return l;
   }
-
   function viewMineMsg() {
     var l = msgList(), h = backBar('消息中心', '我的');
     h += '<div class="mmsg-note">这些都是应用内提醒，不含营销推送，也不会拿你的号码做任何事。</div>';
@@ -8185,7 +8162,6 @@
     h += '<div class="mine-foot">读过的提醒会保持在这里，不清理历史。</div>';
     return h;
   }
-
   function msgIcon(k) {
     if (k === 'draw') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="5.2"/><path d="M8.6 14.4 7.2 21l4.8-2.3 4.8 2.3-1.4-6.4"/></svg>';
     if (k === 'news') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 5.6h11.2v13.4H6.4a2 2 0 0 1-2-2z"/><path d="M15.6 8.6h3a1 1 0 0 1 1 1v7.4a2 2 0 0 1-2 2"/><path d="M7 9.4h5.6M7 12.4h5.6M7 15.4h3.6"/></svg>';
@@ -8193,7 +8169,6 @@
     if (k === 'ck') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.4" width="16" height="14.6" rx="2.6"/><path d="M7.8 3.4v3.4M16.2 3.4v3.4M4 10.4h16"/><path d="M9.6 14.4l1.9 1.9 3.4-3.6"/></svg>';
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.3a.5.5 0 0 1 .9 0l2.9 5.5a1 1 0 0 0 1.5.3l3.9-3.6a.5.5 0 0 1 .8.5l-2.7 9.9a1 1 0 0 1-1 .7H5.9a1 1 0 0 1-1-.7L2.2 6a.5.5 0 0 1 .8-.5l3.9 3.6a1 1 0 0 0 1.5-.3z"/></svg>';
   }
-
   function viewMineFav() {
     var a = favList(), h = backBar('我的关注', '我的');
     if (!a.length) {
@@ -8201,8 +8176,8 @@
         '<div class="mfav-empty">' +
         '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l2.7 5.5 6 .9-4.4 4.2 1 5.9-5.3-2.8-5.3 2.8 1-5.9-4.4-4.2 6-.9z"/></svg></div>' +
         '<b style="display:block;font-size:calc(13px * var(--fss));margin:10px 0 4px">还没有关注的资讯</b>' +
-        '<div class="hint" style="line-height:1.8">在情报资讯的正文右上角点「关注」，收藏后就会出现在这里。</div>' +
-        '<button class="btn primary" style="margin-top:12px;padding:8px 16px" onclick="GO(\'news\')">去情报资讯逛逛</button>' +
+        '<div class="hint" style="line-height:1.8">在资讯动态的正文右上角点「关注」，收藏后就会出现在这里。</div>' +
+        '<button class="btn primary" style="margin-top:12px;padding:8px 16px" onclick="GO(\'news\')">去资讯动态逛逛</button>' +
         '</div>';
       return h;
     }
@@ -8218,7 +8193,6 @@
     h += '<div class="mine-foot">长按不需要，想取消就在正文里再点一次「关注」。</div>';
     return h;
   }
-
   var MI = {
     set: '<svg viewBox="0 0 24 24"><path d="M12 3.4l6.6 3.2v5c0 4-2.7 6.9-6.6 8.6-3.9-1.7-6.6-4.6-6.6-8.6V6.6z"/><circle cx="12" cy="11" r="2.3"/></svg>',
     msg: '<svg viewBox="0 0 24 24"><path d="M4.4 6.6h15.2v8.8a1.8 1.8 0 0 1-1.8 1.8H9.6l-3.8 2.8v-2.8h-.2A1.8 1.8 0 0 1 4.4 15.4z"/><path d="M8.4 10h7.2M8.4 12.8h4.6"/></svg>',
@@ -8236,11 +8210,43 @@
     dice: '<svg viewBox="0 0 24 24"><rect x="3.8" y="3.8" width="16.4" height="16.4" rx="3"/><path d="M8.2 8.2h.01M15.8 8.2h.01M12 12h.01M8.2 15.8h.01M15.8 15.8h.01"/></svg>',
     spark: '<svg viewBox="0 0 24 24"><path d="M10.2 3.6l1.7 4.4 4.4 1.7-4.4 1.7-1.7 4.4-1.7-4.4L3.8 9.7l4.4-1.7z"/><path d="M17.6 13.6l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z"/></svg>'
   };
-
-  // 默认头像：弹窗 IP 形象「小彩主」（assets/avatar_xcz.png，320×320 圆形透明图）
-  var AVA_ICON = '<img class="mava-img" src="assets/avatar_xcz.png?v=735" alt="">';
+  // 我的页顶部「消息」图标：useAnimations Notification V3（Lottie，本地打包，离线可用）
+  function mineBellKey() {
+    try {
+      var r = document.documentElement;
+      if (r.classList.contains('mgold-vipskin')) return 'vip';
+      if (r.classList.contains('mgold-page') || r.classList.contains('mgold-kt') || r.classList.contains('mblack-ob')) return 'gold';
+    } catch (e) { }
+    return 'normal';
+  }
+  function mineBellMount() {
+    var box = document.getElementById('mineBell');
+    if (!box) return;
+    var key = mineBellKey();
+    if (box.getAttribute('data-bell') === '1' && box.getAttribute('data-bell-skin') === key) {
+      try { window.__mineBellAnim && window.__mineBellAnim.play(); } catch (e0) { }
+      return;
+    }
+    var fallback = MI.msg;
+    var bag = window.__XCZ_LOTTIE_BELL;
+    if (!window.lottie || !bag || !bag[key]) { box.innerHTML = fallback; return; }
+    try { if (window.__mineBellAnim) window.__mineBellAnim.destroy(); } catch (e1) { }
+    box.innerHTML = '';
+    try {
+      window.__mineBellAnim = lottie.loadAnimation({
+        container: box, renderer: 'svg', loop: true, autoplay: true,
+        animationData: bag[key],
+        rendererSettings: { className: 'mine-bell-svg', preserveAspectRatio: 'xMidYMid meet' }
+      });
+      box.setAttribute('data-bell', '1');
+      box.setAttribute('data-bell-skin', key);
+    } catch (e2) {
+      window.__mineBellAnim = null;
+      box.innerHTML = fallback;
+    }
+  }
+  // 默认头像：弹窗 IP 形象「彩数网」（assets/avatar_xcz.png，320×320 圆形透明图）
   function avaIconHtml() { return '<img class="mava-img" src="' + defAvaUrl() + '" alt="">'; }
-
   // 我的页并列段：mc 会员卡 / gold 到期金条 / growth 成长 / pts 积分 / coupon 券包 /
   // tk 互动记录 / acc 账号条 / stats 三栏数据 / wide 两张宽卡 / ad 广告位 / ico 5×2 宫格
   var MINE_SEG_DEF = ['mc', 'gold', 'coupon', 'tk', 'acc', 'stats', 'wide', 'ad', 'ico'];
@@ -8260,8 +8266,8 @@
     d.forEach(function (k) { if (!has[k] && off.indexOf(k) < 0) out.push(k); });
     return out;
   }
-
   function viewMine() {
+    try { if (window.__mineBellAnim) { window.__mineBellAnim.destroy(); window.__mineBellAnim = null; } } catch (eB0) { }
     if (state.tool === 'setting') return viewMineSetting();
     if (state.tool === 'set') return viewMineSet();
     if (state.tool === 'me') return viewMineMe();
@@ -8274,13 +8280,11 @@
     var notes = skNotes().length, ticks = tkRecords().length, favs = favList().length;
     kfMine(paintKfEntry);
     var signed = ckDone(), streak = ckState().streak;
-
     var h = '<div class="mine">';
-
     // ① 顶部胶囊：消息 / 签到（客服）；设置入口放到「帮助与说明」里
     h += '<div class="mtop">' +
       '<div class="mtop-r">' +
-      '<button class="mpill" onclick="MINE_MSG()">' + MI.msg + '<span>消息</span>' +
+      '<button class="mpill mmsg" onclick="MINE_MSG()"><span class="mpill-lottie" id="mineBell" aria-hidden="true">' + MI.msg + '</span><span>消息</span>' +
       (msgUnread() ? '<i></i>' : '') + '</button>' +
       '<button class="mpill mck' + (signed ? ' on' : '') + '" onclick="CHECKIN()">' +
       (signed ? '<svg viewBox="0 0 24 24"><path d="M5 12.4l4.3 4.3 9.5-9.6"/></svg>' : MI.ck) +
@@ -8289,7 +8293,6 @@
         '<button class="msvc" onclick="MINE_SERVICE()" aria-label="联系客服">' + MI.svc + '</button>') +
       '<button class="msvc" onclick="MINE_SET()" aria-label="设置">' + SET_GEAR + '</button>' +
       '</div></div>';
-
     // ② 本机用户卡（成长等级 / 分数 / 进度 / 今日额度都并在这里，不再单独占一张卡）
     var acc = (window.ACC_INFO ? window.ACC_INFO() : null);
     var gi = (window.GROW_INFO ? window.GROW_INFO() : null) || {};
@@ -8298,27 +8301,27 @@
     var gCur = Number(gi.cur || 0), gNext = gi.next ? Number(gi.next) : 0;
     var gTop = !gNext, gPct = gTop ? 100 : Math.max(0, Math.min(100, (Number(gi.gw || 0) - gCur) / Math.max(1, gNext - gCur) * 100));
     var gDisc = Number(gi.disc || 0);
-    var nkTx = accEsc(myNick() || '本机用户');
+    var nkTx = accEsc(myNick() || (acc ? '用户' : (tier ? '本机会员' : '彩民')));
     h += '<div class="mprof' + (gl ? ' grow' : '') + (tier ? ' mgold-bg' : '') + '"' + ' onclick="MINE_ME()"' + '>' +
       '<div class="mava-col"><span class="mava' + (tier === 2 ? ' svip' : tier === 1 ? ' vip' : '') + '">' + avaIconHtml() +
       (tier ? '<i class="mvcrown ' + (tier === 2 ? 'svip' : 'vip') + '" title="' + (tier === 2 ? 'SVIP 会员' : 'VIP 会员') + '">' + MI.crown + '</i>' : '') +
       (acc && gl ? '<i class="gchip g' + gl + ' mva-tag" title="Lv' + gl + ' ' + accEsc(gi.lvlName || '') + '">Lv' + gl + '</i>' : '') +
       '</span>' +
-      '<i class="mtype ' + (acc ? 'reg' : 'guest') + '">' + (acc ? '注册用户' : '未登录') + '</i>' +
+      '<i class="mtype ' + (acc ? 'reg' : 'guest') + '">' + (acc ? '注册用户' : (tier ? '本机权益' : '未登录')) + '</i>' +
       (!acc && gl ? '<em class="gchip g' + gl + ' mava-lv' + (tier ? ' crown' : '') + '">Lv' + gl + ' ' + accEsc(gi.lvlName || '') + '</em>' : '') +
       '</div>' +
       '<div class="mprof-tx"><div class="mprof-nm"><b' + (tier ? ' class="mgold' + (tier === 2 ? ' sv' : '') + '" data-tx="' + nkTx + '"' : '') + '>' + nkTx + '</b>' +
         '<button class="mprof-acc' + (tier ? ' mgold-b' : '') + '" onclick="event.stopPropagation();ACC_OPEN()">' + (acc ? '切换账号' : '注册 / 登录') + '</button>' +
-        (gl ? '<em class="mprof-go">' + (gTop ? '已到最高级 ›' : '差 ' + (gi.left || 0) + ' 分 ›') + '</em>' : '') +
+        (gl ? '<em class="mprof-go">' + (gTop ? '成长已满级 ›' : '差 ' + (gi.left || 0) + ' 分 ›') + '</em>' : '') +
       '</div>' +
-      (acc ? '<small' + (tier ? ' class="mgold-s"' : '') + '>账号已登录 · 换设备登录可恢复会员与记录</small>' : '') +
+      (acc ? '<small' + (tier ? ' class="mgold-s"' : '') + '>账号已登录 · 换设备登录可恢复会员与记录</small>'
+           : '<small' + (tier ? ' class="mgold-s"' : '') + '>本机数据 · 登录后可同步会员与记录</small>') +
       (gl ? '<div class="mprof-bar"><i style="width:' + gPct.toFixed(1) + '%"></i></div>' +
         '<div class="mprof-f">今日 ' + (gi.today || 0) + ' / ' + (gi.cap || 25) + ' 分' +
         '<u>·</u>连续 ' + (gi.streak || 0) + ' 天' +
         '<u>·</u>' + (gl >= 3 ? '免费图表全开' : '每日解锁 ' + (gi.unlock || 0) + ' 次') +
         (gDisc ? '<u>·</u>卡密 ' + (100 - gDisc) + ' 折' : '') + '</div>' : '') +
       '</div></div>';
-
     // ③ 会员卡（强调位：紧跟头像；未开通给权益摘要，已开通给有效期）
     var G = {};          // 我的页各段 HTML，最后按后台配置顺序拼接
     var mcf = memCfg(), mvp = mcf.plan.vip;
@@ -8328,9 +8331,10 @@
         '<i class="mclub-ln" aria-hidden="true"></i>' +
         '<div class="mclub-h"><i class="mclub-cr">' + MI.crown + '</i>' +
         '<b>' + (tier === 2 ? 'SVIP' : 'VIP') + ' 会员</b>' +
-        '<em class="mclub-tag">生效中</em></div>' +
+        '<em class="mclub-tag">' + (acc ? '生效中' : '本机生效') + '</em></div>' +
         '<div class="mclub-sub">' + (until ? '有效期至 ' + String(until).replace(/-/g, '.') : '会员权益已生效') +
-        (vLeft !== null ? '<u>·</u>' + (vLeft <= 0 ? '今天到期' : '还剩 ' + vLeft + ' 天') : '') + '</div>' +
+        (vLeft !== null ? '<u>·</u>' + (vLeft <= 0 ? '今天到期' : '还剩 ' + vLeft + ' 天') : '') +
+        (acc ? '' : '<u>·</u>登录后可同步') + '</div>' +
         '<div class="mclub-ft"><span class="mclub-ftx">续费叠加，已解锁图表不断档</span>' +
         '<span class="mclub-go lite">' + mcf.btnVip + ' ›</span></div></div>';
     } else {
@@ -8343,14 +8347,14 @@
         '</div>' +
         '<div class="mclub-bd">' +
         '<div class="mclub-h"><i class="mclub-cr">' + MI.crown + '</i>' +
-        '<b>' + mcf.title + '</b><em class="mclub-tag off">' + MEMBER_TIERS.vip.length + ' 项权益</em></div>' +
+        '<b>' + mcf.title + '</b><em class="mclub-tag off">' + memPlanItems('vip').length + ' 项权益</em></div>' +
         '<div class="mclub-chips"><i>全部图表</i><i>免广告</i><i>成长 ×1.5</i></div>' +
         '<span class="mclub-go">' + mcf.btn + ' ›</span></div></div>';
     }
     var _cpN = couponCount();
     G.coupon = '<div class="cpon-entry" onclick="GO(\'coupon\')">' +
       '<i class="cpon-ic">券</i><div class="cpon-tx"><b>免单券包</b>' +
-      '<s>SVIP ' + cpnS() + '</s></div>' +
+      '<s>' + (cpnTier() === 2 ? 'SVIP' : 'VIP') + ' ' + cpnS(cpnTier()) + '</s></div>' +
       '<em class="cpon-n">' + (_cpN ? _cpN + ' 张可用' : '去看看') + ' ›</em></div>';
     G.tk = '<div class="pts-entry tkentry" onclick="GO(\'tklist\')">' +
       '<i class="pts-ic tkic">记</i><div class="pts-tx"><b>互动记录<i class="tkdot" id="kfEntDot" style="display:none"></i></b>' +
@@ -8360,7 +8364,6 @@
       (acc ? '<span>账号 · ' + accEsc(acc.name) + '</span><i>管理 ›</i>'
            : '<span>登录 / 注册账号</span><i>换设备可带走会员 ›</i>') +
       '</div>';
-
     // ③ 会员金条（通栏）
     var tipKey = '', tipTxt = '';
     if (gi.tipStage !== undefined && gi.tipStage !== null && gi.tipLeft !== undefined && gi.tipLeft !== null) {
@@ -8376,15 +8379,12 @@
       G.gold = '<div class="mtip"><i class="mtip-ic">' + MI.crown + '</i><span class="mtip-tx">' + tipTxt + '</span>' +
         '<button class="mtip-x" onclick="MINE_TIPX(\'' + tipKey + '\')" aria-label="关闭">✕</button></div>';
     }
-
-
     // ④ 三栏数据：积分 / 拍票 / 模拟注单（都能点进详情）
     G.stats = '<div class="mcard3">' +
       '<button class="ma" onclick="GO(\'pts\')"><i>' + ptsNum() + '</i><s>我的积分</s></button>' +
       '<button class="ma" onclick="GO(\'ticket\')"><i>' + ticks + '</i><s>拍票记录</s></button>' +
       '<button class="ma" onclick="GO(\'shake\')"><i>' + notes + '</i><s>模拟注单</s></button>' +
       '</div>';
-
     // ⑤ 两张宽卡：互动记录 / AI 方案
     G.wide = '<div class="mwide">' +
       '<button class="mwd" onclick="GO(\'tklist\')">' +
@@ -8392,12 +8392,10 @@
       '<span class="mwd-tx"><b>互动记录</b><small id="kfEntN">留言提问 · 看进度与回复</small></span></button>' +
       '<button class="mwd" onclick="GO(\'prob\')">' +
       '<span class="mwd-ic p2">' + MI.spark + '</span>' +
-      '<span class="mwd-tx"><b>AI 推荐方案' + (aiTier() >= 1 ? '' : '<i class="mwd-vp">会员</i>') + '</b><small>' + plans + ' 个方案 · 每期 10 注</small></span></button>' +
+      '<span class="mwd-tx"><b>AI 推荐方案' + (aiTier() >= 1 ? '' : '<i class="mwd-vp">会员</i>') + '</b><small>' + plans + ' 个方案 · 每期 20 注</small></span></button>' +
       '</div>';
-
     // ⑥ 广告位（我的页两张宽卡下方）
     G.ad = adMine('mineBanner');
-
     // ⑦ 5 × 2 图标宫格（细线图标）
     var ICONS = [
       ['MINE_FAV()', '我的关注', MI.star, favs ? 'dot' : ''],
@@ -8417,22 +8415,18 @@
         (x[3] === 'dot' ? '<i class="dot"></i>' : '') + '</button>';
     });
     G.ico += '</div>';
-
     // 段落按后台配置顺序拼接（config.mine.order / off），没列到的自动补在末尾，不会丢内容
     mineOrder().forEach(function (k) { h += (G[k] || ''); });
-
     // ⑧ 情报横幅
     h += '<div class="mbanner" onclick="GO(\'news\')">' +
       '<i class="mb-b1"></i><i class="mb-b2"></i>' +
       '<div class="mb-tx"><b>中奖新闻 · 开奖公告全在站内</b><small>不用跳外链，正文已清干净</small></div>' +
       '<span class="mb-go">去看看 ›</span></div>';
-
-    h += '<div class="mine-foot">小彩主 · 福彩双色球数据资讯站<br>纯本地运行 · 数据不出本机 · 理性购彩，量力而行</div>';
+    h += '<div class="mine-foot">' + uiEsc(uiLabel('footerMineA', '彩数网 · 福彩双色球数据资讯站')) + '<br>' + uiEsc(uiLabel('footerMineB', '纯本地运行 · 数据不出本机 · 理性购彩，量力而行')) + '</div>';
+    h += icpLine('mine-foot');   // v1918：工信部备案号（我的页底部，跟随页脚居中样式）
     h += '</div>';
     return h;
   }
-
-
   /* ---------------- v916：设置页 + 个人中心 + 通知开关 ---------------- */
   /* v1179：大字模式 —— 记在本机，整页 zoom 放大，WKWebView 支持 */
   var BIGF_KEY = 'ssq_bigfont';
@@ -8448,7 +8442,6 @@
     toast(on ? '大字模式已打开 · 整页放大一点' : '已回到标准字号');
   };
   var SET_GEAR = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h8"/><circle cx="14.6" cy="7" r="2.4"/><path d="M19.4 7H21"/><path d="M3 17h2.2"/><circle cx="8.2" cy="17" r="2.4"/><path d="M10.6 17h10.4"/></svg>';
-
   var NF_KEY = 'ssq_nf';
   var NF_DEF = { cmt: true, sys: true, vip: true };
   function nfGet() {
@@ -8483,8 +8476,31 @@
     render();
     toast(o[k] ? '已开启' : '已关闭');
   };
-
   var ACC_SYNC_AT = 0;
+  function accKicked() {
+    var prev = '';
+    try { var a0 = JSON.parse(localStorage.getItem(ACC_KEY) || 'null'); prev = (a0 && a0.uid) || ''; } catch (e) { }
+    try {
+      localStorage.removeItem(ACC_KEY);
+      localStorage.removeItem('ssq_grow');
+      localStorage.removeItem('ssq_coupons');
+      localStorage.removeItem('ssq_pts');
+      localStorage.removeItem('ssq_pts_today');
+      localStorage.removeItem('tbVipUntil');
+      var hh = localStorage.getItem('ssq_home') || '';
+      var used = localStorage.getItem('ssq_home_used') || '';
+      if (!/^[A-Za-z0-9_-]{6,40}$/.test(hh) || used || (prev && prev === hh)) {
+        hh = 'u' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+        localStorage.setItem('ssq_home', hh);
+        localStorage.removeItem('ssq_home_used');
+      }
+      localStorage.setItem('ssq_uid', hh);
+    } catch (e) { }
+    ACC_SYNC_AT = 0;
+    toast('账号已在另一台设备登录，本机已退出');
+    try { if (typeof CM_CLOSE === 'function') CM_CLOSE(); } catch (e) { }
+    if (typeof render === 'function') render();
+  }
   window.ACC_SYNC = function (force) {
     var acc = window.ACC_INFO ? window.ACC_INFO() : null;
     if (!acc || !acc.token) return;
@@ -8492,18 +8508,22 @@
     if (!force && ACC_SYNC_AT && now - ACC_SYNC_AT < 30000) return;
     ACC_SYNC_AT = now;
     fetch('api/acc/me?token=' + encodeURIComponent(acc.token), { cache: 'no-store' })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (r.status === 401) { accKicked(); return null; }
+        return r.json();
+      })
       .then(function (d) {
         if (!d || !d.ok) return;
         if (d.nick) { try { localStorage.setItem('ssq_nick', d.nick); } catch (e) { } }
         if (d.notify) nfApply(d.notify);
         accSave({ name: acc.name, uid: acc.uid, token: acc.token, at: acc.at || Date.now(),
                   phone: d.phone || acc.phone || '', ctime: d.ctime || acc.ctime || '',
-                  nickAt: d.nickAt || acc.nickAt || '', nickMonth: d.nickMonth || acc.nickMonth || '' });
+                  nickAt: d.nickAt || acc.nickAt || '', nickMonth: d.nickMonth || acc.nickMonth || '',
+                  dev: d.dev || acc.dev || accDev(), devices: d.devices || acc.devices || [],
+                  maxDev: d.maxDev || 2, unbindAt: d.unbindAt || '' });
         if (state.tab === 'mine' && typeof render === 'function') render();
       }).catch(function () { });
   };
-
   window.MINE_SET = function () { state.tab = 'mine'; state.tool = 'set'; render(); window.scrollTo({ top: 0 }); };
   window.MINE_ME = function () { state.tab = 'mine'; state.tool = 'me'; MYPOST = { at: 0, data: null, busy: false }; render(); window.scrollTo({ top: 0 }); };
   window.MINE_NICK = function () { state.tab = 'tools'; state.tool = 'nick'; state.nickIn = ''; render(); window.scrollTo({ top: 0 }); };
@@ -8523,7 +8543,6 @@
     toast('本机缓存已清理');
     render();
   };
-
   function setRow(t, sub, right) {
     return '<div class="srow"><div class="srow-l"><b>' + t + '</b>' +
       (sub ? '<s>' + sub + '</s>' : '') + '</div>' + (right || '') + '</div>';
@@ -8543,12 +8562,10 @@
     if (!base) return 0;
     return Math.max(1, Math.floor((Date.now() - base) / 864e5) + 1);
   }
-
   function viewMineSet() {
     var acc = window.ACC_INFO ? window.ACC_INFO() : null;
     var h = backBar('设置', '我的') + '<div class="mset-wrap">';
     var ph = mePhone(acc);
-
     h += '<div class="card"><div class="card-h"><h3>账号与安全</h3>' +
       '<span class="sub">' + (acc ? '已登录' : '未登录') + '</span></div>';
     if (acc) {
@@ -8568,7 +8585,6 @@
         '<button class="btn sm" onclick="ACC_OPEN()">去登录</button>');
     }
     h += '</div>';
-
     var alT = alOn()
       ? (alPush === 'ok' ? '已接系统推送，关掉页面也能收到'
         : (pushReady() ? '开奖前 5 分钟在本页提醒（推送未订阅）' : '开奖前 5 分钟在本页提醒'))
@@ -8595,7 +8611,6 @@
       '<button class="sw' + (nf.vip ? ' on' : '') + '" onclick="NF_TOGGLE(\'vip\')" aria-label="会员到期"><i></i></button>');
     h += '<div class="hint" style="margin-top:8px">开奖提醒要先允许浏览器通知；手机装到桌面后关掉 App 由本机推送服务发，电脑网页版只在本页生效。' +
       (acc ? '中间三个开关会跟着账号同步到别的设备。' : '登录后这三个开关可以跟账号同步。') + '</div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>通用</h3></div>';
     // v1179：大字模式 —— 整页按比例放大，不逐个改字号（那样行高和间距会错位）
     h += setRow('大字模式', bigFontOn() ? '整页放大 12%，号码和正文都更清楚' : '已关闭，按系统标准字号显示',
@@ -8609,6 +8624,8 @@
         '<button class="btn sm gray" onclick="XCZ_SERVER()">修改</button>');
     }
     h += setRow('关于', '数据 ' + esc2(D.meta.total) + ' 期 · 截至 ' + esc2(D.meta.lastDate), '<span class="srow-v">' + appVer() + '</span>');
+    var _nv = updNativeVer();
+    if (_nv) h += setRow('版本更新', '当前 v' + esc2(_nv), '<button class="srow-btn" onclick="CM_UPDATE_CHECK(1)">检查更新</button>');
     h += '</div>';
     h += '<div class="mine-foot">设置只作用于这台设备；登录后的昵称、手机号和通知偏好会跟着账号走。</div></div>';
     return h;
@@ -8621,7 +8638,6 @@
       return m ? 'v' + m[1] : '';
     } catch (e) { return ''; }
   }
-
   /* ---------- 个人中心 ---------- */
   var MYPOST = { at: 0, data: null, busy: false };
   function myPostsLoad() {
@@ -8671,12 +8687,11 @@
     toast('已删除');
     render();
   };
-
   function viewMineMe() {
     var acc = window.ACC_INFO ? window.ACC_INFO() : null;
     var gi = (window.GROW_INFO && window.GROW_INFO()) || {};
     var lvl = Number(gi.lvl || 0), vipN = Number(gi.vip || 0) || (vipActive() ? 1 : 0);
-    var nm = myNick() || '本机用户';
+    var nm = myNick() || (vipN ? '本机会员' : '彩民');
     var uid = acc ? acc.uid : accUid();
     var days = meRegDays(acc), ph = mePhone(acc);
     if (!MYPOST.data) myPostsLoad();
@@ -8688,7 +8703,7 @@
       (lvl ? '<span class="tag">Lv' + lvl + '</span>' : '') +
       (vipN ? '<span class="tag" style="background:#fdf5e6;color:#b26a00">' + (vipN === 2 ? 'SVIP' : 'VIP') + '</span>' : '') +
       '</div>' +
-      '<div class="me-sub">' + (acc ? '账号 ' + accEsc(acc.name) : '本机身份 · 未登录') + '</div>' +
+      '<div class="me-sub">' + (acc ? '账号 ' + accEsc(acc.name) : (vipN ? '本机权益 · 未登录' : '本机数据 · 未登录')) + '</div>' +
       '<div class="me-sub">ID ' + accEsc(String(uid).slice(0, 14)) + (days ? ' · 第 ' + days + ' 天' : '') + (ph ? ' · ' + ph : '') + '</div>' +
       '</div></div>';
     h += '<div class="card me-nums">' +
@@ -8697,7 +8712,6 @@
       '<div><i>' + cmts + '</i><s>评论</s></div>' +
       '<div><i>' + favList().length + '</i><s>关注</s></div>' +
       '</div>';
-
     h += '<div class="card"><div class="card-h"><h3>我的帖子（' + all.length + '）</h3>' +
       '<span class="sub">' + (MYPOST.data ? ('隐藏 ' + (MYPOST.data.hidden || 0) + ' 条') : '读取中…') + '</span>' +
       '<span style="flex:1"></span><button class="btn sm gray" onclick="MYPOST_REFRESH()">刷新</button></div>';
@@ -8719,7 +8733,6 @@
       });
     }
     h += '</div>';
-
     h += '<div class="card"><div class="card-h"><h3>快捷入口</h3></div>' +
       setRow('我的关注', '收藏的资讯和文章', '<button class="btn sm gray" onclick="MINE_FAV()">查看</button>') +
       setRow('消息中心', '开奖、资讯、签到提醒', '<button class="btn sm gray" onclick="MINE_MSG()">查看</button>') +
@@ -8729,12 +8742,10 @@
     h += '<div class="mine-foot">资料只影响站内显示。删帖子会同步到服务端，别人也看不到了。</div></div>';
     return h;
   }
-
     function viewMineSetting() {
     var m = D.meta;
     var h = '';
     h += backBar('设置与数据', '我的');
-
     h += '<div class="card"><div class="card-h"><h3>数据状态</h3>' +
       '<button class="chip" style="padding:2px 9px;font-size:calc(10px * var(--fss))" onclick="REFRESH(this)">⟳ 刷新数据</button></div>' +
       '<div class="stats" style="margin-bottom:10px">' +
@@ -8744,26 +8755,22 @@
       '</div>' +
       '<div class="chips"><span class="chip">数据截至 ' + m.lastDate + '</span><span class="chip">导出于 ' + m.updated + '</span>' +
       '<span class="chip blue">' + (D.all.length ? D.all[0][0] : '') + ' 起</span></div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>本机记录</h3></div>' +
       '<div class="kv"><span>模拟选号单</span><i>' + skNotes().length + ' 注</i></div>' +
       '<div class="kv"><span>拍票记录</span><i>' + tkRecords().length + ' 条</i></div>' +
       '<div class="hint" style="margin-top:8px">这些记录只存在这台设备的浏览器里，清缓存或换设备会丢，重要号码建议自己另存一份。</div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>每期怎么更新</h3></div>' +
       '<div class="steps">' +
       '<div class="step"><em>1</em><div>开奖后（周二/四/日 21:15 之后），先在 <b>E:\\lottery_sim</b> 跑你原有的 <b>开奖后一键.ps1</b></div></div>' +
       '<div class="step"><em>2</em><div>回到本目录双击 <b>更新数据.cmd</b>，重新导出 app_data.json</div></div>' +
       '<div class="step"><em>3</em><div>页面下拉刷新即可</div></div>' +
       '</div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>装到手机</h3></div>' +
       '<div class="steps">' +
       '<div class="step"><em>1</em><div>电脑和手机连同一个 Wi-Fi</div></div>' +
       '<div class="step"><em>2</em><div>双击 <b>手机访问.cmd</b>，窗口里会打印手机地址（形如 http://192.168.x.x:8899）</div></div>' +
       '<div class="step"><em>3</em><div>手机浏览器输入该地址；iOS 用 Safari「分享 → 添加到主屏幕」，安卓用 Chrome「⋮ → 安装应用」</div></div>' +
       '</div></div>';
-
     if (D.txt.awardNote && D.txt.awardNote.length) {
       h += '<div class="card"><div class="card-h"><h3>当期奖级口径</h3></div>';
       D.txt.awardNote.forEach(function (l) {
@@ -8772,25 +8779,22 @@
       });
       h += '</div>';
     }
-
     if (D.txt.blueUsage) {
       h += '<div class="card"><div class="card-h"><h3>注↔蓝球配对规则</h3></div>' +
         '<div class="hint">' + D.txt.blueUsage + '</div>' +
         (D.txt.blueCover ? '<div class="hint" style="margin-top:8px">' + D.txt.blueCover + '</div>' : '') + '</div>';
     }
-
     h += '<div class="card"><div class="card-h"><h3>边界</h3></div>' +
       '<div class="hint" style="line-height:1.9">' +
       '· 不做投注、代购、合买、充值、兑奖——网络售彩属违规，应用商店也不给上架。<br>' +
-      '· 不做真人专家荐号：「AI 推荐」是本地规则引擎算出的红球概率与 10 注记录，是模型打分不是中奖率。<br>' +
+      '· 不做真人专家荐号：「AI 推荐」是本地规则引擎算出的红球概率与 20 注记录，是模型打分不是中奖率。<br>' +
       '· 不承诺中奖：所有统计都是历史回看，与下一期无关。<br>' +
       '· 奖池、开奖直播、附近站点这类需要官方数据或地图服务，本版没有做。' +
       '</div></div>';
-
-    h += '<div class="disclaim">小彩主 · 福彩双色球数据资讯 ｜ 纯本地运行，数据不出本机 ｜ 理性购彩，量力而行</div>';
+    h += '<div class="disclaim">' + uiEsc(uiLabel('footerHome', '彩数网 · 福彩双色球数据资讯 ｜ 纯本地运行，数据不出本机 ｜ 理性购彩，量力而行')) + '</div>';
+    h += icpLine();   // v1918：工信部备案号（关于/边界说明页底部）
     return h;
   }
-
   /* ---------------- 账号登录 / 注册（v611） ---------------- */
   var ACC_KEY = 'ssq_acc', ACC_MODE = 'login';
   function accEsc(v) {
@@ -8811,6 +8815,12 @@
         if (!o.nickAt && old.nickAt) o.nickAt = old.nickAt;
         if (!o.nickMonth && old.nickMonth) o.nickMonth = old.nickMonth;
       }
+      if (o && old) {
+        // 局部更新（改手机号、改昵称等）不能把设备绑定信息冲掉
+        ['dev', 'devices', 'maxDev', 'unbindAt', 'phone', 'ctime'].forEach(function (k) {
+          if (o[k] === undefined && old[k] !== undefined) o[k] = old[k];
+        });
+      }
       localStorage.setItem(ACC_KEY, JSON.stringify(o));
     } catch (e) { }
   }
@@ -8827,6 +8837,17 @@
         localStorage.setItem('ssq_home', v);
       }
     } catch (e) { }
+    return v;
+  }
+  function accDev() {
+    // 账号绑定用的设备号：跟着安装走，登录/退出都不覆盖；和账号 uid 分开
+    var v = '';
+    try { v = localStorage.getItem('ssq_dev') || ''; } catch (e) { }
+    if (!v || !/^[A-Za-z0-9_-]{6,40}$/.test(v)) {
+      try { v = localStorage.getItem('ssq_home') || ''; } catch (e) { }
+      if (!v || !/^[A-Za-z0-9_-]{6,40}$/.test(v)) v = accUid();
+      try { localStorage.setItem('ssq_dev', v); } catch (e) { }
+    }
     return v;
   }
   function accMsg(t) {
@@ -8858,9 +8879,9 @@
         '<input class="cm-in-t" id="accPw" type="password" maxlength="32" placeholder="密码（6~32 位）" autocomplete="current-password" style="margin-top:10px">';
     }
     var tip = window.ACC_MSG || (m === 'sms'
-      ? '没注册过的手机号会自动开一个账号，会员和记录跟着手机号走。换手机用同一个号登录即可恢复。'
-      : (m === 'reg' ? '注册后这台设备的会员与记录跟着账号走，换手机登录同一账号即可恢复。'
-        : '登录后自动切换到账号绑定的身份。'));
+      ? '验证码登录会同时把当前设备绑到账号上；一个账号最多绑定 2 台设备，同时只有 1 台在线。'
+      : (m === 'reg' ? '注册后这台设备成为账号的第 1 台设备；最多绑定 2 台，换绑 30 天一次。'
+        : '密码登录只允许账号已绑定的设备；换新设备请用「验证码登录」。'));
     var btnTx = m === 'sms' ? '验证码登录' : (m === 'reg' ? '注册并登录' : '登录');
     var h = '<div class="cm-sheet cm-sheet-sm"><div class="cm-sh"><b>' +
       (m === 'reg' ? '注册账号' : (m === 'sms' ? '验证码登录' : '账号登录')) + '</b>' +
@@ -8888,18 +8909,33 @@
     var accTx = acc ? accEsc(acc.name) : '';
     var accSv = (Number(((window.GROW_INFO ? GROW_INFO() : null) || {}).vip || 0) === 2);
     if (acc) {
+      var devCur = acc.dev || accDev();
+      var devs = (acc.devices && acc.devices.length) ? acc.devices : [{ id: devCur, current: true }];
+      var devHtml = devs.map(function (d, i) {
+        var cur = (d.id === devCur) || d.current;
+        return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-top:' + (i ? '1px solid #f1f3f7' : '0') + '">' +
+          '<span style="flex:1;min-width:0;font-size:calc(11.5px * var(--fss));color:#5d677b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+          (cur ? '本机 · ' : '设备 · ') + accEsc(String(d.id || '').slice(0, 12)) + '</span>' +
+          (cur ? '<b style="font-size:calc(10.5px * var(--fss));color:#1f9d55">当前在线</b>' :
+            '<button class="acc-unbind" style="margin:0;font-size:calc(11px * var(--fss))" onclick="ACC_DEV_UNBIND(\'' + accEsc(d.id || '') + '\')">解绑</button>') +
+          '</div>';
+      }).join('');
       var h = '<div class="cm-sheet cm-sheet-sm"><div class="cm-sh"><b>账号</b>' +
         '<button class="cm-x" onclick="CM_CLOSE()">×</button></div>' +
         '<div class="cm-sb" style="padding:14px 16px 22px">' +
-        '<div class="acc-who"><b' + (vipActive() ? ' class="mgold' + (accSv ? ' sv' : '') + '" data-tx="' + accTx + '"' : '') + '>' + accTx + '</b><small>账号已登录 · 设备 ' +
-        accEsc(String(acc.uid).slice(0, 10)) + '</small></div>' +
+        '<div class="acc-who"><b' + (vipActive() ? ' class="mgold' + (accSv ? ' sv' : '') + '" data-tx="' + accTx + '"' : '') + '>' + accTx + '</b><small>账号已登录 · 本机 ' +
+        accEsc(String(devCur).slice(0, 10)) + '</small></div>' +
         '<div class="acc-bind"><b>手机号</b>' +
         (acc.phone ? '<small>' + accEsc(accMask(acc.phone)) + ' · 已验证</small>' : '<small>未绑定</small>') +
         '<button onclick="ACC_BIND_OPEN()">' + (acc.phone ? '更换' : '绑定') + '</button></div>' +
+        '<div class="acc-bind" style="align-items:flex-start;margin-top:8px"><b>登录设备</b>' +
+        '<div style="flex:1;min-width:0">' + devHtml +
+        '<small style="display:block;margin-top:4px;font-size:calc(10.5px * var(--fss));line-height:1.6;color:#8a93a3">最多绑定 2 台；同时只有 1 台在线；解绑后 30 天内不能添加新设备。</small>' +
+        '</div></div>' +
         '<div class="hint" style="line-height:1.8;margin-top:12px">' + (acc.phone
-          ? '绑定后可以用这个手机号收验证码登录，也是换设备找回账号的唯一凭据。'
-          : '绑定手机号后，换手机用验证码就能登录，忘记密码也不用找客服。') + '</div>' +
-        '<div class="hint" style="line-height:1.8;margin-top:8px">换新手机时，在这台设备登录同一账号，会员、等级成长、注单记录和社区身份都会跟过来；没注册时攒的成长值也会并进账号。</div>' +
+          ? '换新设备请用手机号验证码登录；密码登录只允许上面已绑定的设备。'
+          : '还没绑手机号：不能在新设备登录，也没法用验证码找回。') + '</div>' +
+        '<div class="hint" style="line-height:1.8;margin-top:8px">会员、等级成长、注单记录和社区身份都跟着账号走，不跟设备走。</div>' +
         '<button class="acc-unbind" style="font-size:calc(12px * var(--fss));margin-top:8px" onclick="ACC_MERGE_OPEN()">合并另一个账号</button>' +
         '<button class="btn" style="width:100%;margin-top:10px;height:44px" onclick="ACC_OUT()">退出账号</button>' +
         '</div></div>';
@@ -9001,7 +9037,9 @@
       // 本机身份并进账号后就被清零了，退出账号时要换一个干净的本机身份
       if (mg && mg.from && home && mg.from === home) localStorage.setItem('ssq_home_used', '1');
     } catch (e) { }
-    accSave({ name: info.name, uid: info.uid, token: info.token || '', at: Date.now(), phone: info.phone || '' });
+    accSave({ name: info.name, uid: info.uid, token: info.token || '', at: Date.now(), phone: info.phone || '',
+      dev: info.dev || accDev(), devices: info.devices || [], maxDev: info.maxDev || 2,
+      unbindAt: info.unbindAt || '' });
     try { localStorage.setItem('ssq_uid', info.uid); } catch (e) { }
     // 身份换了，旧设备的成长/积分快照作废；本机那部分已并进账号，让服务端马上回填
     try {
@@ -9033,7 +9071,7 @@
     if (p.length < 6) { toast('密码至少 6 位'); return; }
     if (ph && !/^1[3-9]\d{9}$/.test(ph)) { toast('手机号填 11 位，不填也可以'); return; }
     accMsg('正在提交…');
-    var payload = isReg ? { name: n, pw: p, uid: accUid(), phone: ph } : { name: n, pw: p, localUid: accUid() };
+    var payload = isReg ? { name: n, pw: p, uid: accUid(), dev: accDev(), phone: ph } : { name: n, pw: p, localUid: accUid(), dev: accDev() };
     fetch(isReg ? 'api/acc/register' : 'api/acc/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
     }).then(function (r) { return r.json(); }).then(function (d) {
@@ -9103,7 +9141,7 @@
     accMsg('正在校验…');
     fetch('api/acc/sms/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: ph, code: cd, uid: accUid() })
+      body: JSON.stringify({ phone: ph, code: cd, uid: accUid(), dev: accDev() })
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) {
         var m = (d && d.error) || '登录失败，稍后再试';
@@ -9233,6 +9271,28 @@
       if (typeof render === 'function') render();
     }).catch(function () { accMsg('网络不通，稍后再试'); toast('网络不通，稍后再试'); });
   };
+  window.ACC_DEV_UNBIND = function (dev) {
+    var acc = window.ACC_INFO();
+    if (!acc || !acc.token) { toast('先重新登录一下'); window.ACC_OPEN(); return; }
+    if (!confirm('解绑这台设备？解绑后它不再是账号的受信设备，30 天内也不能添加新设备。')) return;
+    accMsg('正在解绑…');
+    fetch('api/acc/device/unbind', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: acc.token, dev: dev })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok) {
+        var m = (d && d.error) || '解绑失败，稍后再试';
+        accMsg(m); toast(m); return;
+      }
+      var info = d.info || {};
+      accSave({ name: acc.name, uid: acc.uid, token: info.token || acc.token, at: acc.at || Date.now(),
+        phone: info.phone || acc.phone || '', dev: info.dev || acc.dev || accDev(),
+        devices: info.devices || [], maxDev: info.maxDev || 2, unbindAt: info.unbindAt || '' });
+      try { if (typeof CM_CLOSE === 'function') CM_CLOSE(); } catch (e) { }
+      toast('已解绑，30 天内不能添加新设备');
+      setTimeout(function () { window.ACC_OPEN(); }, 120);
+    }).catch(function () { accMsg('网络不通，稍后再试'); toast('网络不通，稍后再试'); });
+  };
   window.ACC_OUT = function () {
     if (!confirm('退出账号？退出后这台设备恢复成本机用户，会员和记录仍留在原账号下。')) return;
     try {
@@ -9259,8 +9319,6 @@
     try { window.USER_REPORT && window.USER_REPORT(); } catch (e) { }
     if (typeof render === 'function') render();
   };
-
-  
 /* ---------------- 主题皮肤切换（v842） ----------------
    普通 / VIP / SVIP 三套皮肤。档位不够只给预览（弹窗样机），
    够档位才写 localStorage，render 里按 themeSkin() 套类。
@@ -9309,7 +9367,6 @@ function themeSkin() {
   return t >= 2 ? 'kt' : (t >= 1 ? 'vip' : 'normal');
 }
 var THM = { k: 'normal' };
-
 window.THEME_PICK = function () {
   THM.k = themeSkin();
   window.THEME_DRAW();
@@ -9334,18 +9391,15 @@ window.THEME_APPLY = function () {
 };
 window.THEME_UP = function () { window.THEME_CLOSE(); window.MINE_MEMBER(); };
 window.THEME_SET = function () { window.THEME_CLOSE(); window.SET_DOC(); };
-
 function thmHead(t) {
   if (t >= 2) return '当前 SVIP · 三套主题都可预览、可切换';
   if (t >= 1) return '当前 VIP · 可切换普通与 VIP，SVIP 仅预览';
   return '普通用户 · 三套都能预览，开通会员后才能切换';
 }
-
 window.THEME_DRAW = function () {
   window.THEME_CLOSE();
   var t = thmTier(), k = THM.k, cur = themeSkin();
   var need = thmNeed(k), canUse = t >= need;
-
   var opts = '';
   THM_DEF.forEach(function (o) {
     var st, cls = '';
@@ -9357,10 +9411,8 @@ window.THEME_DRAW = function () {
       '<span class="thm-sw"><i></i><i></i><i></i></span>' +
       '<b>' + o.n + '</b><small>' + st + '</small></button>';
   });
-
   var cap = '';
   THM_DEF.forEach(function (o) { if (o.k === k) cap = o.s; });
-
   var pv = '<div class="thm-pv t-' + k + '">' +
     '<div class="thm-phone">' +
     '<span class="thm-notch"></span>' +
@@ -9370,7 +9422,6 @@ window.THEME_DRAW = function () {
     '<div class="thm-scard"><span></span></div>' +
     '<div class="thm-tb"><i class="on"></i><i></i><i></i><i></i><i></i></div>' +
     '</div><div class="thm-cap">' + cap + '</div></div>';
-
   var btn = '', note = '';
   if (k === cur) {
     btn = '<button class="thm-ok off" disabled>当前正在使用</button>';
@@ -9381,7 +9432,6 @@ window.THEME_DRAW = function () {
     note = '<div class="thm-note">' + (need >= 2 ? 'SVIP 皮肤需要 SVIP 会员' : 'VIP 皮肤需要 VIP 会员') +
       ' · 现在可以先看效果</div>';
   }
-
   var d = document.createElement('div');
   d.id = 'thmOv';
   d.innerHTML = '<i class="thm-mask" onclick="THEME_CLOSE()"></i>' +
@@ -9397,26 +9447,22 @@ window.THEME_DRAW = function () {
     '</div>';
   document.body.appendChild(d);
 };
-
 window.SET_DOC = function () {
     state.fromMine = true;
     state.tab = 'mine'; state.tool = 'setting';
     render(); window.scrollTo(0, 0);
   };
-
   window.MINE_MEMBER = function () {
     state.fromMine = true;
     state.tab = 'mine'; state.tool = 'member';
     render(); window.scrollTo(0, 0);
   };
-
   window.MINE_MSG = function () {
     state.fromMine = true;
     try { localStorage.setItem(MSG_READ_KEY, '1'); } catch (e) { }
     state.tab = 'mine'; state.tool = 'msg';
     render(); window.scrollTo(0, 0);
   };
-
   // ---- 联系客服（内容来自后台 config.service）
   function svcEsc(v) {
     return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -9434,14 +9480,13 @@ window.SET_DOC = function () {
   window.MINE_SERVICE = function () {
     var s = (CFG && CFG.service) || {};
     if (s.on === false) return toast('后台还没开启客服入口');
-    var name = s.title || '小彩主 · 客服';
+    var name = s.title || '彩数网 · 客服';
     var wx = String(s.wechat || '').trim();
     var tel = String(s.phone || '').trim();
     var hours = String(s.hours || '').trim() || '每天 9:00 – 21:00';
     var qr = String(s.qr || '').trim();
     var tips = String(s.tips || '').trim() ||
       '选号、走势图、工具箱、拍票核对、会员权益都可以问；不荐号、不代购、不兑奖、不收费。';
-
     var h = '';
     h += '<div class="svc-hd"><span class="svc-ava">' + MI.svc + '</span>' +
       '<div class="svc-tx"><b>' + svcEsc(name) + '</b><i>点下面任一方式联系，人工回复</i></div>' +
@@ -9460,31 +9505,20 @@ window.SET_DOC = function () {
     h += '<div class="svc-r"><span class="svc-l">在线时间</span>' +
       '<span class="svc-v">' + svcEsc(hours) + '</span></div>';
     h += '</div>';
-
     h += '<div class="svc-qr' + (qr ? '' : ' empty') + '">' +
       (qr ? '<img src="' + svcEsc(qr) + '?v=509" alt="客服二维码">' : '<i class="svc-qr-x">＋</i>') +
       '<span>' + (qr ? '微信扫码添加客服' : '二维码待后台配置') + '</span></div>';
-
     h += '<div class="svc-tip">' + svcEsc(tips) + '</div>';
     h += '<div class="svc-note">本机模式：客服只做使用答疑，不涉及投注、代购与兑奖。</div>';
-
     cmSheet('<div class="cm-sheet svc-sheet"><div class="cm-sh"><b>联系客服</b>' +
       '<button class="cm-x" onclick="CM_CLOSE()">×</button></div>' +
       '<div class="cm-sb">' + h + '</div></div>');
   };
-
   window.MINE_FAV = function () {
     state.fromMine = true;
     state.tab = 'mine'; state.tool = 'fav';
     render(); window.scrollTo(0, 0);
   };
-
-  function countHit(noteReds, drawReds) {
-    var c = 0;
-    for (var i = 0; i < 6; i++) if (drawReds.indexOf(noteReds[i]) >= 0) c++;
-    return c;
-  }
-
   function acOf(reds) {
     var s = [];
     for (var i = 0; i < 6; i++) for (var j = i + 1; j < 6; j++) s.push(Math.abs(reds[i] - reds[j]));
@@ -9492,55 +9526,30 @@ window.SET_DOC = function () {
     s.forEach(function (x) { uniq[x] = 1; });
     return Object.keys(uniq).length - 5;
   }
-
-  function shapeBars() {
-    var st = D.stats;
-    var total = st.total;
-    var oddTop = Object.keys(st.oddPat).sort(function (a, b) { return st.oddPat[b] - st.oddPat[a]; }).slice(0, 4);
-    var zoneTop = Object.keys(st.zonePat).sort(function (a, b) { return st.zonePat[b] - st.zonePat[a]; }).slice(0, 4);
-    var seqTop = Object.keys(st.seqHist).sort(function (a, b) { return st.seqHist[b] - st.seqHist[a]; }).slice(0, 3);
-    var h = '';
-    h += '<div class="card-h"><h3>奇偶比</h3><span class="sub">全 ' + total + ' 期</span></div>';
-    oddTop.forEach(function (k) {
-      h += barRow(k, st.oddPat[k], total, false);
-    });
-    h += '<div class="sec-title" style="margin:14px 0 8px">三区比（1-11 / 12-22 / 23-33）</div>';
-    zoneTop.forEach(function (k) {
-      h += barRow(k, st.zonePat[k], total, false);
-    });
-    h += '<div class="sec-title" style="margin:14px 0 8px">其他指标</div>';
-    h += '<div class="chips">' +
-      '<span class="chip">重号均值 ' + st.heavyAvg + '</span>' +
-      '<span class="chip">邻号均值 ' + st.adjAvg + '</span>' +
-      seqTop.map(function (k) { return '<span class="chip">连号 ' + k + ' 组 · ' + pct(st.seqHist[k] / total) + '</span>'; }).join('') +
-      '</div>';
-    return h;
-  }
-
   function barRow(label, v, total, blue) {
     var p = v / total;
     return '<div class="bar-row"><span class="bar-l">' + label + '</span>' +
       '<div class="bar-track"><div class="bar-fill' + (blue ? ' blue' : '') + '" style="width:' + Math.max(2, p * 100) + '%"></div></div>' +
       '<span class="bar-v' + (p > .5 ? ' hi' : '') + '">' + pct(p) + '</span></div>';
   }
-
   // ------------------------------------------------ 本期页
   // 主推卡 + 两张分析卡（原首页内容，现只在「推荐」页展示）
   function analysisCards() {
     var f = D.forecast, t = D.txt || {}, h = '';
+    // 2026-12-24 注数改 20：期数/注数文案跟数据实际条数走，不再写死
+    var nc = (f && f.notes && f.notes.length) ? f.notes.length : 20;
     var top = (t.notesTable || []).slice().sort(function (a, b) { return b.score - a.score; })[0];
     if (top) {
       var bm = (t.blueMap || {})[top.seq] || {};
       h += '<div class="promo">' +
         '<div class="promo-tag">本期主推 · 分数最高一注</div>' +
-        '<h3>第 ' + (f ? f.period : '') + ' 期 · 10 注</h3>' +
+        '<h3>第 ' + (f ? f.period : '') + ' 期 · ' + nc + ' 注</h3>' +
         '<div class="pballs">' + top.reds.map(function (n) { return ball(n, false, 'sm'); }).join('') +
         '<span class="bl"></span>' + ball(bm.blue ? parseInt(bm.blue, 10) : 0, true, 'sm') + '</div>' +
         '<div class="hint" style="margin-top:9px">分数 ' + top.score.toFixed(4) + ' · 和值 ' + top.sum +
         ' · 跨度 ' + top.span + ' · AC ' + top.ac + '</div>' +
-        '<span class="go" onclick="GO(\'rec\')">查看全部 10 注 ›</span></div>';
+        '<span class="go" onclick="GO(\'rec\')">查看全部 ' + nc + ' 注 ›</span></div>';
     }
-
     h += '<div class="duo">';
     h += '<div class="card"><div class="card-h"><h3>AI 预测 · 前 5</h3></div>';
     var tv = (t.top10 || []).map(function (o) { return o.score; });
@@ -9552,7 +9561,6 @@ window.SET_DOC = function () {
         '<span class="mv">' + (o.score * 100).toFixed(2) + '</span></div>';
     });
     h += '<div class="hint" style="margin-top:6px">均匀基线 18.18%</div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>历史形态</h3></div>';
     var st = D.stats, total = st.total;
     var oddTop = Object.keys(st.oddPat).sort(function (a, b) { return st.oddPat[b] - st.oddPat[a]; }).slice(0, 3);
@@ -9565,26 +9573,24 @@ window.SET_DOC = function () {
     h += '</div>';
     return h;
   }
-
   function viewNotes() {
     var f = D.forecast, t = D.txt;
     if (!f) return '<div class="loading">暂无本期数据</div>';
     var notes = (t.notesTable && t.notesTable.length) ? t.notesTable : null;
     var map = t.blueMap || {};
-
+    var nc2 = (f.notes && f.notes.length) ? f.notes.length : ((t.notesTable || []).length || 20);
     var html = '';
     // 2026-11-29 去掉顶部这行「第 … 期 · … 开奖 · 固定 10 注」：下面这张卡里期号、注数已经写明
     html += '<div class="hero" style="padding:14px;margin-top:2px">' +
       '<div class="hero-top" style="margin-bottom:10px"><div>' +
-      '<div class="hero-issue" style="font-size:22px">第 ' + f.period + ' 期<span>10 注</span></div>' +
+      '<div class="hero-issue" style="font-size:22px">第 ' + f.period + ' 期<span>' + nc2 + ' 注</span></div>' +
       '<div class="hint" style="margin-top:4px">基于 ' + f.basedOn + ' 期 · 生成于 ' + (f.ts || '').slice(5, 16) + '</div>' +
       '</div><span class="hero-tag" style="background:rgba(47,111,237,.14);color:#2359c8;border-color:rgba(47,111,237,.3)">候选</span></div>' +
       '<div class="chips">' + (f.blueCandidates || []).map(function (b) {
         return '<span class="chip blue">蓝 ' + b + '</span>';
       }).join('') + '</div></div>';
-
     // 10 注
-    html += '<div class="sec-title">本期 10 注 · 注↔蓝球配对</div>';
+    html += '<div class="sec-title">本期 ' + nc2 + ' 注 · 注↔蓝球配对</div>';
     var rows = notes || (f.notes || []).map(function (n, i) {
       return { seq: i + 1, reds: n, score: (f.noteScores || [])[i] || 0, sum: n.reduce(function (a, b) { return a + b; }, 0), span: n[5] - n[0], ac: acOf(n), abcd: '' };
     });
@@ -9611,14 +9617,11 @@ window.SET_DOC = function () {
         '</div>';
     });
     if (t.blueCover) html += '<div class="hint" style="margin-top:4px">' + t.blueCover + '</div>';
-
     // 10 注列表下方的次选广告位（recBottom，默认关闭，后台打开即生效）
     html += adBanner('recBottom');
-
     // 主推 + 分析两卡（从首页移到推荐页）
     html += '<div class="sec-title">主推与分析</div>';
     html += analysisCards();
-
     // 概率榜
     html += '<div class="sec-title">AI 预测 · 红球概率</div><div class="card">';
     var tv = (t.top10 || []).map(function (o) { return o.score; });
@@ -9634,14 +9637,13 @@ window.SET_DOC = function () {
     html += '<div class="legend"><span><i style="background:var(--red)"></i>模型边际概率（含 V3 乘子）</span><span>均匀基线 18.18%</span></div>' +
       '<div class="hint" style="margin-top:6px">由本地规则引擎逐期计算，非真人荐号；概率是模型打分，不等于中奖率。</div>' +
       (aiT < 1 ? '<div class="ai-lock"><b>后 5 个号与逐注模型分已锁定</b>' +
-        '<span>会员可看全部 10 个号概率，以及 10 注逐注分数与注↔蓝球配对说明。</span>' +
+        '<span>会员可看全部 10 个号概率，以及 ' + nc2 + ' 注逐注分数与注↔蓝球配对说明。</span>' +
         '<button onclick="GO(\'member\')">开通看全部</button></div>' : '') + '</div>';
-
     // V3 审计
     if (f.v3 && aiT < 1) {
       html += '<div class="card"><div class="card-h"><h3>V3 尾路审计</h3><span class="sub">会员权益</span></div>' +
         '<div class="ai-lock"><b>上期三路 A/B/C、触发路、必含路、冷区杀号</b>' +
-        '<span>这套审计过程只对会员开放，开通后和 10 注一起对照看。</span>' +
+        '<span>这套审计过程只对会员开放，开通后和 ' + nc2 + ' 注一起对照看。</span>' +
         '<button onclick="GO(\'member\')">开通查看</button></div></div>';
     } else if (f.v3) {
       html += '<div class="card"><div class="card-h"><h3>V3 尾路审计</h3><span class="sub">' + (f.basedOn || '') + ' 期 → ' + f.period + '</span></div>' +
@@ -9651,11 +9653,10 @@ window.SET_DOC = function () {
         ((f.v3.must || []).map(function (x) { return '<span class="chip on">必含 ' + x + ' 路</span>'; }).join('')) +
         ((f.v3.cold || []).length ? '<span class="chip">冷区杀 ' + f.v3.cold.join(' ') + '</span>' : '<span class="chip">冷区杀号 无</span>') +
         '</div>' +
-        (t.shape ? '<div class="hint" style="margin-top:9px">10 注三路形态：' + t.shape + '</div>' : '') +
+        (t.shape ? '<div class="hint" style="margin-top:9px">' + nc2 + ' 注三路形态：' + t.shape + '</div>' : '') +
         (t.postFilter ? '<div class="hint">硬过滤：' + t.postFilter + '</div>' : '') +
         '</div>';
     }
-
     // 综合优先推荐
     if (t.combined && t.combined.length) {
       html += '<div class="card"><div class="card-h"><h3>综合优先推荐</h3><span class="sub">组对 ×3 加权</span></div>' +
@@ -9670,7 +9671,6 @@ window.SET_DOC = function () {
           '<button onclick="GO(\'member\')">开通查看</button></div>' : '') +
         '<div class="hint" style="margin-top:8px">三套推荐合并排序，样本 N=1283。仅作历史共现统计，不构成投注建议。</div></div>';
     }
-
     // 奖级口径
     if (t.awardNote && t.awardNote.length) {
       html += '<div class="card"><div class="card-h"><h3>当期奖级口径</h3></div>';
@@ -9682,12 +9682,10 @@ window.SET_DOC = function () {
       });
       html += '</div>';
     }
-
     if (t.cold) html += '<div class="hint" style="padding:0 4px 10px">' + t.cold + '</div>';
     html += '<div class="disclaim">号码由本地规则引擎生成，仅作数据研究记录；彩票为随机游戏，任何规律都不能提升单注中奖概率，请理性看待。</div>';
     return html;
   }
-
   // ------------------------------------------------ 走势页
   function viewTrend() {
     var tpGi = (window.GROW_INFO ? window.GROW_INFO() : null) || {};
@@ -9697,7 +9695,6 @@ window.SET_DOC = function () {
     if (state.trendN > tpMax) state.trendN = tpMax;
     // v1472：顶部那排走势切换 pill 去掉，各走势改从目录卡片进入
     var h = '';
-
     // v1444：300/500/1000 收进「更多期数」下拉，面板右上角标会员
     var tpSel = [300, 500, 1000].indexOf(state.trendN) >= 0;
     h += '<div class="trend-tools tp-row" style="margin-bottom:8px;flex-wrap:wrap"><span class="tt-lab">期数</span>' +
@@ -9717,7 +9714,6 @@ window.SET_DOC = function () {
       }).join('') +
       '</div></div></div>';
     if (tpSel && state.trendN > tpMax) { /* 会员档位由点击时的拦截逻辑处理 */ }
-
     if (state.trendMode === 'base') {
       h += trendBase();
     } else if (state.trendMode === 'blue') {
@@ -9739,7 +9735,6 @@ window.SET_DOC = function () {
     }
     return h;
   }
-
   // ---------------------------------------------- v1453：蓝球走势（照参考页版式）
   // 一张横滑宽表：一/二/三/四区（01-04…13-16 各号遗漏 + 命中画球连线）
   //             大小 / 奇偶 / 012路 / 冷热 / 四区走势 / 振幅 / 尾数 / 尾数走势（00-09）
@@ -9791,7 +9786,6 @@ window.SET_DOC = function () {
       new Array(5).join('<col style="width:' + TBZ_AW + 'px">') +
       '<col style="width:' + TBZ_AMW + 'px"><col style="width:' + TBZ_EW + 'px">' +
       new Array(11).join('<col style="width:' + TBZ_CW + 'px">');
-
     var htop = '<div class="gtbs"><div class="gtbi" style="width:' + W + 'px">' +
       '<table class="gtb gtbz" style="width:' + W + 'px"><colgroup>' + cg + '</colgroup><thead>' +
       '<tr class="gh">' +
@@ -9811,7 +9805,6 @@ window.SET_DOC = function () {
       '<th class="th-p">一区</th><th class="th-p">二区</th><th class="th-p">三区</th><th class="th-p zline">四区</th>';
     for (k = 0; k < 10; k++) htop += '<th class="th-n">' + ('0' + k).slice(-2) + '</th>';
     htop += '</tr></thead><tbody>';
-
     var h = '', hf = '';
     for (i = n - 1; i >= 0; i--) {
       var o = rows[i], dd = o.d, b = o.b;
@@ -9853,7 +9846,6 @@ window.SET_DOC = function () {
       }
       h += '</tr>';
     }
-
     // v1459：底部改成红球页那套 —— 统计四行内嵌主表 / 选号行与主表同列宽 / 6 钮工具条
     var sv = tbBSelData(), sumB = tbZSumRows(rows);
     var hfix = '<div class="gtfix" style="width:' + FW + 'px">' +
@@ -9863,7 +9855,6 @@ window.SET_DOC = function () {
       '<th class="h1" style="width:' + TB_WW + 'px;height:44px">星期</th></tr></thead>' +
       '<tbody>' + hf + sumB.l + '</tbody></table>' +
       (sv.fold ? '' : tbZSelLabels(FW, sv)) + '</div>';
-
     var out = '<div class="gtbsw">' + hfix + htop + h + sumB.h + '</tbody></table>' +
       (sv.fold ? '' : tbZSelGrid(W, sv)) + '</div></div></div>';
     out += tbZSelBar(sv);
@@ -9876,7 +9867,6 @@ window.SET_DOC = function () {
     out += trendMoreBar(n);
     return out;
   }
-
   // ---------------------------------------------- v1455：蓝球页底部（选号块 + 工具条 + 统计四行）
   function tbBlueStatsB(rows) {
     var n = rows.length, k, i, b, cnt = [], maxM = [], maxR = [], curM = [], curR = [];
@@ -9916,54 +9906,6 @@ window.SET_DOC = function () {
     return v;
   }
   function tbBSelSave(v) { try { localStorage.setItem('ssq_tpselb', JSON.stringify(v)); } catch (e) { } }
-  function tbBSelBlock() {
-    var v = tbBSelData(), k, ri, row, h = '<div class="bsel" id="bsel">';
-    v.rows.forEach(function (row0, ri0) {
-      h += '<div class="bsr' + (ri0 === v.act ? ' act' : '') + '" data-bsr="' + ri0 + '">' +
-        '<div class="bsr-l"><i class="bsr-o"></i><span>选号</span></div><div class="bsr-c">';
-      for (k = 1; k <= 16; k++) {
-        h += '<div class="bsr-cell' + (row0.b.indexOf(k) >= 0 ? ' on' : '') + '" data-bsn="' + k + '"><i>' + pad(k) + '</i></div>';
-      }
-      h += '</div></div>';
-    });
-    return h + '</div>';
-  }
-  function tbBSelBar() {
-    var v = tbBSelData();
-    return '<div class="bsbar">' +
-      '<button onclick="TBBS_ADD()">添加预选</button>' +
-      '<button onclick="TBBS_DEL()">删除</button>' +
-      '<button onclick="TBBS_UP()">上移</button>' +
-      '<button onclick="TBBS_DOWN()">下移</button>' +
-      '<button onclick="TBBS_CLR()">清空</button>' +
-      '<button onclick="TBBS_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
-      '</div>';
-  }
-  function tbBlueSum(rows) {
-    var st = tbBlueStatsB(rows), k, q, h;
-    var cg = '<colgroup><col style="width:' + TB_LW + 'px"><col style="width:' + TB_WW + 'px">';
-    for (k = 1; k <= 16; k++) cg += '<col>';
-    cg += '</colgroup>';
-    h = '<div class="bsumwrap"><table class="gtb gtb6">' + cg + '<thead>' +
-      '<tr class="gh"><th class="gt6k" rowspan="2">-</th><th class="gt6w" rowspan="2">星期</th>' +
-      '<th class="g-h zline" colspan="4">一区</th><th class="g-h zline" colspan="4">二区</th>' +
-      '<th class="g-h zline" colspan="4">三区</th><th class="g-h" colspan="4">四区</th></tr>' +
-      '<tr class="gh2">';
-    for (k = 1; k <= 16; k++) h += '<th class="th-n' + (k % 4 === 0 ? ' zline' : '') + '">' + pad(k) + '</th>';
-    h += '</tr></thead><tbody>';
-    var lbl = ['出现次数', '平均遗漏', '最大遗漏', '最大连出'],
-      vv = [st.cnt, st.avg, st.maxM, st.maxR], cc = ['k1', 'k2', 'k3', 'k4'];
-    for (q = 0; q < 4; q++) {
-      h += '<tr class="gt6r ' + cc[q] + '"><td class="gt6k">' + lbl[q] + '</td><td class="gt6w">-</td>';
-      for (k = 1; k <= 16; k++) h += '<td class="c sum6' + (k % 4 === 0 ? ' zline' : '') + '">' + vv[q][k] + '</td>';
-      h += '</tr>';
-    }
-    return h + '</tbody></table></div>';
-  }
-  function tbBlueBottom(rows) {
-    var v = tbBSelData();
-    return '<div class="bbot' + (v.fold ? ' fold' : '') + '">' + tbBSelBlock() + tbBSelBar() + tbBlueSum(rows) + '</div>';
-  }
   window.TBBS_ADD = function () {
     var v = tbBSelData();
     if (v.rows.length >= TBPS_MAX) { toast('最多 ' + TBPS_MAX + ' 行预选'); return; }
@@ -10005,7 +9947,6 @@ window.SET_DOC = function () {
     if (g2) g2.scrollLeft = sl;
     try { window.scrollTo(0, sy); } catch (e) { }
   }
-
   // ---------------------------------------------- v1459：蓝球页底部（与红球页版式对齐）
   // 统计四行内嵌主表末尾，16 个号列照主表 26px，其余 25 列用一个 colspan 铺平
   var TBZ_REST = 25;
@@ -10061,7 +10002,6 @@ window.SET_DOC = function () {
       '<button onclick="TBBS_FOLD()">' + (v.fold ? '展开' : '收起') + '</button>' +
       '</div>';
   }
-
   // v1453：蓝球走势的三组折线（号列 / 四区走势 / 尾数走势）
   function tbBlueLines() {
     var tb = document.querySelector('#view .gtbs .gtb');
@@ -10101,7 +10041,6 @@ window.SET_DOC = function () {
     });
     wrap.appendChild(svg);
   }
-
   // ---------------------------------------------- v1473：和值页底部（四行统计 + 选号行 + 六钮）
   function smStatCol(c) { return (c >= 3 && c <= 16) || (c >= 19 && c <= 28); }
   function smHitCols(d) {
@@ -10318,11 +10257,9 @@ window.SET_DOC = function () {
     });
     wrap.appendChild(svg);
   }
-
   function pill(key, label) {
     return '<button class="pill' + (state.trendMode === key ? ' on' : '') + '" data-mode="' + key + '">' + label + '</button>';
   }
-
   // v1444：「更多期数」下拉（300 / 500 / 1000）
   window.TB_TP_TOGGLE = function (e) {
     if (e && e.stopPropagation) e.stopPropagation();
@@ -10338,12 +10275,97 @@ window.SET_DOC = function () {
       });
     }
   };
-
   var TREND_WIN = 200;   // 单次渲染上限
   function trendRows() {
     var showN = Math.min(state.trendN, state.trendShow || TREND_WIN);
     return D.all.slice(-showN);
   }
+  /* ================= v1499：期号列排序 —— 每张走势表表头「期号」右侧一个切换按钮 =================
+     老口径是一律「最新一期在最上面」；改成默认「最新一期在最下方」（按时间正序往下走）。
+     排序状态按图表 key 记在 state.tAscMap 里：1 / 缺省 = 最新在下，0 = 最新在上。 */
+  function tbAscOn() {
+    return !(state.tAscMap && state.tAscMap[tbSortKey()] === 0);
+  }
+  // 走势图工具页（基本/红球/蓝球/连号/重号…）各模式单独记；图表页按 state.chart 记
+  function tbSortKey() {
+    if (state.tool === 'trend') return 'trend:' + (state.trendMode || '');
+    return state.chart || '';
+  }
+  // 按当前排序返回行索引序列：正序 [0,1,…,n-1]；倒序 [n-1,…,0]
+  function tbIdx(n) {
+    var a = [], i;
+    for (i = 0; i < n; i++) a.push(i);
+    return tbAscOn() ? a : a.reverse();
+  }
+  // 同一套排序作用到「本来就是按时间正序排的数组」上
+  function tbSortIco() {
+    var d = tbAscOn()
+      ? 'M12 5.2v13.2M7.4 13.8L12 18.4l4.6-4.6'      // 箭头朝下 = 最新一期在最下方
+      : 'M12 18.8V5.6M7.4 10.2L12 5.6l4.6 4.6';      // 箭头朝上 = 最新一期在最上方
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+  }
+  function tbSortBtnHtml() {
+    return '<button class="thsb' + (tbAscOn() ? ' asc' : ' desc') + '" onclick="TB_SORT(event)" ' +
+      'aria-label="切换期号排序" title="' + (tbAscOn() ? '最新一期在最下方，点击切换' : '最新一期在最上方，点击切换') + '">' +
+      tbSortIco() + '</button>';
+  }
+  // 只认「期号」表头：宽表的 th.h0 / 33 号格表的 th.lh / 分类走势的 ct-lh
+  function tbSortBtns() {
+    var hs = document.querySelectorAll('#view th.h0, #view .g33 th.lh, #view .ct-h .ct-lh');
+    for (var i = 0; i < hs.length; i++) {
+      var el = hs[i];
+      if (el.querySelector('.thsb')) continue;
+      if ((el.textContent || '').replace(/\s/g, '').indexOf('期号') !== 0) continue;
+      el.insertAdjacentHTML('beforeend', tbSortBtnHtml());
+    }
+  }
+  // 宽表行按 data-ti（0 = 窗口内最早一期）重新落位，统计行 / 选号行都留在原处不动
+  function tbSortRows() {
+    var asc = tbAscOn();
+    var tbs = document.querySelectorAll('#view table.gtb tbody');
+    for (var t = 0; t < tbs.length; t++) {
+      var tb = tbs[t], rows = [], i;
+      for (i = 0; i < tb.children.length; i++) {
+        var ch = tb.children[i];
+        if (ch.getAttribute && ch.getAttribute('data-ti') != null) rows.push(ch);
+      }
+      if (rows.length < 2) continue;
+      var sorted = rows.slice().sort(function (a, b) {
+        return (+a.getAttribute('data-ti')) - (+b.getAttribute('data-ti'));
+      });
+      if (!asc) sorted.reverse();
+      var same = true;
+      for (i = 0; i < rows.length; i++) if (rows[i] !== sorted[i]) { same = false; break; }
+      if (same) continue;
+      var anchor = null;
+      for (i = 0; i < tb.children.length; i++) {
+        var c2 = tb.children[i];
+        if (!c2.getAttribute || c2.getAttribute('data-ti') == null) { anchor = c2; break; }
+      }
+      var frag = document.createDocumentFragment();
+      for (i = 0; i < sorted.length; i++) frag.appendChild(sorted[i]);
+      if (anchor && anchor.parentNode === tb) tb.insertBefore(frag, anchor);
+      else tb.appendChild(frag);
+    }
+  }
+  function tbSortApply() {
+    try { tbSortRows(); } catch (eR) { }
+    try { tbSortBtns(); } catch (eB) { }
+  }
+  window.TB_SORT = function (ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!state.tAscMap) state.tAscMap = {};
+    var k = tbSortKey();
+    state.tAscMap[k] = tbAscOn() ? 0 : 1;
+    var gw = document.querySelector('#view .gtbs'), sl = gw ? gw.scrollLeft : 0;
+    var sy = window.scrollY || 0;
+    render();
+    var g2 = document.querySelector('#view .gtbs');
+    if (g2) g2.scrollLeft = sl;
+    try { window.scrollTo(0, sy); } catch (e) { }
+    try { toast(tbAscOn() ? '已按时间正序：最新一期在最下方' : '已按时间倒序：最新一期在最上方'); } catch (eT) { }
+  };
   function trendMoreBar(showN) {
     if (!state.trendN || state.trendN <= TREND_WIN) return '';
     if (showN >= state.trendN) {
@@ -10367,29 +10389,6 @@ window.SET_DOC = function () {
     render();
     try { window.scrollTo(0, y); } catch (e) { }
   };
-
-  function gridRed(rows, noBar) {
-    rows = rows || trendRows();
-    var nums = D.stats.freq.map(function (_, i) { return i + 1; });
-    var h = '<div class="gridwrap"><table class="g33"><thead><tr><th class="lh">期号</th>';
-    nums.forEach(function (n) {
-      h += '<th data-hl="' + n + '" style="' + (state.hl === n ? 'color:#ffd166' : '') + '">' + pad(n) + '</th>';
-    });
-    h += '</tr></thead><tbody>';
-    rows.slice().reverse().forEach(function (d, ri) {
-      h += '<tr' + (ri % 2 ? ' class="alt"' : '') + '><td class="lh">' + d[0] + '</td>';
-      nums.forEach(function (n) {
-        var on = d[2].indexOf(n) >= 0;
-        var cls = 'd' + (on ? ' on' : ' dim') + (state.hl === n ? ' hl' : '');
-        h += '<td class="cell"><span class="' + cls + '">' + (on ? pad(n) : '·') + '</span></td>';
-      });
-      h += '</tr>';
-    });
-    h += '</tbody></table></div>';
-    if (!noBar) h += trendMoreBar(rows.length);
-    return h;
-  }
-
   // ---------------------------------------------- v1456：红球走势（33 号遗漏 + 红球分析 7 列）
   function tbAC(rs) {
     var ds = {}, n = rs.length, i, j, c = 0, kk;
@@ -10486,7 +10485,6 @@ window.SET_DOC = function () {
     out += trendMoreBar(n);
     return out;
   }
-
   // ---------------------------------------------- v1462：奇偶走势（照参考页「双色球-奇偶走势」）
   // 口径：红球由小到大排第 1–6 位，该位是奇就在「奇」列亮紫牌、是偶就在「偶」列亮橙牌，
   //       另一列写「这个奇偶在该位连续多少期没出现」；奇偶比 = 6 红里奇数个数（0:6…6:0）；
@@ -10707,7 +10705,6 @@ window.SET_DOC = function () {
       }
     });
   })();
-
   function trendOdd() { return trendPair('odd'); }
   function trendBig() { return trendPair('big'); }
   // ---------------------------------------------- v1466：连号走势（照参考页「双色球连号走势图」）
@@ -11120,19 +11117,9 @@ window.SET_DOC = function () {
     }
     wrap.appendChild(svg);
   }
-
   // ---------------------------------------------- v1457：红球页底部（统计四行 + 选号行 + 工具条）
   // v1464：走势图底部四行的「平均遗漏 / 最大遗漏」统一走全量历史
   //       （出现次数、最大连出仍按当前窗口算，跟参考页的口径一致）
-  function tbHistMiss(ALL, hitOf) {
-    var N = ALL ? ALL.length : 0, i, cnt = 0, run = 0, mx = 0;
-    for (i = 0; i < N; i++) {
-      if (hitOf(ALL[i], i)) { cnt++; if (run > mx) mx = run; run = 0; }
-      else run++;
-    }
-    if (run > mx) mx = run;
-    return { cnt: cnt, avg: cnt ? Math.round((N - cnt) / cnt) : N, max: mx };
-  }
   function tbHistMissMany(ALL, keys, hitKeys) {
     var N = ALL ? ALL.length : 0, i, j, k, h, hs = [];
     var cnt = {}, run = {}, mx = {}, out = {};
@@ -11152,14 +11139,6 @@ window.SET_DOC = function () {
       out[k] = cnt[k] ? { cnt: cnt[k], avg: Math.round((N - cnt[k]) / cnt[k]), max: mx[k] } : { cnt: 0, avg: '—', max: '—' };
     }
     return out;
-  }
-  function tbHitList(ALL, keyOf) {
-    var out = [], i;
-    for (i = 0; i < ALL.length; i++) out.push(keyOf(ALL[i]));
-    return out;
-  }
-  function tbHitOfList(list, key) {
-    return function (d, i) { return list[i] === key; };
   }
   function tbRedStats(rows) {
     var n = rows.length, k, i, rs, cnt = [], maxM = [], maxR = [], curM = [], curR = [], avg = [];
@@ -11283,25 +11262,6 @@ window.SET_DOC = function () {
     if (g2) g2.scrollLeft = sl;
     try { window.scrollTo(0, sy); } catch (e) { }
   }
-
-  function gridBlue(rows, noBar) {
-    rows = rows || trendRows();
-    var h = '<div class="gridwrap"><table class="g33"><thead><tr><th class="lh">期号</th>';
-    for (var n = 1; n <= 16; n++) h += '<th data-hl="' + n + '">' + pad(n) + '</th>';
-    h += '</tr></thead><tbody>';
-    rows.slice().reverse().forEach(function (d, ri) {
-      h += '<tr' + (ri % 2 ? ' class="alt"' : '') + '><td class="lh">' + d[0] + '</td>';
-      for (var k = 1; k <= 16; k++) {
-        var on = d[3] === k;
-        h += '<td class="cell"><span class="d' + (on ? ' on blue' : ' dim') + '">' + (on ? pad(k) : '·') + '</span></td>';
-      }
-      h += '</tr>';
-    });
-    h += '</tbody></table></div>';
-    h += trendMoreBar(rows.length);
-    return h;
-  }
-
   // ---------- v1406：基本走势整表 ----------
   // 参考主流走势图的做法：一期一行 → 期号 | 星期 | 一区/二区/三区 01-33 | 蓝球 01-16 |
   // 和值 / 跨度 / 区间比 / 奇偶比。开出的号画球，没开出的格子写「距上次开出的期数」，
@@ -11418,9 +11378,9 @@ window.SET_DOC = function () {
       '<span><i style="background:#4fb3c2"></i>奇 / 偶</span>' +
       '<span><i style="background:#d8a24a"></i>和值尾</span>' +
       '<span>格内数字 = 遗漏期数</span></div>';
+    out += tbDockLine();   // v1504：纯图表页补「画线」底舱
     return out;
   }
-
   // ---------------------------------------------- v1477：和尾走势页（和尾分布 / 和尾形态 / 振幅 / 振幅走势）
   // 参考版式：期号 | 星期 | 开奖号码（红球一格里连排 + 蓝球格） | 和值 | 和尾 |
   //          和尾分布 0-9 | 和尾形态（奇偶 大小 质合 012路） | 振幅 | 和尾振幅走势 0-9
@@ -11732,6 +11692,7 @@ window.SET_DOC = function () {
       '<span><i style="background:#4fb3c2"></i>奇/偶 · 质/合</span>' +
       '<span><i style="background:#d8a24a"></i>大/小 · 0-1-2 路</span>' +
       '<span>格内数字 = 遗漏</span></div>';
+    out += tbDockLine();   // v1504：纯图表页补「画线」底舱
     return out;
   }
   // v1477：和尾走势折线（尾分布命中格 / 振幅走势命中格）
@@ -11773,7 +11734,6 @@ window.SET_DOC = function () {
     });
     wrap.appendChild(svg);
   }
-
   // ---------------------------------------------- v1478：红球 012 路走势页（参照大宽表）
   // 版式：期号 | 星期 | 开奖号码（红球一格连排 + 蓝球格） | 0 路 11 | 1 路 11 | 2 路 11 |
   //       红球分析（012 路比 / 奇偶比 / 和值 / 跨度 / AC）
@@ -12049,16 +12009,15 @@ window.SET_DOC = function () {
       '<span><i style="background:#d8a24a"></i>三路失衡</span>' +
       '<span><i style="background:#4fb3c2"></i>2:2:2 均衡</span>' +
       '<span>格内数字 = 遗漏期数</span></div>';
+    out += tbDockLine();   // v1504：纯图表页补「画线」底舱
     return out;
   }
-
   // ---------------------------------------------- v1479：红球质合走势页（参照大宽表）
   // 版式：期号 | 星期 | 开奖号码（红球一格连排 + 蓝球格） | 质数区（左 6 / 右 6） | 合数区（左 10 / 右 11）
   var PR_P = [1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
   var PR_C = [4, 6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 22, 24, 25, 26, 27, 28, 30, 32, 33];
   var PR_SEQ = PR_P.concat(PR_C);
   var PR_XW = 104, PR_XB = 26, PR_NW = 32, PR_COLS = 35;
-  var PR_GRP = [0, 6, 12, 22, 33];   // 四组起点（组内下标）
   function prColOf(n) { return 2 + PR_SEQ.indexOf(n); }
   function prNoOfCol(c) {
     var i = c - 2;
@@ -12306,9 +12265,9 @@ window.SET_DOC = function () {
       '<span><i style="background:#f0d9a8"></i>质数区 · 12 个</span>' +
       '<span><i style="background:#cfe1f7"></i>合数区 · 21 个</span>' +
       '<span>格内数字 = 遗漏期数</span></div>';
+    out += tbDockLine();   // v1504：纯图表页补「画线」底舱
     return out;
   }
-
   // ---------------------------------------------- v1480：数值分布大宽表引擎（AC值 / 跨度走势共用）
   var NVP = { key: '' };
   function dZone(d) {
@@ -12649,6 +12608,7 @@ window.SET_DOC = function () {
       (sv.fold ? '' : nvSelGrid(cfg, model, W, sv)) + '</div></div></div>';
     out += nvSelBar(sv);
     out += '<div class="legend">' + cfg.legend + '</div>';
+    out += tbDockLine();   // v1504：纯图表页也补一条「画线」底舱（档位格里没有号码关系，形态对这里无意义，故只给画线）
     return out;
   }
   function acTrend() {
@@ -12712,7 +12672,6 @@ window.SET_DOC = function () {
         '<span>跨度 = 最大号 − 最小号，5–32</span><span>格内数字 = 遗漏期数</span>'
     });
   }
-
   function headTrend() {
     var h2 = '', i;
     var SEG = [[1, 11, 'rhd'], [12, 22, 'rmd'], [23, 33, 'rtt']];
@@ -12887,7 +12846,6 @@ window.SET_DOC = function () {
         '<span>一区 01–11 · 二区 12–22 · 三区 23–33</span><span>格内数字 = 遗漏期数</span>'
     });
   }
-
   // v1481：遗漏三页共用 —— 红球 / 蓝球 / 和值档，一行一个「样本」，列是同一套指标
   var SUMBAN = [[21, 60], [61, 70], [71, 80], [81, 90], [91, 100], [101, 110], [111, 120], [121, 130], [131, 140], [141, 150], [151, 183]];
   var SUMCOMB = null;
@@ -13096,7 +13054,6 @@ window.SET_DOC = function () {
       '<span>不作预测，只做历史回看</span></div>';
     return h;
   }
-
   // v1480：宽表里各分布列的命中折线 —— 一次性按真实 DOM 位置画进 SVG，跟表格同层随滚动平移
   function nvLines() {
     var tb = document.querySelector('#view table.gtbnvt');
@@ -13169,7 +13126,6 @@ window.SET_DOC = function () {
     if (!svg.childNodes.length) return;
     wrap.appendChild(svg);
   }
-
   function trendBase(opt) {
     opt = opt || {};
     var rows = trendRows();               // 旧 → 新（仅展示窗口）
@@ -13307,7 +13263,6 @@ window.SET_DOC = function () {
       hsum += '<td class="st sum" colspan="4"></td></tr>';
       hsumL += '<tr class="suml"><td class="summ" colspan="2">' + sd[0] + '</td></tr>';
     });
-
     // v1440：期号/星期 从主表里彻底拆出去，成为左侧独立固定栏（flex 并排），
     //        横滑只滚右侧号码区 —— 固定栏不参与滚动，iOS 上不会再抖。
     var W = 33 * TB_CW + 16 * TB_CW + 4 * TB_SW;
@@ -13329,12 +13284,16 @@ window.SET_DOC = function () {
     htop += '</tr></thead><tbody>';
     var h = '';
     var hf = '';
-    for (i = n - 1; i >= 0; i--) {
+    // v1505：默认「最新一期在最下方」时直接按正序生成行，避免初始化后再由 tbSortApply 整表搬 30 行
+    var _rowDir = tbAscOn() ? 1 : -1;
+    var _rowStart = _rowDir > 0 ? 0 : n - 1;
+    var _rowEnd = _rowDir > 0 ? n : -1;
+    for (i = _rowStart; i !== _rowEnd; i += _rowDir) {
       var dd = rows[i], aii = absIdx[i], vr = cellv[aii], vb = bcellv[aii];
       var altc = ((n - 1 - i) % 2 ? ' class="alt"' : '');
       var wdn = wdOf(dd); if (wdn === 0) wdn = 7;
-      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '"><span class="iss">' + dd[0] + '</span></td>' +
-        '<td class="lw"><span class="iss">' + wdn + '</span></td></tr>';
+      hf += '<tr' + altc + ' data-ti="' + i + '"><td class="lh" data-td="' + i + '">' + dd[0] + '</td>' +
+        '<td class="lw">' + wdn + '</td></tr>';
       h += '<tr' + altc + ' data-ti="' + i + '">';
       for (k = 1; k <= 33; k++) {
         var zl = (k % 11 === 0) ? ' zline' : '';
@@ -13344,14 +13303,14 @@ window.SET_DOC = function () {
           if (sf.gu) cx += ' sgu'; if (sf.x3) cx += ' sx3'; if (sf.x4) cx += ' sx4';
           h += '<td class="c' + zl + cx + '"><b class="ball' + ((hollow[aii] && hollow[aii][k]) ? ' holl' : '') + '">' + pad(k) + '</b></td>';
         } else {
-          h += '<td class="c' + zl + '"><i class="om">' + vr[k] + '</i></td>';
+          h += '<td class="c' + zl + ' omv">' + vr[k] + '</td>';
         }
       }
       for (k = 1; k <= 16; k++) {
         var zlb = (k === 16) ? ' zline' : '';
         h += vb[k] === -1
           ? '<td class="c bb' + zlb + '"><b class="ball blue">' + pad(k) + '</b></td>'
-          : '<td class="c bb' + zlb + '"><i class="om ob">' + vb[k] + '</i></td>';
+          : '<td class="c bb' + zlb + ' omv ob">' + vb[k] + '</td>';
       }
       var z1 = 0, z2 = 0, z3 = 0, odd = 0;
       dd[2].forEach(function (x) {
@@ -13392,7 +13351,6 @@ window.SET_DOC = function () {
     if (!wdMode) h += trendMoreBar(n);
     return h;
   }
-
   // ---------------------------------------------- v1446：预选行 + 助选工具
   var TBPS_MAX = 5;
   function tbselData() {
@@ -13477,12 +13435,7 @@ window.SET_DOC = function () {
     v.rows.splice(v.act + 1, 0, { r: v.rows[v.act].r.slice(), b: v.rows[v.act].b.slice() });
     v.act = v.act + 1; tbselSave(v); tbRe();
   };
-  window.TB_RULE = function () {
-    try { localStorage.setItem('ssq_tbdock', 'shape'); } catch (e) { }
-    window.TB_DOCK_TAB('shape');
-    toast('已切到形态底舱：重号 / 连号 / 边号 / 孤号 / 斜连都在表里标出来');
-  };
-  // 预选行点选（一次绑定，避免整页重绘）
+    // 预选行点选（一次绑定，避免整页重绘）
   (function () {
     document.addEventListener('click', function (ev) {
       var t = ev.target;
@@ -13607,7 +13560,6 @@ window.SET_DOC = function () {
       }
     }, false);
   })();
-
   // v1415：形态/画线浮动底舱 + 表头贴顶所需的版面变量
   function tbDbgV(name) {
     var el = document.querySelector(name === 'style.css'
@@ -13616,15 +13568,56 @@ window.SET_DOC = function () {
     return m ? m[1] : '?';
   }
   function tbDockTab() {
-    var v = 'shape';
-    try { v = localStorage.getItem('ssq_tbdock') || 'shape'; } catch (e) { }
+    var v = 'mini';
+    try { v = localStorage.getItem('ssq_tbdock2') || 'mini'; } catch (e) { }
     if (v === '1') v = 'mini';
     if (v === '0') v = 'shape';
-    if (v !== 'shape' && v !== 'line' && v !== 'mini') v = 'shape';
+    if (v !== 'shape' && v !== 'line' && v !== 'mini') v = 'mini';
     return v;
   }
   function tbDockLast() {
     try { return localStorage.getItem('ssq_tbdock_last') === 'line' ? 'line' : 'shape'; } catch (e) { return 'shape'; }
+  }
+  // v1503：底舱贴回底部导航栏（通栏压在 tabbar 上沿），配色统一走渐变灰，不再按页调色；
+  //        图表与走势详情页仍然不显示右下角「下载 App」浮标。
+  function tbTopSync() {
+    try { var gf0 = document.getElementById('gtFloat'); if (gf0) { gf0.__geo = null; gf0.__top = -1; } } catch (eGF) { }
+    try {
+      var bb0 = document.querySelector('#view .backbar') || document.querySelector('.backbar');
+      if (bb0) {
+        var bh0 = Math.round(bb0.getBoundingClientRect().bottom);
+        if (bh0 > 0) document.documentElement.style.setProperty('--gt-top', bh0 + 'px');
+      }
+    } catch (eBT) { }
+    var t = '';
+    try { t = (state && state.tool) || ''; } catch (e) { }
+    try { document.documentElement.classList.toggle('nodl', (t === 'chart' || t === 'trend')); } catch (eN) { }
+    // v1503：老缓存页可能还留着 v1502 的顶部占位壳，把底舱搬回页面末尾
+    var hold = document.querySelector('#view .dock-hold');
+    if (hold && hold.parentNode) {
+      var d0 = hold.querySelector('.tb-dock') || document.querySelector('#view .tb-dock');
+      var dg0 = hold.parentNode.querySelector('.dock-gap');
+      if (d0) {
+        try { d0.style.top = ''; } catch (eT0) { }
+        if (dg0) hold.parentNode.insertBefore(d0, dg0); else hold.parentNode.appendChild(d0);
+      }
+      hold.parentNode.removeChild(hold);
+    }
+    var d = document.querySelector('#view .tb-dock');
+    // 底舱下沿对齐底部导航栏上沿：按 tabbar 实测高度算，不含安全区时再补 env()
+    try {
+      var tb = document.querySelector('.tabbar');
+      if (tb) {
+        var th = Math.round(tb.getBoundingClientRect().height);
+        if (th > 0) document.documentElement.style.setProperty('--dock-bot', th + 'px');
+      }
+    } catch (eB) { }
+    if (!d) return;
+    try {
+      var dg = document.querySelector('#view .dock-gap');
+      // v1518：收起态也要按整条底舱高度占位，最后一行才不会被压住。
+      if (dg) dg.style.height = (Math.round(d.getBoundingClientRect().height) + 20) + 'px';
+    } catch (eG) { }
   }
   function tbDockSync() {
     var d = document.querySelector('#view .tb-dock');
@@ -13641,21 +13634,26 @@ window.SET_DOC = function () {
     try {
       var bb = document.querySelector('#view .backbar') || document.querySelector('.backbar');
       if (bb) {
-        var bh = Math.round(bb.getBoundingClientRect().height);
+        // v1517：用 bottom 而不是 height。iPhone 上 backbar 可能从安全区下沿开始，
+        //        height 会少算掉 status bar 的高度，浮层表头就会上移钻到标题栏下面。
+        var bh = Math.round(bb.getBoundingClientRect().bottom);
         if (bh > 0) document.documentElement.style.setProperty('--gt-top', bh + 'px');
       }
       var tb = document.querySelector('.tabbar');
       if (tb) {
         var th = Math.round(tb.getBoundingClientRect().height);
-        if (th > 0) document.documentElement.style.setProperty('--dock-bot', (th + 8) + 'px');
+        if (th > 0) document.documentElement.style.setProperty('--dock-bot', th + 'px');
       }
       var dg = document.querySelector('#view .dock-gap');
-      if (dg) dg.style.height = (mini ? 44 : (Math.round(d.getBoundingClientRect().height) + 16)) + 'px';
+      // v1518：占位按底舱实际高度算（收起时也留出整条高度 + 20px），
+      // 最后一行滚到底时停在「形态 / 画线」条上方，不再被压住。
+      if (dg) dg.style.height = (Math.round(d.getBoundingClientRect().height) + 20) + 'px';
     } catch (e) { }
+    try { tbTopSync(); } catch (e2) { }   // 折叠/展开后立刻重算占位与导航栏偏移
   }
   window.TB_DOCK_TOGGLE = function () {
     var cur = tbDockTab();
-    try { localStorage.setItem('ssq_tbdock', cur === 'mini' ? tbDockLast() : 'mini'); } catch (e) { }
+    try { localStorage.setItem('ssq_tbdock2', cur === 'mini' ? tbDockLast() : 'mini'); } catch (e) { }
     tbDockSync();
   };
   window.TB_DOCK_TAB = function (name) {
@@ -13663,7 +13661,7 @@ window.SET_DOC = function () {
     // v1461：这一页没有形态面板时，shape 一律按 line 走
     if (name === 'shape' && !document.querySelector('#view .dock-pane[data-pane="shape"]')) name = 'line';
     try {
-      localStorage.setItem('ssq_tbdock', name);
+      localStorage.setItem('ssq_tbdock2', name);
       localStorage.setItem('ssq_tbdock_last', name);
     } catch (e) { }
     if (name === 'shape') tbDropTool();
@@ -13679,29 +13677,118 @@ window.SET_DOC = function () {
       document.body.classList.remove('tbdraw');
     }
   }
-
   // v1417：表头贴顶 —— 独立浮层复制表头，横向滚动时同步冻结期号/星期
-  function tbHeadSync() {
+  // v1510：滚动路径去卡顿 —— 一帧只算一次、只读一遍几何、行位置二分查找、写样式放最后
+  var __gtSyncRaf = 0;
+  function tbHeadSyncSoon() {
+    if (__gtSyncRaf) return;
+    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+    __gtSyncRaf = raf(function () { __gtSyncRaf = 0; tbHeadSync(); });
+  }
+  function tbColMaybe(gw, box) {
+    var sl = gw.scrollLeft || 0;
+    if (box.__colSl === sl) return;
+    box.__colSl = sl;
     try { tbColSync(); } catch (e) { }
+  }
+  function tbHeadSync() {
     var box = document.getElementById('gtFloat');
     var gw = document.querySelector('#view .gtbs');
     if (!box || !gw) return;
     var bb0 = document.querySelector('#view .backbar') || document.querySelector('.backbar');
-    var top = bb0 ? Math.round(bb0.getBoundingClientRect().height)
-      : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gt-top')) || 0);
-    var r = gw.getBoundingClientRect();
-    var fx = document.querySelector('#view .gtfix');
-    var fw = fx ? Math.round(fx.getBoundingClientRect().width) : 96;
+    var geo = box.__geo;
+    if (!geo) {
+      var fx0 = document.querySelector('#view .gtfix');
+      var r0g = gw.getBoundingClientRect();
+      geo = {
+        top: bb0 ? Math.round(bb0.getBoundingClientRect().bottom)
+          : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gt-top')) || 0),
+        fw: fx0 ? Math.round(fx0.getBoundingClientRect().width) : 96,
+        left: r0g.left,
+        width: r0g.width,
+        height: r0g.height
+      };
+      box.__geo = geo;
+    }
+    var top = geo.top, fw = geo.fw, gwL = geo.left, gwW = geo.width, gwH = geo.height;
+    var rTop = gw.getBoundingClientRect().top;
     var hh = box.__hh || 44;
-    var show = (r.top < top && r.bottom > top + hh);
-    box.classList.toggle('on', show);
-    box.style.top = top + 'px';
-    if (!show) return;
-    box.style.left = Math.round(r.left - fw) + 'px';
-    box.style.width = Math.round(r.width + fw) + 'px';
+    var show = (rTop < top && rTop + gwH > top + hh);
+    // 表体缓存：换页/换表才重建；不每帧 querySelectorAll
+    var tbH = gw.querySelector('table.gtb');
+    if (box.__tb !== tbH) {
+      box.__tb = tbH;
+      box.__rows = tbH ? tbH.querySelectorAll('tbody tr') : [];
+      box.__rowN = box.__rows.length;
+      // v1512：换表时把每行的顶/高缓存成相对网格的坐标，滚动帧里不再逐行 getBoundingClientRect
+      box.__rowTops = []; box.__rowHs = [];
+      if (tbH && box.__rows.length) {
+        for (var ri = 0; ri < box.__rows.length; ri++) {
+          var r0 = box.__rows[ri].getBoundingClientRect();
+          box.__rowTops.push(r0.top - rTop);
+          box.__rowHs.push(r0.height);
+        }
+      }
+      box.__sl = -1;
+    }
+    // v1516：浮层不再向下补高。补高虽然能把半行藏住，但补出来的区域没有内容，
+    //        触屏滑动时就会反复出现空白带，还会盖住第一条的期号列。
+    //        这里只保留“松手/滚轮吸附到行边界”的计算，浮层高度始终是表头自身高度。
+    var snapDelta = 0, snapUp = 0;
+    if (show && box.__rows && box.__rows.length) {
+      try {
+        var limH = top + hh;
+        // v1512：用缓存的相对坐标二分，滚动帧只读一次网格矩形
+        var limLocal = limH - rTop;
+        var lo = 0, hi = box.__rows.length - 1, idx = -1;
+        while (lo <= hi) {
+          var mid = (lo + hi) >> 1;
+          var rmB = (box.__rowTops[mid] || 0) + (box.__rowHs[mid] || 0);
+          if (rmB > limLocal + 0.5) { idx = mid; hi = mid - 1; }
+          else lo = mid + 1;
+        }
+        if (idx >= 0) {
+          var rrTop = box.__rowTops[idx] || 0;
+          var rrBottom = rrTop + (box.__rowHs[idx] || 0);
+          // v1507：只处理真正被遮住超过 1.5px 的行；行顶仅被裁 1px 以内时不再多补一整行
+          if (rrTop < limLocal - 1.5) {
+            // v1508：吸附时选上/下最近的一条行边界，避免只向下跳
+            var upH = limLocal - rrTop;
+            var downH = Math.ceil(rrBottom - limLocal);
+            snapDelta = (downH <= upH) ? downH : -Math.round(upH);
+            snapUp = Math.max(0, upH);
+          }
+        }
+      } catch (eH) { }
+    }
+    // 读几何全部结束后再写样式，避免 read→write→read 的强制重排
+    if (box.__on !== show) { box.classList.toggle('on', show); box.__on = show; }
+    if (box.__top !== top) { box.style.top = top + 'px'; box.__top = top; }
+    var boxH = hh;
+    if (box.__boxH !== boxH) { box.style.height = boxH + 'px'; box.__boxH = boxH; }
+    if (!show) {
+      window.__gtSnapDelta = 0; window.__gtSnapUp = 0;
+      tbColMaybe(gw, box);
+      return;
+    }
+    window.__gtSnapDelta = snapDelta;
+    window.__gtSnapUp = snapUp;
+    var left = Math.round(gwL - fw);
+    if (box.__left !== left) { box.style.left = left + 'px'; box.__left = left; }
+    var width = Math.round(gwW + fw);
+    if (box.__width !== width) { box.style.width = width + 'px'; box.__width = width; }
+    if (box.__fw !== fw) {
+      // v1511：横向吸附改由松手后 tbColSnap 一次性对齐，滚动中不再写 scroll-padding
+      try { if (gw.style.scrollPaddingLeft) gw.style.scrollPaddingLeft = '0px'; } catch (eP) { }
+      box.__fw = fw;
+    }
     var sl = gw.scrollLeft;
-    var t2 = box.querySelector('.fl-r table');
-    if (t2) t2.style.transform = 'translateX(' + (-sl) + 'px)';
+    if (box.__sl !== sl) {
+      var t2 = box.querySelector('.fl-r table');
+      if (t2) t2.style.transform = 'translateX(' + (-sl) + 'px)';
+      box.__sl = sl;
+    }
+    try { tbColMaybe(gw, box); } catch (eC) { }
   }
   // v1428：iOS Safari 下 border-collapse 表格的 sticky 单元格不生效，改用固定覆盖列兜底
   // v1436：覆盖列改为「锚定真实表头单元格」——位置取 th.h0 的实测左沿/底沿，
@@ -13739,6 +13826,38 @@ window.SET_DOC = function () {
       })(),
       'fs=' + (lh ? getComputedStyle(lh).fontSize : '?') + ' fss=' + getComputedStyle(document.documentElement).getPropertyValue('--fss')
     ].join('\n');
+  }
+  // v1511：横向松手后一次性对齐到最近列边界。
+  // 之前用 CSS scroll-snap 让系统在滚动过程中持续计算吸附点，手指纵向滑走势表时
+  // 浏览器会为横向 snap 额外做判断，实测掉帧翻倍；改成松手/惯性结束后算一次。
+  function tbColSnap() {
+    var gw = document.querySelector('#view .gtbs');
+    if (!gw) return;
+    if (gw.__gtTouching) return;
+    var tb = gw.querySelector('table.gtb');
+    if (!tb) return;
+    var row = tb.querySelector('tbody tr');
+    if (!row) return;
+    var cells = row.querySelectorAll('td');
+    var targets = [], i, td, off;
+    for (i = 0; i < cells.length; i++) {
+      td = cells[i];
+      if (!td || td.classList.contains('lh') || td.classList.contains('lw')) continue;
+      off = td.offsetLeft;
+      if (off >= 0 && (targets.length === 0 || Math.abs(off - targets[targets.length - 1]) > 0.5)) targets.push(off);
+    }
+    if (!targets.length) return;
+    var sl = gw.scrollLeft || 0;
+    var max = Math.max(0, gw.scrollWidth - gw.clientWidth);
+    var best = targets[0], bestD = Math.abs(targets[0] - sl);
+    for (i = 1; i < targets.length; i++) {
+      var d = Math.abs(targets[i] - sl);
+      if (d < bestD) { bestD = d; best = targets[i]; }
+    }
+    best = Math.max(0, Math.min(max, best));
+    if (Math.abs(best - sl) < 1.2) return;
+    try { gw.scrollTo({ left: best, behavior: 'auto' }); }
+    catch (e) { gw.scrollLeft = best; }
   }
   function tbHeadMake() {
     var old = document.getElementById('gtFloat');
@@ -13784,13 +13903,90 @@ window.SET_DOC = function () {
     try { box.__hh = Math.round(hd.getBoundingClientRect().height); box.style.height = box.__hh + 'px'; } catch (e) { }
     if (!window.__gtScrollB) {
       window.__gtScrollB = 1;
-      window.addEventListener('scroll', function () { tbHeadSync(); }, { passive: true });
+      window.addEventListener('scroll', function () { tbHeadSyncSoon(); }, { passive: true });
+    }
+    // v1508：松手/滚轮停下后，用最近的行边界做一次轻微吸附，清掉浮层下方过渡白带
+    if (!window.__gtSnapB) {
+      window.__gtSnapB = 1;
+      var snapTimer = 0, snapTouch = 0, snapTouchMode = 0, snapMoved = 0, snapLastY = window.scrollY;
+      var gtArmSnap = function () {
+        clearTimeout(snapTimer);
+        // v1513：触屏手势不再自动对齐行边界。手指抬起后页面位置保持不动，
+        //       避免“下滑到底再往回滑”时被 14px 级的 scrollTo 抢走起手位移。
+        //       滚轮仍按 50ms 收紧对齐。
+        if (snapTouchMode) { snapTimer = 0; return; }
+        snapTimer = setTimeout(gtFireSnap, 50);
+      };
+      var gtFireSnap = function () {
+        if (snapTouch) return;
+        var f = document.getElementById('gtFloat');
+        if (!f || !f.classList.contains('on')) return;
+        var d = window.__gtSnapDelta || 0;
+        if (Math.abs(d) < 1.5) return;
+        var y = Math.round(window.scrollY + d);
+        var maxY = Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+        if (y < 0) y = 0;
+        if (y > maxY && d > 0) {
+          var up = window.__gtSnapUp || 0;
+          if (up >= 1.5) y = Math.round(window.scrollY - up);
+        }
+        if (y > maxY) y = maxY;
+        if (Math.abs(y - window.scrollY) < 1) return;
+        try { window.scrollTo({ top: y, behavior: 'auto' }); }
+        catch (e) { window.scrollTo(0, y); }
+      };
+      window.addEventListener('scroll', function () {
+        if (Math.abs(window.scrollY - snapLastY) < 0.5) return;
+        snapLastY = window.scrollY;
+        snapMoved = 1;
+        gtArmSnap();
+      }, { passive: true });
+      window.addEventListener('wheel', function () { snapTouchMode = 0; }, { passive: true });
+      window.addEventListener('touchstart', function () {
+        snapTouch = 1; snapTouchMode = 1; snapMoved = 0; clearTimeout(snapTimer);
+      }, { passive: true });
+      // v1516：触屏停手后等页面真正静止，再按当前位置重新算一次行边界。
+      //        不能在 touchend 时算好就直接用，iOS 惯性滚动还会继续走，旧 delta 会贴错行。
+      var settleTimer = 0;
+      var gtSettleSnap = function () {
+        if (snapTouch) return;
+        clearTimeout(settleTimer);
+        var y0 = window.scrollY;
+        settleTimer = setTimeout(function () {
+          if (snapTouch) return;
+          if (Math.abs(window.scrollY - y0) > 0.5) { gtSettleSnap(); return; }
+          tbHeadSync();
+          gtFireSnap();
+        }, 30);
+      };
+      window.addEventListener('touchend', function () {
+        snapTouch = 0;
+        clearTimeout(snapTimer);
+        // v1517：不再依赖 snapMoved。iOS 上最后一次 scroll 可能晚于 touchend，
+        //        按 snapMoved 判断会漏掉贴齐；这里无条件排一次，delta 为 0 时自然不动。
+        tbHeadSync();
+        gtSettleSnap();
+      }, { passive: true });
+      window.addEventListener('touchcancel', function () { snapTouch = 0; }, { passive: true });
     }
     var gw = document.querySelector('#view .gtbs');
-    if (gw && !gw.__gtScrollB2) { gw.__gtScrollB2 = 1; gw.addEventListener('scroll', function () { tbHeadSync(); }, { passive: true }); }
+    if (gw && !gw.__gtScrollB2) { gw.__gtScrollB2 = 1; gw.addEventListener('scroll', function () { tbHeadSyncSoon(); }, { passive: true }); }
+    if (gw && !gw.__gtColB) {
+      gw.__gtColB = 1;
+      var colTimer = 0;
+      var colArm = function () { clearTimeout(colTimer); colTimer = setTimeout(tbColSnap, 45); };
+      gw.addEventListener('scrollend', function () { if (!gw.__gtTouching) tbColSnap(); }, { passive: true });
+      gw.addEventListener('scroll', function () { if (!gw.__gtTouching) colArm(); }, { passive: true });
+      gw.addEventListener('touchstart', function () { gw.__gtTouching = 1; gw.__gtSlStart = gw.scrollLeft || 0; clearTimeout(colTimer); }, { passive: true });
+      gw.addEventListener('touchend', function () {
+        gw.__gtTouching = 0;
+        // 纵向滑动手势不触发横向列对齐，避免每次抬手都白算一遍列宽
+        if (Math.abs((gw.scrollLeft || 0) - (gw.__gtSlStart || 0)) > 1) colArm();
+      }, { passive: true });
+      gw.addEventListener('touchcancel', function () { gw.__gtTouching = 0; }, { passive: true });
+    }
     tbHeadSync();
   }
-
   // v1413：形态高亮条（可多选叠加）
   var SH_KEYS = ['rep', 'lian', 'bian', 'gu', 'x3', 'x4'];
   var SH_LABELS = { rep: '重号', lian: '连号', bian: '边号', gu: '孤号', x3: '斜3连+', x4: '斜4连+' };
@@ -13857,12 +14053,10 @@ window.SET_DOC = function () {
     shStore(state.tbShape);
     tbShapeSync();
   };
-
   // v1412：基本走势「画线」标注 —— 笔 / 箭头 / 矩形 / 圆 / 文字 / 橡皮 / 撤销 / 重做 / 清空 / 换色
   var TBD = { tool: '', color: '#e5484d', items: [], redo: [], ink: null, cv: null, ctx: null };
   window.TBD = TBD;   // 诊断用：外部脚本要看当前工具状态
   var TB_COLORS = ['#e5484d', '#2f6fed', '#17a06a', '#e6a100', '#8a4cf0'];
-
   function tbBarIco(k) {
     if (k === 'pen') return '<svg viewBox="0 0 24 24"><path d="M4.2 19.8l1.2-4.4L15.6 5.2a2.7 2.7 0 0 1 3.8 3.8L9.2 19.2 4.2 19.8z"/><path d="M13.8 7l3.4 3.4"/></svg>';
     if (k === 'arrow') return '<svg viewBox="0 0 24 24"><path d="M5 19L18.6 5.4"/><path d="M11.6 5.4h7v7"/></svg>';
@@ -13887,7 +14081,6 @@ window.SET_DOC = function () {
     b += '<b class="tbd-b tbd-c" data-tb="color" title="换色" aria-label="换色"><s class="tbd-dot" style="background:' + TBD.color + '"></s></b>';
     return b + '</div>';
   }
-
   // v1461：红球/蓝球走势页的底舱 —— 只保留「画线」，不带形态
   function tbDockLine() {
     var mini = (tbDockTab() === 'mini');
@@ -13899,7 +14092,6 @@ window.SET_DOC = function () {
       '</div>' +
       '<div class="dock-gap"></div>';
   }
-
   function tbBarSync() {
     var bar = document.querySelector('#view .tbdbar'); if (!bar) return;
     var bs = bar.querySelectorAll('[data-tb]');
@@ -13915,7 +14107,6 @@ window.SET_DOC = function () {
     if (TBD.cv) { TBD.cv.style.pointerEvents = TBD.tool ? 'auto' : 'none'; TBD.cv.style.zIndex = TBD.tool ? 10 : 7; }
     if (TBD.tool) document.body.classList.add('tbdraw'); else document.body.classList.remove('tbdraw');
   }
-
   function tbBarBind(bar) {
     if (bar.__tbBound) return;
     bar.__tbBound = 1;
@@ -13937,13 +14128,11 @@ window.SET_DOC = function () {
       e.preventDefault();
     }, { passive: false });
   }
-
   function tbNewItem(t, p) {
     if (t === 'pen') return { t: 'pen', c: TBD.color, p: [[p.x, p.y]] };
     if (t === 'text') return { t: 'text', c: TBD.color, x: p.x, y: p.y, s: '' };
     return { t: t, c: TBD.color, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
   }
-
   function tbPaint() {
     var ctx = TBD.ctx; if (!ctx) return;
     var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -13951,7 +14140,6 @@ window.SET_DOC = function () {
     var list = TBD.items.concat(TBD.ink ? [TBD.ink] : []);
     for (var i = 0; i < list.length; i++) tbPaintOne(ctx, list[i]);
   }
-
   function tbPaintOne(ctx, it) {
     ctx.save();
     ctx.strokeStyle = it.c; ctx.lineWidth = 2; ctx.fillStyle = it.c;
@@ -13983,7 +14171,6 @@ window.SET_DOC = function () {
     }
     ctx.restore();
   }
-
   function tbBBox(it) {
     if (it.t === 'pen') {
       var ps = it.p || [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -13996,7 +14183,6 @@ window.SET_DOC = function () {
     if (it.t === 'text') return [it.x, it.y - 2, it.x + Math.max(30, (it.s || '').length * 12), it.y + 18];
     return [Math.min(it.x1, it.x2), Math.min(it.y1, it.y2), Math.max(it.x1, it.x2), Math.max(it.y1, it.y2)];
   }
-
   function tbEraseAt(p) {
     var R = 12, ch = 0;
     for (var i = TBD.items.length - 1; i >= 0; i--) {
@@ -14007,7 +14193,6 @@ window.SET_DOC = function () {
     }
     if (ch) { TBD.redo = []; tbPaint(); tbSaveMarks(); }
   }
-
   function tbTextAt(p, cv) {
     var wrap = cv.parentNode;
     var inp = document.createElement('input');
@@ -14035,7 +14220,6 @@ window.SET_DOC = function () {
     });
     inp.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
   }
-
   function tbPointer(cv) {
     var drawing = false;
     var pt = function (e) {
@@ -14072,7 +14256,6 @@ window.SET_DOC = function () {
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('pointerleave', end);
   }
-
   // v1413：标注按「期数档 + 显示行数」落盘，重进页面仍在
   function tbKeyNow() {
     var n = document.querySelectorAll('#view .gtbs .gtb tbody tr').length || 0;
@@ -14108,7 +14291,6 @@ window.SET_DOC = function () {
     }
     tbPaint();
   }
-
   function tbDrawMount() {
     var wrap = document.querySelector('#view .gtbs .gtbi');
     if (!wrap) return;
@@ -14166,7 +14348,6 @@ window.SET_DOC = function () {
     tbPointer(cv);
     try { tbOddLines(); } catch (eOL) { }
   }
-
   // v1408：蓝球相邻两期连线（按真实 DOM 位置画，避免估算出错）
   function tbDrawLines() {
     var tb = document.querySelector('#view .gtbs .gtb');
@@ -14206,7 +14387,16 @@ window.SET_DOC = function () {
     try { nvLines(); } catch (eNL) { }
   }
   try { window.TB_LINES = tbDrawLines; } catch (eEX) { }
-
+  // 红球遗漏明细里的「出号次数」按当前窗口算，和走势图的统计口径一致；
+  // 服务端 miss 只给 cur/avg/max（全量历史），不能拿 miss.cnt 兜底。
+  function missWinCnt(k) {
+    var all = D.all || [], n = Math.min(state.trendN || 30, all.length), c = 0;
+    for (var i = all.length - n; i < all.length; i++) {
+      var row = all[i];
+      if (row && row[2] && row[2].indexOf(k + 1) >= 0) c++;
+    }
+    return c;
+  }
   function missView() {
     var ms = D.stats.miss, bs = D.stats.bmiss;
     var maxCur = Math.max.apply(null, ms.cur);
@@ -14220,7 +14410,6 @@ window.SET_DOC = function () {
     }
     h += '</div><div class="legend"><span>色越深 = 当前遗漏越长</span><span>平均遗漏 ' +
       (ms.avg.reduce(function (x, y) { return x + y; }, 0) / 33).toFixed(1) + ' 期</span></div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>蓝球当前遗漏</h3></div><div class="heat" style="grid-template-columns:repeat(8,1fr)">';
     var maxB = Math.max.apply(null, bs.cur);
     for (var j = 0; j < 16; j++) {
@@ -14230,17 +14419,15 @@ window.SET_DOC = function () {
         '<b>' + pad(j + 1) + '</b><s>遗漏 ' + cb + '</s></div>';
     }
     h += '</div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>遗漏明细</h3><span class="sub">当前 / 平均 / 最大</span></div>' +
       '<table class="tbl"><thead><tr><th>号码</th><th>当前</th><th>平均</th><th>最大</th><th>出号次数</th></tr></thead><tbody>';
     for (var k = 0; k < 33; k++) {
       h += '<tr><td><b>' + pad(k + 1) + '</b></td><td class="' + (ms.cur[k] > 20 ? 'hi' : '') + '">' + ms.cur[k] + '</td>' +
-        '<td>' + ms.avg[k] + '</td><td>' + ms.max[k] + '</td><td>' + ms.cnt[k] + '</td></tr>';
+        '<td>' + ms.avg[k] + '</td><td>' + ms.max[k] + '</td><td>' + missWinCnt(k) + '</td></tr>';
     }
     h += '</tbody></table></div>';
     return h;
   }
-
   function distView() {
     var st = D.stats, total = st.total;
     var h = '<div class="card-h"><h3>和值分布</h3><span class="sub">每 10 分区</span></div>';
@@ -14271,92 +14458,84 @@ window.SET_DOC = function () {
     h += '<div class="legend"><span>AC 6-9 为历史高频区（红色）</span></div>';
     return h;
   }
-
   // ------------------------------------------------ 诊断页
   function viewDiag() {
     var R = state.pickR.length, B = state.pickB.length;
     var notes = R >= 6 ? C(R, 6) * B : 0;
     var money = notes * 2;
-
-    var h = '<div class="card" style="padding:14px">' +
-      '<div class="card-h"><h3>号码诊断</h3><span class="sub">对 ' + D.meta.total + ' 期历史逐期比对</span></div>' +
-      '<div class="diag-sum"><div>' +
-      '<div class="n">' + comma(notes) + ' <small>注</small></div>' +
-      '<div class="hint">红 ' + R + ' 个 / 蓝 ' + B + ' 个' + (notes ? ' · 面值 ' + comma(money) + ' 元' : '') + '</div>' +
-      '</div>' +
-      '<div style="text-align:right"><div class="n" style="font-size:calc(13px * var(--fss));color:var(--dim)">C(' + R + ',6)×' + B + '</div>' +
-      '<div class="hint">组合注数</div></div></div>';
-
-    h += '<div class="picker"><div class="ph"><b>红球 1-33</b><span>已选 ' + R + ' 个</span></div><div class="pgrid">';
+    var h = '<div class="card sh-pycard"><div class="sh-h3">号码诊断</div>' +
+      '<div class="sh-pysub">对 <b>' + D.meta.total + '</b> 期历史逐期比对 · 红 <b>' + R + '</b> 个 / 蓝 <b>' + B + '</b> 个</div>' +
+      '<div class="sh-res-banner" style="margin:0 13px 12px">' +
+      (notes ? '<i class="sh-ok">✓</i>' : '') +
+      '<span>' + (notes
+        ? '可组成 <b>' + comma(notes) + ' 注</b> · 面值 <b>' + comma(money) + ' 元</b>，逐期比对 ' + D.meta.total + ' 期得出各奖级命中。'
+        : '至少选 6 个红球才能开始比对，当前红 ' + R + ' 个、蓝 ' + B + ' 个。') + '</span></div></div>';
+    h += '<div class="card sh-pycard"><div class="sh-h3" style="padding-bottom:0">红球 1-33</div>' +
+      '<div class="sh-pysub">已选 ' + R + ' 个</div><div class="sh-ngrid" style="padding:0 13px 13px">';
     for (var i = 1; i <= 33; i++) {
       h += '<button class="pt' + (state.pickR.indexOf(i) >= 0 ? ' sel' : '') + '" data-r="' + i + '">' + pad(i) + '</button>';
     }
     h += '</div></div>';
-
-    h += '<div class="picker"><div class="ph"><b>蓝球 1-16</b><span>已选 ' + B + ' 个</span></div><div class="pgrid">';
+    h += '<div class="card sh-pycard"><div class="sh-h3" style="padding-bottom:0">蓝球 1-16</div>' +
+      '<div class="sh-pysub">已选 ' + B + ' 个</div><div class="sh-ngrid" style="padding:0 13px 13px">';
     for (var j = 1; j <= 16; j++) {
       h += '<button class="pt' + (state.pickB.indexOf(j) >= 0 ? ' bsel' : '') + '" data-b="' + j + '">' + pad(j) + '</button>';
     }
     h += '</div></div>';
-
-    h += '<div class="diag-act">' +
-      '<button class="btn" id="btnRandom">机选一注</button>' +
-      '<button class="btn" id="btnToday">填本期前 3 注</button>' +
-      '<button class="btn" id="btnClear">清空</button>' +
-      '</div>';
-
+    h += '<div class="card" style="padding:12px 12px 2px"><div class="sh-condgrid sh-cg3" style="margin:0 0 10px">' +
+      '<button class="sh-conbtn" id="btnRandom">机选一注</button>' +
+      '<button class="sh-conbtn" id="btnToday">填本期前 3 注</button>' +
+      '<button class="sh-conbtn" id="btnClear">清空</button>' +
+      '</div></div>';
     if (R < 6) {
-      h += '<div class="card" style="text-align:center;color:var(--dim);padding:28px 14px">' +
-        '<div style="font-size:26px;opacity:.35;margin-bottom:8px">◎</div>' +
-        '至少选 6 个红球，才能开始比对历史</div></div>';
+      h += '<div class="card" style="padding:22px 14px"><div class="sh-pooltip" style="margin:0;text-align:center">' +
+        '选够 6 个红球后，这里会列出各奖级命中与所选号码的遗漏</div></div>';
       return h;
     }
-
     var res = histCheck(state.pickR, state.pickB);
-    h += '<div class="sec-title">历史成色</div>';
-    h += '<div class="stats" style="margin-bottom:12px">' +
+    h += '<div class="sh-parse-h"><b>历史成色</b></div>';
+    h += '<div class="stats" style="margin:10px 0 12px">' +
       '<div class="stat"><i class="red">' + comma(res.hitNotes) + '</i><s>历史中奖注数</s></div>' +
       '<div class="stat"><i>' + comma(res.money) + '</i><s>固定奖合计(元)</s></div>' +
       '<div class="stat"><i>' + (res.lastHit ? res.lastHit.issue : '—') + '</i><s>最近中奖期</s></div>' +
       '</div>';
-
-    h += '<div class="card"><div class="card-h"><h3>各奖级命中</h3><span class="sub">' + D.meta.total + ' 期</span></div>' +
-      '<table class="tbl"><thead><tr><th>奖级</th><th>单注</th><th>命中注数</th><th>最近期</th></tr></thead><tbody>';
+    h += '<div class="card sh-pycard"><div class="sh-h3">各奖级命中</div>' +
+      '<div class="sh-pysub">' + D.meta.total + ' 期 × ' + comma(notes) + ' 注/期</div>' +
+      '<table class="sh-tbl sh-tblp"><colgroup><col style="width:26%"><col style="width:22%"><col style="width:26%"><col style="width:26%"></colgroup>' +
+      '<thead><tr><th>奖级</th><th>单注</th><th>命中注数</th><th>最近期</th></tr></thead><tbody>';
     var lvName = ['', '一等奖', '二等奖', '三等奖', '四等奖', '五等奖', '六等奖'];
     var lvMoney = ['', '浮动', '浮动', '3000 元', '200 元', '10 元', '5 元'];
     for (var L = 1; L <= 6; L++) {
       h += '<tr><td>' + lvName[L] + '</td><td>' + lvMoney[L] + '</td>' +
-        '<td class="' + (res.levels[L] > 0 ? 'hi' : '') + '">' + comma(res.levels[L]) + '</td>' +
-        '<td>' + (res.lastByLevel[L] ? res.lastByLevel[L] : '—') + '</td></tr>';
+        '<td class="num">' + (res.levels[L] > 0 ? '<b style="color:#e2531c">' + comma(res.levels[L]) + '</b>' : comma(res.levels[L])) + '</td>' +
+        '<td class="num">' + (res.lastByLevel[L] ? res.lastByLevel[L] : '—') + '</td></tr>';
     }
     h += '</tbody></table>';
-    h += '<div class="hint" style="margin-top:9px">这一组号在 ' + D.meta.total + ' 期里共组成 ' + comma(notes) + ' 注/期 × ' + D.meta.total + ' 期，其中中奖 ' + comma(res.hitNotes) + ' 注。浮动奖级只给注数，不估算金额。</div></div>';
-
+    h += '<div class="sh-pooltip" style="padding:6px 13px 12px">这一组号在 ' + D.meta.total + ' 期里共组成 ' + comma(notes) + ' 注/期 × ' + D.meta.total + ' 期，其中中奖 ' + comma(res.hitNotes) + ' 注。浮动奖级只给注数，不估算金额。</div></div>';
     // 遗漏
-    h += '<div class="card"><div class="card-h"><h3>所选号码遗漏</h3><span class="sub">当前 / 平均 / 最大</span></div>' +
-      '<table class="tbl"><thead><tr><th>号码</th><th>当前遗漏</th><th>平均</th><th>最大</th></tr></thead><tbody>';
+    h += '<div class="card sh-pycard"><div class="sh-h3">所选号码遗漏</div>' +
+      '<div class="sh-pysub">当前 / 平均 / 最大</div>' +
+      '<table class="sh-tbl"><colgroup><col style="width:28%"><col style="width:24%"><col style="width:24%"><col style="width:24%"></colgroup>' +
+      '<thead><tr><th>号码</th><th>当前遗漏</th><th>平均</th><th>最大</th></tr></thead><tbody>';
     state.pickR.slice().sort(function (a, b) { return a - b; }).forEach(function (n) {
       var ms = D.stats.miss;
-      h += '<tr><td><b>' + pad(n) + '</b></td><td class="' + (ms.cur[n - 1] > 20 ? 'hi' : '') + '">' + ms.cur[n - 1] + '</td>' +
-        '<td>' + ms.avg[n - 1] + '</td><td>' + ms.max[n - 1] + '</td></tr>';
+      h += '<tr><td>' + ball(n, false, 'xs') + '</td><td class="num">' + (ms.cur[n - 1] > 20 ? '<b style="color:#e2531c">' + ms.cur[n - 1] + '</b>' : ms.cur[n - 1]) + '</td>' +
+        '<td class="num">' + ms.avg[n - 1] + '</td><td class="num">' + ms.max[n - 1] + '</td></tr>';
     });
     state.pickB.slice().sort(function (a, b) { return a - b; }).forEach(function (n) {
       var bs = D.stats.bmiss;
-      h += '<tr><td><b style="color:#2359c8">' + pad(n) + '</b></td><td class="' + (bs.cur[n - 1] > 12 ? 'hi' : '') + '">' + bs.cur[n - 1] + '</td>' +
-        '<td>' + bs.avg[n - 1] + '</td><td>' + bs.max[n - 1] + '</td></tr>';
+      h += '<tr><td>' + ball(n, true, 'xs') + '</td><td class="num">' + (bs.cur[n - 1] > 12 ? '<b style="color:#e2531c">' + bs.cur[n - 1] + '</b>' : bs.cur[n - 1]) + '</td>' +
+        '<td class="num">' + bs.avg[n - 1] + '</td><td class="num">' + bs.max[n - 1] + '</td></tr>';
     });
     h += '</tbody></table></div>';
-
     h += '<div class="disclaim">历史命中只说明这组号在过去的成色，与下一期是否中奖无关。每注 2 元、返奖率约 50%，长期期望必为负，请把它当作娱乐消费而非投资。</div>';
     return h;
   }
-
   var hitCacheKey = '', hitCacheVal = null;
   var FIXED = [0, 0, 0, 3000, 200, 10, 5];
   function histCheck(Rarr, Barr) {
     var key = Rarr.join(',') + '|' + Barr.join(',');
     if (hitCacheKey === key && hitCacheVal) return hitCacheVal;
-
     var Rset = {}, Bset = {};
     Rarr.forEach(function (x) { Rset[x] = 1; });
     Barr.forEach(function (x) { Bset[x] = 1; });
@@ -14364,7 +14543,6 @@ window.SET_DOC = function () {
     var levels = [0, 0, 0, 0, 0, 0, 0];
     var lastByLevel = ['', '', '', '', '', '', ''];
     var hitNotes = 0, money = 0, lastHit = null;
-
     function levelOf(j, bm) {
       if (j === 6) return bm ? 1 : 2;
       if (j === 5) return bm ? 3 : 4;
@@ -14372,7 +14550,6 @@ window.SET_DOC = function () {
       if (j === 3) return bm ? 5 : 0;
       return bm ? 6 : 0;
     }
-
     D.all.forEach(function (d) {
       var k = 0;
       for (var i = 0; i < 6; i++) if (Rset[d[2][i]]) k++;
@@ -14399,12 +14576,10 @@ window.SET_DOC = function () {
         lastHit = { issue: d[0], level: best };
       }
     });
-
     var val = { levels: levels, hitNotes: hitNotes, money: money, lastHit: lastHit, lastByLevel: lastByLevel };
     hitCacheKey = key; hitCacheVal = val;
     return val;
   }
-
   // ------------------------------------------------ 开奖提醒
   var REMIND_KEY = 'ssq_draw_remind';
   var REMIND_LEAD_KEY = 'ssq_remind_lead';
@@ -14479,7 +14654,6 @@ window.SET_DOC = function () {
     }
     render();
   };
-
   // ------------------------------------------------ 倒计时
   function startCountdown() {
     if (cdTimer) clearInterval(cdTimer);
@@ -14487,12 +14661,16 @@ window.SET_DOC = function () {
     if (!box) return;
     var m = D.meta;
     var target = new Date(m.nextDate + 'T21:15:00');
+    // v1182：倒计时不再每秒重建整张卡（原来 innerHTML 全换，秒位只能靠重放 CSS 动画假装翻牌，
+    // 时/分位永远不动、整卡每秒重排一次）。现在只在第一次和「天→时」位数变化时重建骨架，
+    // 之后只改变动的那一位，并给它挂一次 flip-go 做真翻牌。
+    var cdSig = '', cdCells = null;
     var tick = function () {
       var now = new Date();
       var diff = target - now;
       if (diff <= 0) {
         box.className = 'cd';
-        box.innerHTML = '<div class="cd-l"><b>第 ' + m.next + ' 期</b>开奖时间已到，等待官方数据入库</b></div>' +
+        box.innerHTML = '<div class="cd-l"><b>' + uiEsc(uiTpl('drawWait', '第 {p} 期开奖时间已到，等待官方数据入库', { p: m.next })) + '</b></div>' +
           '<div class="cd-r done">待更新</div>';
         return;
       }
@@ -14502,29 +14680,56 @@ window.SET_DOC = function () {
       var ss = Math.floor(diff / 1000) % 60;
       var sameDay = new Date().toDateString() === target.toDateString();
       var units = dd > 0
-        ? [[dd, '天'], [pad(hh), '时'], [pad(mm), '分'], [pad(ss), '秒']]
-        : [[pad(hh), '时'], [pad(mm), '分'], [pad(ss), '秒']];
+        ? [[dd, uiLabel('unitDay', '天')], [pad(hh), uiLabel('unitHour', '时')], [pad(mm), uiLabel('unitMinute', '分')], [pad(ss), uiLabel('unitSecond', '秒')]]
+        : [[pad(hh), uiLabel('unitHour', '时')], [pad(mm), uiLabel('unitMinute', '分')], [pad(ss), uiLabel('unitSecond', '秒')]];
       box.className = 'cd cd-mid';
       var remOn = remindOn();
-      box.innerHTML =
-        '<div class="cdm-hd"><b>距第 <em class="cd-num">' + m.next + '</em> 期开奖剩余：</b>' +
-        '<div class="cdm-sub"><span>' + (sameDay ? '今晚 21:15 开奖' : (target.getMonth() + 1) + '月' + target.getDate() + '日 21:15 开奖') + '</span>' +
-        '<button class="cd-remind' + (remOn ? ' on' : '') + '" onclick="TOGGLE_REMIND()">' +
-        (remOn ? '✓ 已设置提醒' : '设置提醒') + '</button></div></div>' +
-        '<div class="cdm-row">' + units.map(function (u, k) {
-          return '<div class="flip-col">' +
-            '<div class="flip-u' + (k === units.length - 1 ? ' flip-sec' : '') + '"><b>' + u[0] + '</b></div>' +
-            '<s>' + u[1] + '</s></div>';
-        }).join('') + '</div>';
+      var tipTxt = sameDay
+        ? uiTpl('drawToday', '今晚 {t} 开奖', { t: '21:15' })
+        : uiTpl('drawDate', '{m}月{d}日 {t} 开奖', { m: target.getMonth() + 1, d: target.getDate(), t: '21:15' });
+      var cdTitle = uiLabel('drawCountdown', '距第 {p} 期开奖剩余：');
+      var cdTitleHtml = uiEsc(cdTitle).replace(/\{p\}/g, '<em class="cd-num">' + m.next + '</em>');
+      var sig = units.map(function (u) { return u[1]; }).join('|') + '#' + units.length + '#' + m.next;
+      var cells = box.querySelectorAll('.flip-u b');
+      if (sig !== cdSig || !cells || cells.length !== units.length) {
+        cdSig = sig;
+        box.innerHTML =
+          '<div class="cdm-hd"><b>' + cdTitleHtml + '</b>' +
+          '<div class="cdm-sub"><span>' + uiEsc(tipTxt) + '</span>' +
+          '<button class="cd-remind' + (remOn ? ' on' : '') + '" onclick="TOGGLE_REMIND()">' +
+          uiEsc(remOn ? uiLabel('drawReminded', '✓ 已设置提醒') : uiLabel('drawRemind', '设置提醒')) + '</button></div></div>' +
+          '<div class="cdm-row">' + units.map(function (u, k) {
+            return '<div class="flip-col">' +
+              '<div class="flip-u' + (k === units.length - 1 ? ' flip-sec' : '') + '"><b>' + u[0] + '</b></div>' +
+              '<s>' + uiEsc(u[1]) + '</s></div>';
+          }).join('') + '</div>';
+      } else {
+        // 只动变了的那一位：换字 + 重放一次翻牌
+        for (var ci = 0; ci < units.length; ci++) {
+          var cell = cells[ci];
+          if (cell && cell.textContent !== String(units[ci][0])) {
+            cell.textContent = String(units[ci][0]);
+            cell.classList.remove('flip-go');
+            void cell.offsetWidth;
+            cell.classList.add('flip-go');
+          }
+        }
+        var btn = box.querySelector('.cd-remind');
+        if (btn) {
+          var onNow = remindOn();
+          if (btn.classList.contains('on') !== onNow) {
+            btn.classList.toggle('on', onNow);
+            btn.textContent = onNow ? uiLabel('drawReminded', '✓ 已设置提醒') : uiLabel('drawRemind', '设置提醒');
+          }
+        }
+      }
       checkRemind();
     };
     tick();
     cdTimer = setInterval(tick, 1000);
   }
-
   // ------------------------------------------------ 路由
   // ============================================ 助选工具：缩水过滤（16 项条件 + 自选号码 + 结果解析）
-
   var SH_PRIME = { 2: 1, 3: 1, 5: 1, 7: 1, 11: 1, 13: 1, 17: 1, 19: 1, 23: 1, 29: 1, 31: 1 };
   var SH_LEVEL = ['', '一等奖', '二等奖', '三等奖', '四等奖', '五等奖', '六等奖'];
   var shCache = { sig: '', res: null };
@@ -14534,7 +14739,6 @@ window.SET_DOC = function () {
     for (var i = 0; i < 65536; i++) t[i] = (i & 1) + t[i >> 1];
     return t;
   })();
-
   function shComb(n, k) {
     if (k < 0 || k > n) return 0;
     var v = 1;
@@ -14572,7 +14776,6 @@ window.SET_DOC = function () {
     return a + ':' + b + ':' + c;
   }
   function shTails(r) { var m = {}, c = 0; for (var i = 0; i < r.length; i++) { var t = r[i] % 10; if (!m[t]) { m[t] = 1; c++; } } return c; }
-
   function shRangeOpts(a, b, step) {
     var o = [], s, e;
     for (s = a; s <= b; s += step) { e = Math.min(s + step - 1, b); o.push(s + '~' + e); }
@@ -14585,7 +14788,6 @@ window.SET_DOC = function () {
     for (var a = 0; a <= n; a++) for (var b = 0; b <= n - a; b++) o.push(a + ':' + b + ':' + (n - a - b));
     return o;
   }
-
   var SH_C = [
     { k: 'sum', t: '和值', d: '和值为所选红球的和，可选范围 21-183', mode: 'range', opts: shRangeOpts(21, 183, 5), get: shSum },
     { k: 'tail', t: '和尾', d: '和值的尾号，可选范围 0-9', mode: 'eq', opts: shEqOpts(0, 9), get: function (r) { return shSum(r) % 10; } },
@@ -14604,9 +14806,7 @@ window.SET_DOC = function () {
     { k: 'tails', t: '不同尾数个数', d: '个位数字不同的个数', mode: 'eq', opts: shEqOpts(1, 6), get: shTails },
     { k: 'span', t: '跨度', d: '选号中最大号与最小号的差', mode: 'eq', opts: shEqOpts(5, 32), get: function (r) { return r[r.length - 1] - r[0]; } }
   ];
-
   function shCond(k) { for (var i = 0; i < SH_C.length; i++) if (SH_C[i].k === k) return SH_C[i]; return null; }
-
   function shInitPool() {
     var last = D.all[D.all.length - 1], r = last[2].slice();
     (D.txt.top10 || []).forEach(function (o) {
@@ -14619,7 +14819,6 @@ window.SET_DOC = function () {
     state.shrinkTolLo = '';
     state.shrinkTolHi = '';
   }
-
   function shTolRange() {
     var lo = state.shrinkTolLo, hi = state.shrinkTolHi;
     var a = (lo === '' || lo == null) ? 0 : +lo;
@@ -14629,13 +14828,11 @@ window.SET_DOC = function () {
     if (a && state.shrinkTolHi === '') return [a, 6];
     return [Math.min(a, b), Math.max(a, b)];
   }
-
   function shRedCount() {
     var R = state.shrinkR.length, Dn = (state.shrinkDan || []).length;
     return shComb(R - Dn, 6 - Dn);
   }
   function shTicketCount() { return shRedCount() * ((state.shrinkB || []).length); }
-
   function shRedCombos() {
     var R = state.shrinkR, dan = state.shrinkDan || [];
     if (dan.length) {
@@ -14645,13 +14842,11 @@ window.SET_DOC = function () {
     }
     return kCombs(R, 6);
   }
-
   function shCalc() {
     if (!D || !state.shrinkR || state.shrinkR.length < 6 || !(state.shrinkB || []).length) return null;
     var sig;
     try { sig = JSON.stringify([state.shrinkR, state.shrinkDan, state.shrinkB, state.shrinkSel, state.shrinkTolLo, state.shrinkTolHi]); } catch (e) { sig = ''; }
     if (shCache.sig === sig && shCache.res) return shCache.res;
-
     var reds = shRedCombos(), B = state.shrinkB, sel = state.shrinkSel || {}, tol = shTolRange();
     var keep = [], i, j, q, c, s, m, hit, seg;
     for (i = 0; i < reds.length; i++) {
@@ -14679,7 +14874,6 @@ window.SET_DOC = function () {
     shCache = { sig: sig, res: res };
     return res;
   }
-
   function shMaskOf(r) {
     var lo = 0, hi = 0, v;
     for (var i = 0; i < r.length; i++) { v = r[i]; if (v <= 16) lo |= 1 << (v - 1); else hi |= 1 << (v - 17); }
@@ -14705,7 +14899,6 @@ window.SET_DOC = function () {
     shDrawCache = o;
     return o;
   }
-
   // 历史中奖概况：过滤后的注（最多取 800 注）逐期对历史开奖
   function shPrize(res) {
     if (res.prize) return res.prize;
@@ -14732,7 +14925,6 @@ window.SET_DOC = function () {
     res.prize = { cnt: cnt, last: last, total: total, n: cand.length, capped: res.keptN > cand.length, draws: idx.length };
     return res.prize;
   }
-
   // 遗漏统计（近 win 期）
   function shMissRows(kind, win) {
     var pool = kind === 'blue' ? state.shrinkB : state.shrinkR;
@@ -14753,7 +14945,6 @@ window.SET_DOC = function () {
     rows.sort(function (a, b) { return b.cur - a.cur; });
     return rows.slice(0, 6);
   }
-
   function shSpark(gaps) {
     var h = '<span class="sh-spk">', mx = 1;
     for (var i = 0; i < gaps.length; i++) if (gaps[i] > mx) mx = gaps[i];
@@ -14763,7 +14954,6 @@ window.SET_DOC = function () {
     }
     return h + '</span>';
   }
-
   // ===== 条件底部面板 =====
   function shSheetOpen(k) {
     var c = shCond(k);
@@ -14826,7 +15016,6 @@ window.SET_DOC = function () {
     SHS_CLOSE();
     render();
   };
-
   // 原来的三个快捷号码池：保留下来，放进自选弹窗当一键填充
   function shPoolList(kind) {
     var arr;
@@ -14855,7 +15044,6 @@ window.SET_DOC = function () {
     if (!(state.shrinkB || []).length) state.shrinkB = [D.all[D.all.length - 1][3]];
     shNumSync();
   };
-
   // ===== 自选号码弹窗 =====
   function shNumHTML() {
     var R = state.shrinkR || [], B = state.shrinkB || [], Dn = state.shrinkDan || [];
@@ -14972,7 +15160,6 @@ window.SET_DOC = function () {
     SHN_CLOSE();
     render();
   };
-
   window.SH_TOL = function (k, v) { if (k === 'lo') state.shrinkTolLo = v; else state.shrinkTolHi = v; render(); };
   window.SH_GO = function () {
     shCache = { sig: '', res: null };
@@ -15073,14 +15260,12 @@ window.SET_DOC = function () {
     var a = document.getElementById('shNumMask'); if (a) a.remove();
     var b = document.getElementById('shSheetMask'); if (b) b.remove();
   }
-
   // ===== 页面 =====
   function viewShrink() {
     if (!state.shrinkR || !state.shrinkR.length) shInitPool();
     if (!state.shrinkSel) state.shrinkSel = {};
     var R = state.shrinkR, B = state.shrinkB || [], dan = state.shrinkDan || [];
     var total = shTicketCount(), over = total > 200000;
-
     var h = '<div class="card"><div class="card-h"><h3>已选号码</h3>' +
       '<button class="sh-mini" onclick="SHN_OPEN()">修改号码 ›</button></div>' +
       '<div class="pool">' +
@@ -15090,7 +15275,6 @@ window.SET_DOC = function () {
       '</div>' +
       '<div class="sh-pooltip">红 ' + R.length + ' 个' + (dan.length ? '（胆 ' + dan.length + '）' : '') + ' × 蓝 ' + B.length +
       ' 个 · 全组合 ' + comma(total) + ' 注 · ' + comma(total * 2) + ' 元</div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>过滤条件</h3>' +
       '<button class="sh-mini" onclick="SH_PRESET()">使用常用条件</button></div><div class="sh-condgrid">';
     SH_C.forEach(function (c) {
@@ -15099,39 +15283,31 @@ window.SET_DOC = function () {
         (sel.length ? '<i class="sh-badge">' + sel.length + '</i>' : '') + '</button>';
     });
     h += '</div><button class="sh-addcomm" onclick="SH_SAVEGRP()">+ 添加为常用条件组</button></div>';
-
     h += '<div class="card"><div class="card-h"><h3>容错个数</h3><span class="sub">允许多条条件不满足</span></div>' +
       '<div class="sh-tol"><select onchange="SH_TOL(\'lo\',this.value)">' + shTolOpts(state.shrinkTolLo) + '</select>' +
       '<span>≤ 容错个数 ≤</span><select onchange="SH_TOL(\'hi\',this.value)">' + shTolOpts(state.shrinkTolHi) + '</select></div>' +
       '<div class="sh-pooltip">填 0 表示条条都要满足；放宽后按「错几条还能留」来算</div></div>';
-
     h += '<button class="sh-go" onclick="SH_GO()">立即过滤</button>';
-
     if (over) {
       h += '<div class="card" style="text-align:center;color:var(--dim);padding:22px 14px">号码池太大（' + comma(total) +
         ' 注），先把红球减到 22 个以内再算，免得手机卡住</div>';
       return h;
     }
-
     var res = shCalc();
     if (!res) {
       h += '<div class="card" style="text-align:center;color:var(--dim);padding:22px 14px">先选够 6 个红球、1 个蓝球</div>';
       return h;
     }
-
     h += '<div class="stats" style="margin:10px 0"><div class="stat"><i class="red">' + comma(res.keptN) + '</i><s>过滤后保留注数</s></div>' +
       '<div class="stat"><i>' + pct(res.total ? res.keptN / res.total : 0, 1) + '</i><s>占全组合</s></div>' +
       '<div class="stat"><i>' + comma(res.total - res.keptN) + '</i><s>被滤掉</s></div></div>';
-
     if (!res.keptN) {
       h += '<div class="card" style="text-align:center;color:var(--dim);padding:26px 14px">条件太严，一条都不剩——放宽一项或加容错再试</div>';
       return h;
     }
-
     var cut = res.total - res.keptN;
     h += '<div id="shRes"><div class="sh-res-banner"><i class="sh-ok">✓</i><span>本次服务过滤前 <b>' + comma(res.total) +
       '</b> 注，过滤后 <b>' + comma(res.keptN) + '</b> 注，过滤 <b>' + comma(cut) + '</b> 注，为您节约 <b>' + comma(cut * 2) + ' 元</b>。</span></div>';
-
     // 分组票据卡
     var showN = state.shrinkExpanded ? Math.min(res.list.length, 200) : Math.min(3, res.list.length);
     h += '<div class="sh-ticket"><div class="sh-tk-top"></div>';
@@ -15148,7 +15324,6 @@ window.SET_DOC = function () {
       h += '<div class="sh-pooltip" style="text-align:center;padding:8px 0 2px">列表里最多展开 200 组，一共 ' + comma(res.keptN) + ' 组</div>';
     }
     h += '<div class="sh-tk-btm"></div></div>';
-
     // 号码解析 / 历史中奖概况
     var pz = shPrize(res);
     h += '<div class="sh-parse-h"><b>号码解析</b><button onclick="SH_COPY()">复制全部</button></div>';
@@ -15164,7 +15339,6 @@ window.SET_DOC = function () {
         '<td class="sh-nums">' + (lastd ? lastd.nums : '-') + '</td></tr>';
     }
     h += '</tbody></table></div>';
-
     // 遗漏统计
     var mk = state.shrinkMissKind === 'blue' ? 'blue' : 'red';
     var win = state.shrinkMissWin || 100;
@@ -15180,19 +15354,16 @@ window.SET_DOC = function () {
         '<td class="num">' + o.avg.toFixed(2) + '</td><td class="num">' + o.max + '</td><td>' + shSpark(o.gaps) + '</td></tr>';
     });
     h += '</tbody></table></div>';
-
     h += '<button class="sh-save" onclick="SH_SAVE()">一键保存</button>';
     h += '<div class="hint" style="padding:10px 4px 0">缩水只是按形态把注数压下来，被滤掉的并非不会开，留下的也不是更可能中。每注仍是 1772 万分之一的头奖概率。</div>';
     h += '</div>';
     return h;
   }
-
   function shTolOpts(v) {
     var h = '<option value=""' + (v === '' || v == null ? ' selected' : '') + '>不限</option>';
     for (var i = 0; i <= 6; i++) h += '<option value="' + i + '"' + (String(v) === String(i) ? ' selected' : '') + '>' + i + '</option>';
     return h;
   }
-
   function kCombs(a, k) {
     var res = [];
     (function rec(start, cur) {
@@ -15201,13 +15372,11 @@ window.SET_DOC = function () {
     })(0, []);
     return res;
   }
-
   // ============================================ 助选工具：历史跟随
   function viewFollow() {
     var idx = state.followIdx;
     if (idx < 0 || idx >= D.all.length) idx = Math.max(0, D.all.length - 2);
     var d = D.all[idx], reds = d[2];
-
     var h = '<div class="card"><div class="card-h"><h3>选一期看跟随</h3><span class="sub">近 ' + D.meta.total + ' 期可查</span></div>' +
       '<div class="chips">';
     D.all.slice(-6).reverse().forEach(function (x, k) {
@@ -15215,12 +15384,10 @@ window.SET_DOC = function () {
       h += '<button class="chip' + (gi === idx ? ' on' : '') + '" onclick="FOLLOW(' + gi + ')">' + x[0] + '</button>';
     });
     h += '</div></div>';
-
     h += '<div class="card"><div class="card-h"><h3>' + d[0] + ' 期</h3><span class="sub">' + d[1] + ' ' + weekOf(d[1]) + '</span></div>' +
       '<div class="pool">' + reds.map(function (n) { return ball(n, false, 'sm'); }).join('') +
       '<span class="bl" style="display:inline-block;width:1px;height:20px;background:var(--line2);margin:0 3px;vertical-align:middle"></span>' +
       ball(d[3], true, 'sm') + '</div></div>';
-
     // 之后 5 期
     var rep = 0;
     h += '<div class="sec-title">后续 5 期 · 重复号已标红圈</div>';
@@ -15242,7 +15409,6 @@ window.SET_DOC = function () {
       }
       h += '</div>';
     }
-
     // 重号统计
     var p2 = D.all[idx + 1], p3 = D.all[idx + 2];
     var in2 = 0, in3 = 0;
@@ -15253,7 +15419,6 @@ window.SET_DOC = function () {
       '<div class="stat"><i>' + in2 + '</i><s>两期内重现</s></div>' +
       '<div class="stat"><i>' + in3 + '</i><s>三期内重现</s></div>' +
       '</div>';
-
     // 每个球的跟随率
     var tot = 0, nxt = 0;
     D.all.forEach(function (x, i) {
@@ -15282,7 +15447,6 @@ window.SET_DOC = function () {
       '<div class="hint" style="margin-top:7px">共 ' + comma(tot) + ' 次出现、' + comma(nxt) + ' 次下期再现。跟随率高低只是历史惯性，下一期没有记忆。</div></div>';
     return h;
   }
-
   // ============================================ 助选工具：选号分布
   function heatGrid(nums, freqs, cols) {
     var mx = Math.max.apply(null, freqs), mn = Math.min.apply(null, freqs);
@@ -15295,21 +15459,17 @@ window.SET_DOC = function () {
     });
     return h + '</div>';
   }
-
   function viewSelDist() {
     var st = D.stats, total = st.total;
     var zoneTop = Object.keys(st.zonePat).sort(function (a, b) { return st.zonePat[b] - st.zonePat[a]; }).slice(0, 8);
-
     var h = '<div class="card"><div class="card-h"><h3>三区比分布</h3><span class="sub">1-11 / 12-22 / 23-33</span></div>';
     zoneTop.forEach(function (k) { h += barRow(k, st.zonePat[k], total, false); });
     h += '<div class="hint" style="margin-top:8px">全 ' + total + ' 期，只列前 8 种形态。</div></div>';
-
     var rn = [], rf = [];
     for (var i = 0; i < 33; i++) { rn.push(i + 1); rf.push(st.freq[i]); }
     h += '<div class="card"><div class="card-h"><h3>红球单号频次</h3><span class="sub">全 ' + total + ' 期</span></div>' +
       heatGrid(rn, rf, 11) +
       '<div class="hint" style="margin-top:9px">每期 6 个红球，理论上每号应出现 ' + (total * 6 / 33).toFixed(0) + ' 次左右，颜色越深偏离均值越多。</div></card>';
-
     var bn = [], bf = [];
     for (var j = 0; j < 16; j++) { bn.push(j + 1); bf.push(st.bfreq[j]); }
     var small = 0, big = 0;
@@ -15322,7 +15482,6 @@ window.SET_DOC = function () {
       '<span class="chip">理论各 50%</span></div></div>';
     return h;
   }
-
   // ============================================ 助选工具：旋转矩阵
   function wheelPool(n) {
     var cnt = {};
@@ -15334,7 +15493,6 @@ window.SET_DOC = function () {
     keys.sort(function (a, b) { return (cnt[b] || 0) - (cnt[a] || 0) || a - b; });
     return keys.slice(0, n).sort(function (a, b) { return a - b; });
   }
-
   function wheelSolve(pool) {
     var combos = kCombs(pool, 6);
     var targets = kCombs(pool, 4);
@@ -15368,43 +15526,45 @@ window.SET_DOC = function () {
     }
     return { pool: pool, notes: out, targets: targets.length, all: left === 0, combos: combos.length };
   }
-
   function viewWheel() {
     if (!state.wheelRes) state.wheelRes = wheelSolve(wheelPool(state.wheelN));
     var r = state.wheelRes;
-
-    var h = '<div class="card"><div class="card-h"><h3>号码池</h3><span class="sub">按本期 10 注里出现次数排</span></div>' +
+    var shown = state.wheelExp ? r.notes.length : Math.min(3, r.notes.length);
+    var h = '<div class="card"><div class="card-h"><h3>号码池</h3><span class="sub">按本期注单里出现次数排</span></div>' +
       '<div class="pool">' + r.pool.map(function (n) { return ball(n, false, 'xs'); }).join('') + '</div>' +
-      '<div class="chips" style="margin-top:10px">' +
+      '<div class="sh-condgrid sh-cg3" style="margin-top:10px">' +
       [8, 10, 12].map(function (n) {
-        return '<button class="chip' + (state.wheelN === n ? ' on' : '') + '" onclick="WPOOL(' + n + ')">池 ' + n + ' 个</button>';
+        return '<button class="sh-conbtn' + (state.wheelN === n ? ' on' : '') + '" onclick="WPOOL(' + n + ')">池 ' + n + ' 个</button>';
       }).join('') + '</div>' +
-      '<div class="hint" style="margin-top:9px">池 ' + r.pool.length + ' 个号的全部 6 号组合是 C(' + r.pool.length + ',6)= ' + comma(r.combos) +
+      '<div class="sh-pooltip">池 ' + r.pool.length + ' 个号的全部 6 号组合是 C(' + r.pool.length + ',6)= ' + comma(r.combos) +
       ' 注，矩阵把注数压到能保底线的最小集合。</div></div>';
-
-    h += '<div class="stats" style="margin-bottom:10px">' +
+    h += '<div class="stats" style="margin:10px 0">' +
       '<div class="stat"><i class="red">' + r.notes.length + '</i><s>矩阵注数</s></div>' +
       '<div class="stat"><i>' + comma(r.targets) + '</i><s>需覆盖四元组</s></div>' +
       '<div class="stat"><i>' + (r.all ? '全中' : '未全') + '</i><s>覆盖校验</s></div>' +
       '</div>';
-
-    h += '<div class="card"><div class="card-h"><h3>保证什么</h3></div>' +
-      '<div class="hint" style="line-height:1.85">开奖的 6 个红球里，只要有 <b>任意 4 个</b>落在上面 ' + r.pool.length +
-      ' 个号里，这 ' + r.notes.length + ' 注中就<b>一定有 1 注把这 4 个全含住</b>（也就是至少中 4 红）。<br>' +
-      '校验方式：把池里所有 C(' + r.pool.length + ',4)= ' + r.targets + ' 个四元组逐个比对，' +
+    h += '<div class="card sh-pycard"><div class="sh-h3">保证什么</div>' +
+      '<div class="sh-res-banner" style="margin:8px 13px 0"><i class="sh-ok">✓</i><span>开奖的 6 个红球里，只要有 <b>任意 4 个</b>落在上面 ' +
+      r.pool.length + ' 个号里，这 ' + r.notes.length + ' 注中就<b>一定有 1 注把这 4 个全含住</b>（至少中 4 红）。</span></div>' +
+      '<div class="sh-pooltip" style="padding:0 13px 10px">校验方式：把池里所有 C(' + r.pool.length + ',4)= ' + r.targets + ' 个四元组逐个比对，' +
       (r.all ? '全部被覆盖，无一遗漏。' : '存在未覆盖项，矩阵不完整。') + '</div></div>';
-
-    h += '<div class="sec-title">矩阵 ' + r.notes.length + ' 注</div><div class="card" style="padding:8px 10px;max-height:360px;overflow:auto">';
-    r.notes.forEach(function (c, i) {
-      h += '<div class="note"><div class="idx">' + pad(i + 1) + '</div>' +
-        '<div class="bwrap">' + c.map(function (n) { return ball(n, false, 'xs'); }).join('') + '</div>' +
-        '<div class="mono" style="font-size:calc(10px * var(--fss));color:var(--dim2);flex:0 0 56px;text-align:right">和 ' + c.reduce(function (a, b) { return a + b; }, 0) + '</div></div>';
-    });
-    h += '</div>';
-    h += '<div class="hint" style="padding:0 4px">矩阵只解决"注数太多"这个问题，不提高中奖概率：注数少了，覆盖的面也窄了。池里没进 4 个号时，这套矩阵一注都中不到 4 红。</div>';
+    h += '<div class="sh-parse-h"><b>矩阵 ' + r.notes.length + ' 注</b></div>';
+    h += '<div class="sh-ticket"><div class="sh-tk-top"></div>';
+    for (var i = 0; i < shown; i++) {
+      var c = r.notes[i];
+      h += '<div class="sh-grow"><span class="sh-gno">' + pad(i + 1) + '</span>' +
+        '<div class="sh-gballs">' + c.map(function (n) { return ball(n, false, 'xs'); }).join('') + '</div>' +
+        '<span class="wk-sum">和 ' + c.reduce(function (a, b) { return a + b; }, 0) + '</span>' +
+        '<button class="sh-dots" onclick="WCPG(' + i + ')">···</button></div>';
+    }
+    if (r.notes.length > 3) {
+      h += '<button class="sh-more" onclick="WEXP()">' + (state.wheelExp ? '收起号码 ⌃' : '查看剩余 ' + (r.notes.length - 3) + ' 注 ⌄') + '</button>';
+    }
+    h += '<div class="sh-tk-btm"></div></div>';
+    h += '<button class="sh-save" onclick="WCOPY()">复制全部 ' + r.notes.length + ' 注</button>';
+    h += '<div class="hint" style="padding:2px 4px 0">矩阵只解决"注数太多"这个问题，不提高中奖概率：注数少了，覆盖的面也窄了。池里没进 4 个号时，这套矩阵一注都中不到 4 红。</div>';
     return h;
   }
-
   // ============================================ 数字彩会员（权益说明，无付费）
   // 近 N 期模拟战绩：每期固定 5 注（热号 / 冷号 / 上期重号 / 三区均衡 / 遗漏热号），逐期回看
   function formBacktest(n) {
@@ -15450,7 +15610,6 @@ window.SET_DOC = function () {
     res.rate = res.bets ? (res.hit / res.bets * 100) : 0;
     return res;
   }
-
   // ------------------------------------------------ 昵称 / 专属客服（v700）
   function myNick() {
     var v = '';
@@ -15516,7 +15675,6 @@ window.SET_DOC = function () {
       state.tab = 'mine'; state.tool = ''; render(); window.scrollTo({ top: 0 });
     }).catch(function () { toast('网络不通，稍后再试'); });
   };
-
   var KF_CATS = ['会员与订单', '卡密与兑换', '图表与工具', '数据与开奖', '其他问题'];
   var KF_FAQ = [
     ['会员开通后没到账', '卡密兑换成功但权益没变？先下拉刷新一次；仍不到账把卡密后 6 位发给我们，查到账时间。'],
@@ -15676,7 +15834,6 @@ window.SET_DOC = function () {
       render();
     }).catch(function () { toast('网络不通，稍后再试'); });
   };
-
   // ------------------------------------------------ 积分（v699）
   var PTS_SKU_DEF = [
     { k: 'd3', cost: 300, days: 3, t: '3 天会员' },
@@ -15764,7 +15921,6 @@ window.SET_DOC = function () {
       '<em>今日已获 ' + td + ' / ' + ptsCap() + '</em></div>' +
       '<div class="pts-rule">积分来自看推荐、收藏方案、生成绕胆图这类使用动作，按次计分，跟中不中奖、买了多少钱没有任何关系。每类动作有每日次数上限，当前全部动作一天最多可得 ' + ptsMaxDay() + ' 分，' + ptsCap() + ' 分是每日总分硬上限。</div>' +
       '</div>';
-
     h += '<div class="card" style="padding:14px">' +
       '<div class="card-h"><h3>兑换会员天数</h3><span class="sub">' +
       ((ptsSku()[0] || {}).cost || 300) + ' 分 = ' + ((ptsSku()[0] || {}).days || 3) + ' 天</span></div>' +
@@ -15778,7 +15934,6 @@ window.SET_DOC = function () {
     h += '</div>' +
       '<div class="pts-rule">兑换后直接加到会员有效期上，立即生效。会员费现金抵扣要等支付通道上线，现在只能换天数。</div>' +
       '</div>';
-
     h += '<div class="card" style="padding:14px">' +
       '<div class="card-h"><h3>积分明细</h3><span class="sub">' +
       ((state.ptsStat && state.ptsStat.n) || 0) + ' 条记录</span></div>';
@@ -15806,7 +15961,6 @@ window.SET_DOC = function () {
     return '<div class="pts-r"><div><b>' + ptsActName(x.a) + '</b><s>' + (x.t || '') + '</s></div>' +
       '<em class="' + (g < 0 ? 'dn' : 'up') + '">' + (g > 0 ? '+' : '') + g + '</em></div>';
   }
-
   // v949 积分明细独立二级页：分档筛选 + 逐日分组 + 累计合计 + 加载更多
   var PTS_F = [
     { k: 'all', t: '全部' }, { k: 'in', t: '获得' }, { k: 'out', t: '消耗' },
@@ -15831,13 +15985,11 @@ window.SET_DOC = function () {
       '<div><b class="up">+' + st.in + '</b><s>累计获得</s></div><i></i>' +
       '<div><b class="dn">-' + st.out + '</b><s>累计消耗</s></div><i></i>' +
       '<div><b>' + st.n + '</b><s>明细条数</s></div></div></div>';
-
     var lg = state.ptsLog;
     if (!lg) {
       ptsMe();
       return h + '<div class="card" style="padding:14px"><div class="pts-rule">正在读取…</div></div>';
     }
-
     // 当前档位的记录（服务端是「旧→新」，这里翻成「新→旧」）
     var rows = lg.filter(function (x) { return ptsMatch(x, state.ptsF); }).slice().reverse();
     var sumIn = 0, sumOut = 0;
@@ -15846,7 +15998,6 @@ window.SET_DOC = function () {
       if (g > 0) sumIn += g; else sumOut -= g;
     });
     var showN = Math.max(6, Math.min(rows.length, Number(state.ptsN) || 24));
-
     h += '<div class="card" style="padding:14px">' +
       '<div class="card-h"><h3>明细</h3><span class="sub">' +
       (state.ptsF === 'all' ? '全部记录' : '已筛选') + '</span></div>' +
@@ -15857,7 +16008,6 @@ window.SET_DOC = function () {
       }).join('') + '</div>' +
       '<div class="pts-fsum">这一档 ' + rows.length + ' 条 · 获得 <b class="up">+' + sumIn +
       '</b> · 消耗 <b class="dn">-' + sumOut + '</b></div>';
-
     if (!rows.length) {
       h += '<div class="pts-rule">这个分类下还没有记录，换个分类看看。</div></div>';
     } else {
@@ -15890,7 +16040,6 @@ window.SET_DOC = function () {
   window.PTS_MORE = function () {
     state.ptsN = (Number(state.ptsN) || 24) + 24; render();
   };
-
   function ptsMe() {
     var u = '';
     try { u = localStorage.getItem('ssq_uid') || ''; } catch (e) { }
@@ -15939,7 +16088,6 @@ window.SET_DOC = function () {
       render();
     }).catch(function () { toast('网络不通，稍后再试'); });
   };
-
   // ------------------------------------------------ 快速查奖（v697）
   var QK_KEY = 'ssq_qk_v1';
   // 每日额度读后台配置（0 = 不限次）；缺项回落 免费 3 / VIP 20 / SVIP 不限
@@ -15961,10 +16109,6 @@ window.SET_DOC = function () {
     return tp >= 2 ? c.svip : (tp >= 1 ? c.vip : c.free);
   }
   // 会员页/详情里的文案也按同一份配置算，改额度不用再手改文案
-  function qkShortTx() {
-    var c = qkConf();
-    return c.svip ? ('快速查奖每日 ' + c.svip + ' 次') : '快速查奖不限次';
-  }
   function qkRightTx() {
     var c = qkConf();
     return '选一期开奖，填 6 红 1 蓝立刻算出这一注的奖级与固定奖；SVIP ' +
@@ -16012,7 +16156,6 @@ window.SET_DOC = function () {
       '<button class="btn" onclick="QK_CLR()">清空</button></div>' +
       '<div class="hint" style="margin-top:8px">' + capTx + '</div>' +
       '</div>';
-
     if (res) {
       var lvTx = ['', '一等奖', '二等奖', '三等奖', '四等奖', '五等奖', '六等奖'][res.lv] || '未中奖';
       var money = res.lv === 1 || res.lv === 2 ? '浮动奖' : (res.lv ? TK_STD[res.lv] + ' 元' : '0 元');
@@ -16080,7 +16223,6 @@ window.SET_DOC = function () {
     render();
     try { window.scrollTo({ top: 120 }); } catch (e) { }
   };
-
   // ------------------------------------------------ 免单券包（v697）
   function couponList() {
     try {
@@ -16098,22 +16240,35 @@ window.SET_DOC = function () {
     couponList().forEach(function (c) { if (couponFresh(c)) n++; });
     return n;
   }
-  // 免单券规则读后台配置（缺项回落：每月 1 张 · 3 天 · 有效期 30 天）
-  function cpnConf() {
+  // 免单券规则读后台配置：VIP / SVIP 各一套（config.coupon.vip / .svip）。
+  // 老配置没有分档节点时回落到 coupon 根节点；缺项默认 VIP 3 天 / SVIP 5 天。
+  function cpnConf(tier) {
+    tier = Number(tier || 0);
     var c = (CFG && CFG.coupon && typeof CFG.coupon === 'object') ? CFG.coupon : {};
+    var node = (tier === 1 && c.vip && typeof c.vip === 'object') ? c.vip
+      : (tier === 2 && c.svip && typeof c.svip === 'object') ? c.svip
+      : (tier === 2 ? c : {});
     var n = function (v, d) { v = Number(v); return (isFinite(v) && v > 0) ? v : d; };
-    return { on: c.on !== false, per: n(c.per, 1), days: n(c.days, 3), exp: n(c.exp, 30) };
+    return {
+      on: node.on !== false,
+      per: n(node.per, 1),
+      days: n(node.days, tier === 1 ? 3 : 5),
+      exp: n(node.exp, 30)
+    };
   }
-  function cpnPer() { return cpnConf().per; }
-  function cpnDays() { return cpnConf().days; }
-  function cpnExp() { return cpnConf().exp; }
-  function cpnS() { return '每月 ' + cpnPer() + ' 张 · ' + cpnDays() + ' 天会员'; }
+  // 页面上的“当前档位”：会员按自己的档，非会员按 SVIP（展示目标档规则）
+  function cpnTier() { return myTier() || 2; }
+  function cpnPer(tier) { return cpnConf(tier).per; }
+  function cpnDays(tier) { return cpnConf(tier).days; }
+  function cpnExp(tier) { return cpnConf(tier).exp; }
+  function cpnS(tier) { var q = cpnConf(tier); return '每月 ' + q.per + ' 张 · ' + q.days + ' 天会员'; }
   function viewCoupon() {
     var cs = couponList().slice().reverse();
     var n = couponCount();
+    var ct = cpnTier(), cl = ct === 2 ? 'SVIP' : 'VIP', q = cpnConf(ct);
     var h = '<div class="card" style="padding:14px">' +
-      '<div class="card-h"><h3>免单券包</h3><span class="sub">SVIP 每月 ' + cpnPer() + ' 张</span></div>' +
-      '<div class="hint" style="line-height:1.85">每个月自动到账 ' + cpnPer() + ' 张「' + cpnDays() + ' 天会员免单券」，有效期 ' + cpnExp() + ' 天。点「立即使用」直接把 ' + cpnDays() + ' 天加到会员有效期上，不用付款、不能提现、不能转让。</div>' +
+      '<div class="card-h"><h3>免单券包</h3><span class="sub">' + cl + ' 每月 ' + q.per + ' 张</span></div>' +
+      '<div class="hint" style="line-height:1.85">每个月自动到账 ' + q.per + ' 张「' + q.days + ' 天会员免单券」，有效期 ' + q.exp + ' 天。点「立即使用」直接把 ' + q.days + ' 天加到会员有效期上，不用付款、不能提现、不能转让。</div>' +
       '<div class="stats" style="margin-top:10px">' +
       '<div class="stat"><i class="red">' + n + '</i><s>可用张数</s></div>' +
       '<div class="stat"><i>' + cs.length + '</i><s>累计收到</s></div>' +
@@ -16122,7 +16277,7 @@ window.SET_DOC = function () {
     if (!cs.length) {
       h += '<div class="card" style="text-align:center;color:var(--dim);padding:28px 14px">' +
         '<div style="font-size:26px;opacity:.35;margin-bottom:8px">🎟</div>' +
-        '还没有券。SVIP 会员每月会自动到账 ' + cpnPer() + ' 张，开通后下个月月初就能看到。</div>';
+        '还没有券。' + cl + ' 会员每月会自动到账 ' + q.per + ' 张，开通后下个月月初就能看到。</div>';
       return h;
     }
     h += '<div class="card" style="padding:10px 12px">';
@@ -16130,7 +16285,7 @@ window.SET_DOC = function () {
       var ok = couponFresh(c);
       var st = c.used ? '已使用' : (ok ? '可立即使用' : '已过期');
       h += '<div class="cpn' + (ok ? '' : ' off') + '">' +
-        '<div class="cpn-l"><b>¥</b><i>免单</i><s>' + (c.days || cpnDays()) + ' 天会员</s></div>' +
+        '<div class="cpn-l"><b>¥</b><i>免单</i><s>' + (c.days || q.days) + ' 天会员</s></div>' +
         '<div class="cpn-m"><span>' + st + '</span><em>有效期至 ' + (c.exp || '—') + '</em></div>' +
         (ok ? '<button class="cpn-b" onclick="COUPON_USE(\'' + c.id + '\')">立即使用</button>'
             : '<span class="cpn-tag">' + st + '</span>') +
@@ -16153,11 +16308,10 @@ window.SET_DOC = function () {
       if (d.coupons) { try { localStorage.setItem('ssq_coupons', JSON.stringify(d.coupons)); } catch (e) { } }
       try { window.EV && window.EV('coupon_use'); } catch (e) { }
       try { send(); } catch (e) { }
-      toast('已加 ' + (d.days || cpnDays()) + ' 天，会员有效期至 ' + d.until);
+      toast('已加 ' + (d.days || q.days) + ' 天，会员有效期至 ' + d.until);
       render();
     }).catch(function () { toast('网络不通，稍后再试'); });
   };
-
   // ------------------------------------------------ 会员协议（v694）
   function agEsc(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -16235,7 +16389,6 @@ window.SET_DOC = function () {
       });
     } catch (e) { }
   }
-
   // ------------------------------------------------ 绕胆图（SVIP 权益）
   function danCtx() {
     var A = (D && D.all) || [];
@@ -16317,44 +16470,44 @@ window.SET_DOC = function () {
     var d = (state.danD || []).slice(0, 5);
     var notes = d.length ? danNotes(d, 10, ct) : [];
     var bt = danBacktest(10, 2);
-    var h = '<div class="card" style="padding:14px">' +
-      '<div class="card-h"><h3>绕胆图</h3><span class="sub">胆码必含 · 其余自动配齐</span></div>' +
-      '<div class="hint" style="line-height:1.85">先锁 1–5 个「胆」——每一注都必须含这几个号；剩下的位置按热号、冷号、久未出三种思路轮流补，一次凑满 10 注且互不重复。</div>' +
-      '<div class="picker" style="margin-top:10px"><div class="ph"><b>选胆（1–5 个）</b><span>已选 ' + d.length + ' / 5</span></div><div class="pgrid">';
+    var h = '<div class="card sh-pycard"><div class="sh-h3">绕胆图</div>' +
+      '<div class="sh-pysub">胆码必含 · 其余自动配齐 · 已选胆 ' + d.length + ' / 5</div>' +
+      '<div class="sh-res-banner" style="margin:0 13px 12px">' +
+      (notes.length ? '<i class="sh-ok">✓</i>' : '') +
+      '<span>' + (notes.length
+        ? '已锁 <b>' + d.map(function (x) { return pad(x); }).join(' / ') + '</b>，每注必含这几个号，共配 <b>' + notes.length + ' 注</b>。'
+        : '先锁 1–5 个「胆」——每一注都必须含这几个号，剩下的位置按热号、冷号、久未出三种思路轮流补。') + '</span></div>' +
+      '<div class="sh-ngrid" style="padding:0 13px 13px">';
     for (var i = 1; i <= 33; i++) {
       h += '<button class="pt' + (d.indexOf(i) >= 0 ? ' sel' : '') + '" onclick="DAN_TOG(' + i + ')">' + pad(i) + '</button>';
     }
     h += '</div></div>';
-    h += '<div class="diag-act">' +
-      '<button class="btn" onclick="DAN_HOT()">按热号选 2 个胆</button>' +
-      '<button class="btn" onclick="DAN_CLR()">清空</button></div>';
+    h += '<div class="card" style="padding:12px 12px 2px"><div class="sh-condgrid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 10px">' +
+      '<button class="sh-conbtn" onclick="DAN_HOT()">按热号选 2 个胆</button>' +
+      '<button class="sh-conbtn" onclick="DAN_CLR()">清空</button></div></div>';
     if (bt) {
-      h += '<div class="stats" style="margin-top:10px">' +
+      h += '<div class="stats" style="margin:10px 0">' +
         '<div class="stat"><i>' + (d.length ? notes.length : 0) + '</i><s>本屏注数</s></div>' +
         '<div class="stat"><i class="red">' + bt.max + '</i><s>近 ' + bt.n + ' 期最高命中（红）</s></div>' +
         '<div class="stat"><i>' + bt.avg.toFixed(1) + '</i><s>平均最接近命中</s></div>' +
         '</div>';
-      h += '<div class="hint" style="margin:6px 2px 0">回看口径：每期都用「当期之前 10 期最热的 2 个号」当胆、同样配 10 注，逐期比开奖号码。</div>';
+      h += '<div class="sh-pooltip" style="padding:0 4px 6px">回看口径：每期都用「当期之前 10 期最热的 2 个号」当胆、同样配 10 注，逐期比开奖号码。</div>';
     }
-    h += '</div>';
-
     if (!d.length) {
-      h += '<div class="card" style="text-align:center;color:var(--dim);padding:30px 14px">' +
-        '<div style="font-size:26px;opacity:.35;margin-bottom:8px">◎</div>先点上面的号选 1–5 个胆，下面就会出 10 注</div>';
+      h += '<div class="card" style="padding:22px 14px"><div class="sh-pooltip" style="margin:0;text-align:center">' +
+        '点上面的号选 1–5 个胆，这里会出 10 注</div></div>';
       return h;
     }
-
-    h += '<div class="sec-title">这 10 注 · 每注都含 ' + d.map(function (x) { return pad(x); }).join(' / ') + '</div>';
-    h += '<div class="card" style="padding:8px 10px">';
+    h += '<div class="sh-parse-h"><b>这 10 注 · 每注都含 ' + d.map(function (x) { return pad(x); }).join(' / ') + '</b></div>';
+    h += '<div class="sh-ticket"><div class="sh-tk-top"></div>';
     notes.forEach(function (x, ix) {
-      h += '<div class="note"><div class="idx">' + pad(ix + 1) + '</div>' +
-        '<div class="bwrap">' + x.r.map(function (n) { return ball(n, false, 'xs'); }).join('') +
+      h += '<div class="sh-grow"><span class="sh-gno">' + pad(ix + 1) + '</span>' +
+        '<div class="sh-gballs">' + x.r.map(function (n) { return ball(n, false, 'xs'); }).join('') +
         ball(x.b, true, 'xs') + '</div>' +
-        '<div class="mono" style="font-size:calc(10px * var(--fss));color:var(--dim2);flex:0 0 52px;text-align:right">和 ' +
-        x.r.reduce(function (a, b2) { return a + b2; }, 0) + '</div></div>';
+        '<span class="wk-sum">和 ' + x.r.reduce(function (a, b2) { return a + b2; }, 0) + '</span></div>';
     });
-    h += '</div>';
-    h += '<div class="hint" style="padding:0 4px">胆码锁得越多，注数越集中、覆盖的面也越窄；胆码没中时，这一屏基本全空。绕胆图只改变「怎么分配 10 注」，不提高中奖概率。</div>';
+    h += '<div class="sh-tk-btm"></div></div>';
+    h += '<div class="sh-pooltip" style="padding:0 4px">胆码锁得越多，注数越集中、覆盖的面也越窄；胆码没中时，这一屏基本全空。绕胆图只改变「怎么分配 10 注」，不提高中奖概率。</div>';
     return h;
   }
   window.DAN_TOG = function (n) {
@@ -16381,7 +16534,6 @@ window.SET_DOC = function () {
     render();
     toast('已选近 10 期最热的 2 个号作胆');
   };
-
   // ------------------------------------------------ 彩迷推荐（SVIP 权益）
   function starSets() {
     var A = (D && D.all) || [];
@@ -16451,7 +16603,6 @@ window.SET_DOC = function () {
         ' 注逐期比对，平均每注命中 ' + bt.avgR.toFixed(2) + ' 个红球。</div>';
     }
     h += '</div>';
-
     h += '<div class="card" style="padding:4px 12px 8px">';
     sets.forEach(function (s, i) {
       h += '<div class="star-it"><div class="star-nm">' + s.n + '</div>' +
@@ -16503,20 +16654,12 @@ window.SET_DOC = function () {
     state.tab = 'tools'; state.tool = 'diag';
     render(); window.scrollTo({ top: 0 });
   };
-
   /* -------- 会员页：分档宫格 + 权益详情（v681） -------- */
-  // 两档差异只用真实差别：工具全开给两档，SVIP 另含身份与成长加成
-  var MEMBER_TIERS = {
-    vip: ['charts', 'aip', 'hot', 'diag', 'shrink', 'follow', 'dist', 'wheel', 'mult', 'noad'],
-    svip: ['charts', 'aip', 'hot', 'diag', 'shrink', 'follow', 'dist', 'wheel', 'mult', 'noad', 'dan', 'star', 'coupon', 'quick', 'kf', 'nick', 'honor', 'growup']
-  };
   var MEMBER_CAT = {
-    charts: { t: '全部图表', s: '13 张图全开', d: '走势、和值、跨度、012、频次、尾数、连号全部解锁，含 4 张会员图（遗漏、号码、连号、冷热）。', ic: 'chart', pv: 'bar' },
-    aip: { t: 'AI 推荐方案', s: '完整概率与审计', d: '本期 10 注逐注模型分、红球概率榜 10 个号全开，另含 V3 三路审计与组对加权推荐；非会员看前 5 个号概率和前 3 条综合推荐。', ic: 'aip', pv: 'ai' },
     diag: { t: '号码诊断', s: '一注号比全部历史', d: '任意一组号与历史每期逐期比对，算清各奖级命中与红球命中个数。', ic: 'target', pv: 'balls' },
     shrink: { t: '缩水过滤', s: '四道条件压注数', d: '号码池全组合后用和值、奇偶、大小、连号四道条件压缩，注数大幅下降。', ic: 'filter', pv: 'stat' },
     follow: { t: '历史跟随', s: '看后续 5 期重号', d: '任选一期看之后 5 期的重号情况，附每个号的跟随率。', ic: 'follow', pv: 'balls' },
-    dist: { t: '选号分布', s: '三区比与单号频次', d: '三区比、红球单号频次、蓝球大小分布在同一个页面看全。', ic: 'pie', pv: 'zone' },
+    distsel: { t: '选号分布', s: '三区比与单号频次', d: '三区比、红球单号频次、蓝球大小分布在同一个页面看全。', ic: 'pie', pv: 'zone' },
     wheel: { t: '旋转矩阵', s: '4 号必被一注全含', d: '池内任意 4 个号必被至少一注包含，注数压到最小覆盖集。', ic: 'grid', pv: 'stat' },
     noad: { t: '全站免广告', s: '横版位与原生条全关', d: '首页横版、资讯原生条、文章文末卡全部不再出现。', ic: 'noad', pv: 'adoff' },
     honor: { t: '尊享身份', s: '黑金皇冠与徽章', d: 'SVIP 黑金头像框 + 皇冠，个人页与后台都显示，和 VIP 的金冠区分。', ic: 'crown', pv: 'crown' },
@@ -16532,7 +16675,7 @@ window.SET_DOC = function () {
       ds: '会员行为成长加成 ×1.5，同样操作升级最快，等级折扣也来得更早。',
       ic: 'up', pv: 'up' },
     dan: { t: '绕胆图', s: '胆码必含，配齐 10 注', d: '锁定 1–5 个必出胆码，其余位置按热号、冷号、久未出三种思路轮流补，一次出 10 注不重复，附同策略近 10 期回看。', ic: 'pin', pv: 'dan' },
-    coupon: { t: '每月免单券', s: cpnS(), d: '每个月自动到账 ' + cpnPer() + ' 张「' + cpnDays() + ' 天会员免单券」，有效期 ' + cpnExp() + ' 天，点一下直接加天数，不用付款。', ic: 'ticket', pv: 'coupon' },
+    coupon: { t: '每月免单券', s: cpnS(cpnTier()), d: '每个月自动到账 ' + cpnPer(cpnTier()) + ' 张「' + cpnDays(cpnTier()) + ' 天会员免单券」，有效期 ' + cpnExp(cpnTier()) + ' 天，点一下直接加天数，不用付款。', ic: 'ticket', pv: 'coupon' },
     kf: { t: '专属客服', s: '优先处理', sv: '工作日优先', ss: '30 分钟内优先',
       d: '留言会带上账号、等级和会员到期日，SVIP 30 分钟内优先处理，回复可在「互动记录」查看。',
       dv: '留言会带上账号、等级和会员到期日，工作日优先处理，回复可在「互动记录」查看。',
@@ -16546,6 +16689,99 @@ window.SET_DOC = function () {
     quick: { t: '快速查奖', s: '秒查一注', d: '选一期开奖，填 6 红 1 蓝立刻算出这一注的奖级与固定奖。', ic: 'bolt2', pv: 'quick' },
     star: { t: '彩迷推荐', s: '本期 5 套参考', d: '热号延续、冷号回补、上期重号、三区均衡、上期邻号五套方案，每套标思路，并给近 20 期合计中奖率。', ic: 'star', pv: 'star' }
   };
+  // ---- 会员权益清单 = 图表清单 + 工具清单 + 纯权益，全部自动派生（v1613）----
+  // 规则：图表 / 工具里 tier>=1 的自动成条（改免费自动移出、改档位自动换档、改名自动跟随）；
+  //       纯权益（免单券 / 客服 / 昵称 / 尊享 / 成长 / 免广告 / 超多期次 / AI 方案）读 member.pure。
+  //       文案读 member.txt[key] 的 dv / ds，两条说明分开，不再有“通用说明”。
+  var RIGHT_ALIAS = { dist: 'distsel', noAd: 'noad' };
+  var MEMR_CACHE = { cfg: null, list: null };
+  function memTxt(k) {
+    var t = (((CFG && CFG.member && CFG.member.txt) || {})[k]) || {};
+    return { dv: String(t.dv || ''), ds: String(t.ds || '') };
+  }
+  function memRightOrder(list) {
+    var m = (CFG && CFG.member) || {}, order = m.rightOrder;
+    if (!order || !order.length) return list;
+    var pos = {}, i;
+    for (i = 0; i < order.length; i++) if (pos[order[i]] === undefined) pos[order[i]] = i;
+    var arr = list.map(function (x, n) { return { x: x, i: n }; });
+    arr.sort(function (a, b) {
+      var pa = pos[a.x.k], pb = pos[b.x.k];
+      pa = (pa === undefined) ? 9999 : pa;
+      pb = (pb === undefined) ? 9999 : pb;
+      return (pa - pb) || (a.i - b.i);
+    });
+    return arr.map(function (o) { return o.x; });
+  }
+  function memRightList() {
+    if (MEMR_CACHE.list && MEMR_CACHE.cfg === CFG) return MEMR_CACHE.list;
+    var m = (CFG && CFG.member) || {}, out = [];
+    function push(o) { out.push(o); }
+    // 1) 图表：每张会员图单独一条（key 前缀 c，避免和工具 key 撞）
+    ((CFG && CFG.charts && CFG.charts.list) || []).forEach(function (x) {
+      if (!x || !x.k || x.on === false) return;
+      var t = chartTier(x.k);
+      if (t < 1) return;
+      var nm = x.t || CHART_LABEL[x.k] || x.k, c = MEMBER_CAT[x.k] || {}, tx = memTxt('c' + x.k);
+      var dflt = '「' + nm + '」完整走势：会员可看全部期次、标记与对比。';
+      push({
+        k: 'c' + x.k, t: nm, s: c.s || '走势图', sv: '', ss: '',
+        d: '', dv: tx.dv || dflt, ds: tx.ds || tx.dv || dflt,
+        tier: t, ic: c.ic || 'chart', pv: c.pv || 'bar'
+      });
+    });
+    // 2) 工具：tier>=1 才进（免费自动不列）
+    ((CFG && CFG.tools && CFG.tools.list) || []).forEach(function (x) {
+      if (!x || !x.k || x.on === false) return;
+      var t = Math.max(0, Math.min(2, Number(x.tier) || 0));
+      if (t < 1) return;
+      var nm = x.t || x.k, c = MEMBER_CAT[x.k] || {}, tx = memTxt(x.k);
+      var meta = TOOL_META[x.k] || [];
+      var dflt = nm + '：会员解锁完整功能与更高额度。';
+      push({
+        k: x.k, t: nm, s: c.s || meta[2] || '', sv: '', ss: '',
+        d: '', dv: tx.dv || dflt, ds: tx.ds || tx.dv || dflt,
+        tier: t, ic: c.ic || 'star', pv: c.pv || ''
+      });
+    });
+    // 3) 纯权益：没有工具 / 图表来源，档位固定在 member.pure 里
+    (m.pure || []).forEach(function (p) {
+      if (!p || !p.k || p.on === false) return;
+      var t = Number(p.tier);
+      if (!(t === 1 || t === 2)) t = 2;
+      var c = MEMBER_CAT[p.k] || {};
+      var st = p.s || c.s || '', dv = p.dv || c.dv || c.d || '', ds = p.ds || p.dv || c.ds || c.d || '';
+      // 免单券的规则不在「其他权益」里单独维护：统一由下方「免单券规则」读值，
+      // 后台改张数 / 每张天数 / 有效期，这里两档文案立即跟着变
+      if (p.k === 'coupon') {
+        var qv = cpnConf(1), qs = cpnConf(2);
+        st = 'VIP ' + qv.days + ' 天 / SVIP ' + qs.days + ' 天';
+        dv = 'VIP 每月自动到账 ' + qv.per + ' 张「' + qv.days + ' 天会员免单券」，有效期 ' + qv.exp + ' 天，点一下直接加天数，不用付款。';
+        ds = 'SVIP 每月自动到账 ' + qs.per + ' 张「' + qs.days + ' 天会员免单券」，有效期 ' + qs.exp + ' 天，点一下直接加天数，不用付款。';
+      }
+      push({
+        k: p.k, t: p.t || c.t || p.k, s: st, sv: p.sv || c.sv || '', ss: p.ss || c.ss || '',
+        d: '', dv: dv, ds: ds,
+        tier: t, ic: p.ic || c.ic || 'star', pv: p.pv || c.pv || ''
+      });
+    });
+    if (out.length) out = memRightOrder(out); else out = [];
+    MEMR_CACHE.cfg = CFG; MEMR_CACHE.list = out;
+    return out;
+  }
+  function memRightTier(k) {
+    k = RIGHT_ALIAS[k] || k;
+    var ct = cfgTierOf(k);
+    if (ct !== null) return ct;
+    var xs = memRightList(), i;
+    for (i = 0; i < xs.length; i++) if (xs[i].k === k) return xs[i].tier;
+    // 配置里没有的 key 一律按免费处理；判档只认 charts.list / tools.list / member.pure。
+    return 0;
+  }
+  function memPlanItems(pk) {
+    // 免费档不列进任何付费宫格：VIP 只放 tier===1，SVIP 放 tier>=1（含 VIP 全部）
+    return memRightList().filter(function (x) { return pk === 'svip' ? x.tier >= 1 : x.tier === 1; });
+  }
   var MICON = {
     chart: '<path d="M4 18V9M9 18V5M14 18v-6M19 18V3"/>',
     target: '<circle cx="11" cy="11" r="7"/><circle cx="11" cy="11" r="2.4"/><path d="M16 5l3 3"/>',
@@ -16584,7 +16820,7 @@ window.SET_DOC = function () {
     if (kind === 'pages') return '<div class="pv pv-pages"><b>1000</b><b>500</b><b>300</b><i>期</i></div>';
     if (kind === 'dan') return '<div class="pv pv-dan"><i class="d">08</i><i class="d">21</i><i>04</i><i>13</i><i>26</i><i>30</i></div>';
     if (kind === 'star') return '<div class="pv pv-star"><b>热号延续</b><b>冷号回补</b><b>上期邻号</b></div>';
-    if (kind === 'coupon') return '<div class="pv pv-coupon"><b>¥</b><i>免单券</i><s>' + cpnDays() + ' 天</s></div>';
+    if (kind === 'coupon') return '<div class="pv pv-coupon"><b>¥</b><i>免单券</i><s>' + cpnDays(cpnTier()) + ' 天</s></div>';
     if (kind === 'quick') return '<div class="pv pv-quick"><s>02 09 10 21 16 26</s><b>05</b><em>三等奖</em></div>';
     if (kind === 'kf') return '<div class="pv pv-kf"><b>客服</b><i>K202612020001</i><s>待回复</s></div>';
     if (kind === 'nick') return '<div class="pv pv-nick"><s>我的昵称</s><b>彩迷小七</b></div>';
@@ -16594,36 +16830,45 @@ window.SET_DOC = function () {
   }
   // 宫格角标：按当前会员等级判断，已享 / 升级享 / 未解锁
   function mNeedTier(k) {
-    return (MEMBER_TIERS.svip.indexOf(k) >= 0 && MEMBER_TIERS.vip.indexOf(k) < 0) ? 2 : 1;
+    // 后台标了免费（tier 0）就谁都能用，别再按“至少 VIP”兜底
+    return Math.max(0, Math.min(2, memRightTier(k)));
   }
+  var MLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+    'stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="10.6" width="13" height="9.6" rx="2.2"/>' +
+    '<path d="M8.8 10.6V7.8a3.2 3.2 0 0 1 6.4 0v2.8"/></svg>';
   function mBadge(k, tier) {
     var need = mNeedTier(k);
-    if ((tier || 0) >= need) return '<em class="mgb on">已享</em>';
-    if ((tier || 0) > 0) return '<em class="mgb up">升级享</em>';
-    return '<em class="mgb">未解锁</em>';
+    if ((tier || 0) >= need) return '<em class="mgb on">✓</em>';
+    if ((tier || 0) > 0) return '<em class="mgb up" title="升级 SVIP 解锁">' + MLOCK + '</em>';
+    return '<em class="mgb" title="未解锁">' + MLOCK + '</em>';
   }
   function memberGrid(pk, mc, tier) {
-    var items = MEMBER_TIERS[pk] || MEMBER_TIERS.vip;
+    var items = memPlanItems(pk), all = memRightList();
+    var svOnly = all.filter(function (x) { return x.tier >= 2; }).map(function (x) { return x.t; });
     var h = '<div class="mgcard ' + (pk === 'svip' ? 'svip' : 'vip') + '">' +
-      '<div class="mgc-h"><b>' + (pk === 'svip' ? 'SVIP 尊享 ' : 'VIP ') + items.length + ' 项权益</b>' +
-      '<button class="mgc-cmpb" onclick="MINE_MEMBER_CMP()">' + (state.memCmp ? '收起明细 ‹' : '会员对比 ›') + '</button></div>' +
+      '<div class="mgc-h"><b>' + uiEsc(uiTpl(pk === 'svip' ? 'memberGridSvipTitle' : 'memberGridVipTitle', pk === 'svip' ? 'SVIP 尊享 {n} 项权益' : 'VIP {n} 项权益', { n: items.length })) + '</b>' +
+      '<button class="mgc-cmpb" onclick="MINE_MEMBER_CMP()">' + uiEsc(state.memCmp ? uiLabel('memberCompareClose', '收起明细 ‹') : uiLabel('memberCompare', '会员对比 ›')) + '</button></div>' +
       '<div class="mgc-g">';
-    items.forEach(function (k) {
-      var c = MEMBER_CAT[k];
-      h += '<div class="mgx" onclick="MINE_MEMBER_JUMP(\'' + k + '\')"><i>' + mIc(c.ic) + mBadge(k, tier) +
+    items.forEach(function (c) {
+      var k = c.k;
+      var need = mNeedTier(k), st = (tier || 0) >= need ? '' : ((tier || 0) > 0 ? ' upk' : ' lk');
+      h += '<div class="mgx' + st + '" onclick="MINE_MEMBER_JUMP(\'' + k + '\')"><i>' + mIc(c.ic) + mBadge(k, tier) +
         '</i><span>' + c.t + '</span></div>';
     });
     h += '</div>';
+    var extra = svOnly.length ? ('另外 ' + svOnly.length + ' 项（' + svOnly.join('、') + '）在 SVIP 档。') : '';
     h += '<div class="mgc-note">' + (pk === 'svip'
-      ? '在 VIP 全部权益之上，另加绕胆图、彩迷推荐、每月免单券、' + qkShortTx() + '、专属客服、修改昵称、黑金身份与成长 ×1.5。'
-      : '含全部 13 张图与 10 项权益（新增 AI 推荐方案完整版）；黑金身份与成长 ×1.5 在 SVIP 档。') + '</div>';
+      ? (svOnly.length
+        ? uiTpl('memberGridSvipNote', '在 VIP 全部权益之上，另加{items}。', { items: svOnly.join('、') })
+        : uiLabel('memberGridSvipNoteEmpty', '在 VIP 全部权益之上，另加 SVIP 专属权益。'))
+      : uiTpl('memberGridVipNote', '含 {n} 项权益；{extra}', { n: items.length, extra: extra })) + '</div>';
     if (state.memCmp) {
-      var sv = MEMBER_TIERS.svip;
       h += '<div class="mgc-cmpt">' +
-        '<div class="cmpt-r cmpt-hd"><span>权益</span><span class="ch-vip">VIP</span><span class="ch-svip">SVIP</span></div>';
-      sv.forEach(function (k) {
-        var inVip = MEMBER_TIERS.vip.indexOf(k) >= 0;
-        h += '<div class="cmpt-r"><span>' + MEMBER_CAT[k].t + '</span>' +
+        '<div class="cmpt-r cmpt-hd"><span>' + uiEsc(uiLabel('memberColRight', '权益')) + '</span><span class="ch-vip">' + uiEsc(uiLabel('memberColVip', 'VIP')) + '</span><span class="ch-svip">' + uiEsc(uiLabel('memberColSvip', 'SVIP')) + '</span></div>';
+      all.forEach(function (x) {
+        if (x.tier < 1) return;   // 免费项不进付费对比表
+        var inVip = x.tier === 1;
+        h += '<div class="cmpt-r"><span>' + x.t + '</span>' +
           '<span class="' + (inVip ? 'cy' : 'cn') + '">' + (inVip ? '✓' : '—') + '</span>' +
           '<span class="cy">✓</span></div>';
       });
@@ -16631,32 +16876,48 @@ window.SET_DOC = function () {
         u = String(u || '');
         return u === '一个月' ? '月' : (u === '一年' ? '年' : u);
       }
-      h += '<div class="cmpt-r cmpt-fd"><span>价格</span><span>¥' + mc.plan.vip.price + '<i>/' + uShort(mc.plan.vip.unit) + '</i></span>' +
+      h += '<div class="cmpt-r cmpt-fd"><span>' + uiEsc(uiLabel('memberColPrice', '价格')) + '</span><span>¥' + mc.plan.vip.price + '<i>/' + uShort(mc.plan.vip.unit) + '</i></span>' +
         '<span>¥' + mc.plan.svip.price + '<i>/' + uShort(mc.plan.svip.unit) + '</i></span></div>' +
-        '<div class="cmpt-note">5 个会员工具两档相同；绕胆图、彩迷推荐、每月免单券、' + qkShortTx() + '、专属客服与改昵称不限次只在 SVIP。</div>' +
+        '<div class="cmpt-note">' + (svOnly.length ? ('两档都含 ' + items.length + ' 项里除去 SVIP 专属的部分；' + svOnly.join('、') + ' 只在 SVIP。') : '两档权益相同。') + '</div>' +
         '</div>';
     }
     h += '</div>';
     return h;
   }
-  // 权益文案分档：后台可给每条单独写 VIP / SVIP 说明（dv / ds），留空回落通用 d
-  function mTierTx(k, c, pk, cfg) {
-    if (k === 'quick') return qkRightTx();
-    var o = (cfg && cfg[c.t]) || null;
-    if (o) {
-      var v = (pk === 'svip') ? (o.ds || o.d || o.dv) : (o.dv || o.d || o.ds);
-      if (v) return v;
-    }
-    return (pk === 'svip') ? (c.ds || c.d) : (c.dv || c.d);
+  // 权益文案分档：每条可按 d / dv / ds 写，留空回落通用
+  function mTierTx(c, pk) {
+    if (c.k === 'quick') return qkRightTx();
+    if (pk === 'svip') return c.ds || c.d || c.dv || '';
+    return c.dv || c.d || c.ds || '';
   }
-  function memberDetail(pk, cfg) {
-    var items = MEMBER_TIERS[pk] || MEMBER_TIERS.vip;
-    var h = '<div class="mdet"><div class="mdet-h">权益详情</div>';
-    items.forEach(function (k) {
-      var c = MEMBER_CAT[k];
+  function chartCountTx() {
+    var l = ((CFG && CFG.charts && CFG.charts.list) || []);
+    var on = l.filter(function (x) { return x && x.on !== false; });
+    var vip = on.filter(function (x) { return chartTier(x.k) >= 1; });
+    return '共 ' + on.length + ' 张图，其中会员 ' + vip.length + ' 张';
+  }
+  // 「全部图表」权益的正文里那句「含 N 张会员图（…）」按后台实际档位重写
+  function chartRightTx(tx) {
+    var l = ((CFG && CFG.charts && CFG.charts.list) || []);
+    var on = l.filter(function (x) { return x && x.on !== false; });
+    var vip = on.filter(function (x) { return chartTier(x.k) >= 1; });
+    var names = vip.map(function (x) { return x.t || CHART_LABEL[x.k] || x.k; }).filter(Boolean);
+    var clause = '含 ' + vip.length + ' 张会员图' + (names.length ? ('（' + names.join('、') + '）') : '');
+    var re = /含\s*\d+\s*张会员图(（[^）]*）)?/;
+    return re.test(tx) ? tx.replace(re, clause) : tx;
+  }
+  function memberDetail(pk) {
+    var items = memPlanItems(pk);
+    var lim = state.memDetAll ? items.length : Math.min(6, items.length);
+    var h = '<div class="mdet"><div class="mdet-h">' + uiEsc(uiLabel('memberDetail', '权益详情')) + '</div>';
+    items.slice(0, lim).forEach(function (c) {
+      var k = c.k;
       var sTx = (pk === 'svip' ? (c.ss || c.s) : (c.sv || c.s));
-      h += '<div class="mdet-i" data-k="' + k + '"><div class="mdet-l"><b>' + c.t + ' · ' + sTx + '</b><p>' +
-        mTierTx(k, c, pk, cfg) + '</p></div>' +
+      if (k === 'charts') sTx = chartCountTx();
+      var dTx = mTierTx(c, pk);
+      if (k === 'charts') dTx = chartRightTx(dTx);
+      h += '<div class="mdet-i" data-k="' + k + '"><div class="mdet-l"><b>' + c.t + (sTx ? (' · ' + sTx) : '') + '</b><p>' +
+        dTx + '</p></div>' +
         '<div class="mdet-r">' + mPrev(c.pv) + '</div></div>';
       var goTx = { kf: '去留言', nick: '去修改', coupon: '打开券包', quick: '去查一注', dan: '去选胆', star: '看 5 套方案', aip: '看完整方案' }[k];
       var goTo = { aip: 'prob' }[k] || k;
@@ -16664,8 +16925,18 @@ window.SET_DOC = function () {
         h += '<div class="mdet-x"><button class="mdet-b" onclick="GO(\'' + goTo + '\')">' + goTx + ' ›</button></div>';
       }
     });
+    if (items.length > 6) {
+      h += '<button class="mdet-more" onclick="MINE_MEMBER_MORE()">' +
+        (state.memDetAll ? '收起详情 ⌃' : '展开全部 ' + items.length + ' 项 ⌄') + '</button>';
+    }
     return h + '</div>';
   }
+  window.MINE_MEMBER_MORE = function () {
+    var y = window.scrollY || window.pageYOffset || 0;
+    state.memDetAll = !state.memDetAll;
+    render();
+    try { window.scrollTo(0, y); } catch (e) { }
+  };
   window.MINE_MEMBER_CMP = function () {
     var y = window.scrollY || window.pageYOffset || 0;
     state.memCmp = !state.memCmp;
@@ -16676,12 +16947,17 @@ window.SET_DOC = function () {
   // 点宫格 → 滚到对应权益详情（定位用 data-k，不依赖下标）
   window.MINE_MEMBER_JUMP = function (k) {
     var e = document.querySelector('.mdet-i[data-k="' + k + '"]');
+    if (!e && !state.memDetAll) {
+      // 详情折叠时点到后面的条目：先展开再定位，避免"点了没反应"
+      state.memDetAll = true;
+      render();
+      e = document.querySelector('.mdet-i[data-k="' + k + '"]');
+    }
     if (!e) return;
     try { e.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (x) { e.scrollIntoView(); }
     e.classList.add('hit');
     setTimeout(function () { e.classList.remove('hit'); }, 1800);
   };
-
   function memBarTip() {
     try {
       var u = localStorage.getItem(VIP_KEY) || '';
@@ -16689,19 +16965,10 @@ window.SET_DOC = function () {
       return '<em class="bb-r">有效期至 ' + u + '</em>';
     } catch (e) { return ''; }
   }
-
   function viewMember() {
   try { window.USER_REPORT && window.USER_REPORT(); } catch (e) { }
   try { window.EV && window.EV('member_view'); } catch (e) { }
     var mc = memCfg();
-    // 后台「权益文案」按标题对齐到权益详情：{d 通用, dv VIP 档, ds SVIP 档}
-    // 「快速查奖」那条按额度自动生成，不收后台手填文本
-    var MCFG = {};
-    (mc.rights || []).forEach(function (r) {
-      if (!r || !r.t) return;
-      if (/快速查奖/.test(r.t)) return;
-      MCFG[r.t] = { d: r.d || '', dv: r.dv || '', ds: r.ds || '' };
-    });
     var vip = vipActive();
     var pk = vipPlanSel(), pl = mc.plan[pk];
     var until = '';
@@ -16720,18 +16987,17 @@ window.SET_DOC = function () {
           '<i class="mpt-ck">✓</i>' +
           '</button>';
       }).join('') + '</div>';
-
     // 用户条：已按需求移除（v900 去会员中心中间那张含用户名的卡片）
     var acc = (window.ACC_INFO ? window.ACC_INFO() : null);
     var gi2 = (window.GROW_INFO ? window.GROW_INFO() : null) || {};
     var tier = Number(gi2.vip || 0) || (vip ? 1 : 0);
     // 权益宫格（随档位切换）+ 权益详情
     h += memberGrid(pk, mc, tier);
-    h += memberDetail(pk, MCFG);
-
+    h += memberDetail(pk);
     // 开通卡（当前档位的价签与开通按钮；档位切换在页面顶部）
     h += '<div class="card" style="padding:16px">' +
-      '<div class="card-h"><h3>' + pl.name + '</h3><span class="sub">' + pl.unit + ' · ¥' + pl.price + '</span></div>' +
+      '<div class="card-h"><h3>' + pl.name + '</h3><span class="sub">' + pl.unit + ' · ' +
+      (vip ? '会员生效中' : (pl.status === 'live' ? '已上线' : '支付未上线 · 卡密开通')) + '</span></div>' +
       (function () {
         // 成长等级卡密折扣：Lv4 95 折 / Lv5 9 折 / Lv6 85 折，按当前档位现价折算
         var gi = (window.GROW_INFO ? window.GROW_INFO() : null);
@@ -16739,20 +17005,18 @@ window.SET_DOC = function () {
         var p0 = Number(pl.price || 0);
         function mny(v) { v = Math.round(Number(v) * 100) / 100; return (v % 1 ? v.toFixed(2).replace(/0$/, '') : String(v)); }
         if (!(dc > 0)) {
-          return '<div class="payline" style="margin-top:12px"><div><span class="paycur">¥</span><b>' + pl.price + '</b>' +
-            '<s>' + pl.unit + ' · 立省 ' + pl.save + ' 元</s></div>' +
-            '<span class="chip ' + (vip || pl.status === 'live' ? 'on' : '') + '">' + (vip ? '会员生效中' : (pl.status === 'live' ? '已上线' : '未上线')) + '</span></div>';
+          return '';   // v1512：价签只在顶部档位卡与底部开通条出现，开通卡不再重复报价
         }
         var pay0 = mny(p0 * (100 - dc) / 100);
         return '<div class="payline" style="margin-top:12px"><div><span class="paycur">¥</span><b>' + pay0 + '</b>' +
           '<s>原价 ' + mny(p0) + ' · Lv' + gi.lvl + ' ' + gi.lvlName + ' 享 ' + (100 - dc) + ' 折，省 ' + mny(p0 - p0 * (100 - dc) / 100) + ' 元</s></div>' +
           '<span class="chip on">Lv' + gi.lvl + ' 折扣</span></div>' +
-          '<div class="hint" style="line-height:1.75;margin-top:8px;font-size:calc(10px * var(--fss))">等级折扣按当前档位现价计算；在线支付上线后按这个价下单，卡密兑换本身不涉及金额。</div>';
+          '<div class="hint" style="line-height:1.75;margin-top:8px;font-size:calc(10px * var(--fss))">' + uiEsc(uiLabel('memberPriceHint', '等级折扣按当前档位现价计算；在线支付上线后按这个价下单，卡密兑换本身不涉及金额。')) + '</div>';
       }()) +
       '<div class="hint" style="line-height:1.85;margin-top:10px">' +
       (pl.status === 'live'
-        ? '开通后解锁全部权益，支付跳转已配置。'
-        : '在线支付还没上线：点击不会扣款，也不会有任何下单动作。有卡密直接在下方「卡密兑换」开通；会员工具已按会员身份校验，其他功能不受影响。') +
+        ? uiEsc(uiLabel('memberPayLive', '开通后解锁全部权益，支付跳转已配置。'))
+        : uiEsc(uiLabel('memberPayOffline', '在线支付还没上线：点击不会扣款，也不会有任何下单动作。有卡密直接在下方「卡密兑换」开通；会员工具已按会员身份校验，其他功能不受影响。'))) +
       '</div>' +
       '<div class="agbox">' +
       '<div class="agck' + (state.agSvc ? ' on' : '') + '" onclick="AG_TOG(\'svc\')"><i></i><span>我已阅读并同意<em onclick="event.stopPropagation();AG_OPEN(\'service\')">《会员服务协议》</em>（含“不构成投注建议、不保证中奖”）</span></div>' +
@@ -16761,15 +17025,44 @@ window.SET_DOC = function () {
         : '<div class="agtip">本档为一次性付费，开通后不自动扣款。自动续费档上线后，会单独要求勾选<em onclick="AG_OPEN(\'renew\')">《自动续费协议》</em>。</div>') +
       '</div>' +
       '<button class="btn primary mopen-b" style="width:100%;margin-top:10px" onclick="' + (vip ? 'VIP_FOCUS_CARD()' : 'PAY()') + '">' + (vip ? '用卡密续期' : mc.btn) + '</button>' +
-      (vip || pl.status === 'live' ? '' : '<button class="btn demo" style="width:100%;margin-top:8px" onclick="VIP_DEMO_ON(' + pl.days + ')">本机演示开通（不扣费）</button>' +
+      (vip || pl.status === 'live' ? '' : '<button class="btn demo" style="width:100%;margin-top:8px" onclick="VIP_DEMO_ON(' + pl.days + ')">' + uiEsc(uiLabel('memberDemo', '本机演示开通（不扣费）')) + '</button>' +
         '<div class="hint" style="margin-top:6px;text-align:center;font-size:calc(10px * var(--fss));line-height:1.7">' +
-        '演示用：只在本机写入 ' + pl.days + ' 天会员有效期，用来试付费发帖等会员功能；不跳支付、不扣任何费用。</div>') +
-      '<div class="hint" style="margin-top:8px;text-align:center;font-size:calc(10px * var(--fss))">支付接口：' + (pl.payUrl || '待配置 payUrl') + '</div>' +
+        uiEsc(uiTpl('memberDemoNote', '演示用：只在本机写入 {days} 天会员有效期，用来试付费发帖等会员功能；不跳支付、不扣任何费用。', { days: pl.days })) + '</div>') +
+      '<div class="hint" style="margin-top:8px;text-align:center;font-size:calc(10px * var(--fss))">' + uiEsc(uiLabel('memberPayHint', '支付接口：')) + ' ' + (pl.payUrl || '待配置 payUrl') + '</div>' +
       '</div>';
-
+    // 自助购卡（v1620）：登录后下单，演示环境可模拟支付；正式环境走 payUrl + 回调
+    h += '<div class="card shopcard" id="shopCard" style="padding:16px">' +
+      '<div class="card-h"><h3>' + uiEsc(uiLabel('memberShop', '自助购卡')) + '</h3><span class="sub">' + uiEsc(uiLabel('memberShopSub', '支付成功 · 自动发卡')) + '</span></div>' +
+      '<div class="hint" style="line-height:1.8;margin-bottom:10px">' +
+        (mc.status === 'demo'
+          ? uiEsc(uiLabel('memberShopDemoNote', '当前是演示环境：点购买会走模拟支付，不扣任何费用，支付成功后自动开卡并生成卡密回执。'))
+          : uiEsc(uiLabel('memberShopLiveNote', '选择档位后跳转支付，支付成功会自动发卡；卡密同时出现在下方「卡密兑换」上方。'))) +
+      '</div>' +
+      '<div class="shop-plans">' +
+      ['vip', 'svip'].map(function (k) {
+        var p = mc.plan[k];
+        return '<div class="shop-plan" data-k="' + k + '">' +
+          '<div class="shop-plan-l"><b>' + p.name + '</b><span data-role="days">' + p.days + ' 天 · ' + p.unit + '</span></div>' +
+          '<div class="shop-plan-r"><b data-role="price">¥' + p.price + '</b>' + (p.orig ? '<s>¥' + p.orig + '</s>' : '') +
+          '<button class="btn primary" data-role="buy" style="height:34px;padding:0 14px" onclick="SHOP_BUY(\'' + k + '\')">' +
+          (mc.status === 'demo' ? '演示购买' : '购买') + '</button></div></div>';
+      }).join('') +
+      '</div>' +
+      '<div class="hint" id="shopMsg" style="margin-top:4px;line-height:1.7;min-height:14px"></div>' +
+      '<div class="shop-last" id="shopLast">' + (function () {
+        try {
+          var o = JSON.parse(localStorage.getItem('ssq_shop_last') || 'null');
+          if (!o || !o.code) return '';
+          return '<b>最近订单 ' + String(o.no || '') + '</b>' +
+            '<span>卡密 <em class="mono">' + String(o.code) + '</em></span>' +
+            '<span>有效期至 ' + String(o.until || '—') + '</span>' +
+            '<button class="btn gray" style="height:28px;padding:0 10px" onclick="SHOP_COPY(\'' + String(o.code) + '\')">复制卡密</button>';
+        } catch (e) { return ''; }
+      }()) + '</div>' +
+      '</div>';
     // 卡密兑换（v610）
     h += '<div class="card" style="padding:16px">' +
-      '<div class="card-h"><h3>卡密兑换</h3><span class="sub">不用注册 · 立即生效</span></div>' +
+      '<div class="card-h"><h3>' + uiEsc(uiLabel('memberRedeem', '卡密兑换')) + '</h3><span class="sub">' + uiEsc(uiLabel('memberRedeemSub', '登录后兑换 · 会员跟账号走')) + '</span></div>' +
       '<div class="hint" style="line-height:1.8;margin-bottom:10px">拿到卡密填在下面，点兑换就开通；已经是会员的会在原到期日上继续累加。</div>' +
       '<div style="display:flex;gap:8px;align-items:center">' +
         '<input id="vipCardIn" type="text" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" ' +
@@ -16778,7 +17071,6 @@ window.SET_DOC = function () {
       '</div>' +
       '<div class="hint" id="vipCardMsg" style="margin-top:8px;line-height:1.7;min-height:14px">' + (window.VIP_CARD_MSG || '') + '</div>' +
       '</div>';
-
     h += '<div class="card" style="border-style:dashed"><div class="hint" style="line-height:1.85">' +
       '接支付前要注意：购彩类应用的付费会员容易被认定为「变相荐号收费」，上架商店前先确认资质与当地规则；' +
       '本应用只做数据与历史统计，不含投注、代购、兑奖。' +
@@ -16791,9 +17083,10 @@ window.SET_DOC = function () {
       '<i>立省 ' + pl.save + ' 元</i></div>' +
       '<button class="mpay-b" onclick="' + (vip ? 'VIP_FOCUS_CARD()' : 'PAY()') + '">' +
       (vip ? '续期 / 换卡密' : (mc.btn || '立即开通')) + '<span>›</span></button></div>';
+    // 价格/天数以服务端 /api/shop/plans 为准（后台改价后前台不用等配置缓存）
+    setTimeout(function () { try { window.SHOP_PLANS && window.SHOP_PLANS(); } catch (e) { } }, 0);
     return '<div class="memp">' + h + '</div>';
   }
-
   // 演示开通改为服务端落库：本地写日期会被心跳纠正，必须由服务端授权
   window.VIP_PLAN = function (k) {
     if (k !== 'vip' && k !== 'svip') return;
@@ -16826,7 +17119,6 @@ window.SET_DOC = function () {
       })
       .catch(function () { toast('网络不通，稍后再试'); });
   };
-
   window.REDEEM_CARD = function () {
     var el = document.getElementById('vipCardIn');
     var msg = document.getElementById('vipCardMsg');
@@ -16897,13 +17189,134 @@ window.SET_DOC = function () {
     }
     if (memCfg().autoRenew && !state.agRen) { toast('自动续费要单独勾选《自动续费协议》'); return; }
     agReport('service');
-    if (!pl.payUrl) { toast('在线支付还没上线，有卡密可在下方「卡密兑换」直接开通'); return; }
+    if (!pl.payUrl) {
+      if (window.SHOP_BUY) { window.SHOP_BUY(vipPlanSel()); return; }
+      toast('在线支付还没上线，有卡密可在下方「卡密兑换」直接开通'); return;
+    }
     window.open(pl.payUrl, '_blank');
   };
-
+  function shopMsg(t) {
+    var el = document.getElementById('shopMsg');
+    if (el) el.textContent = t || '';
+  }
+  function shopDone(o) {
+    try {
+      localStorage.setItem('ssq_shop_last', JSON.stringify({ no: o.id, code: o.code, until: o.until, at: o.payAt || o.at }));
+      localStorage.setItem('tbVipUntil', o.until || '');
+    } catch (e) { }
+    shopMsg('支付成功，会员有效期至 ' + (o.until || '—') + '。卡密 ' + (o.code || '') + ' 已自动核销。');
+    try { window.EV && window.EV('shop_pay_ok'); } catch (e) { }
+    try { window.PNOTE && window.PNOTE('ok', '购卡成功', '会员有效期至 ' + (o.until || '—'), '看我的', 'mine'); } catch (e) { }
+    toast('购卡成功 · 有效期至 ' + (o.until || '—'));
+    setTimeout(function () { try { render(); } catch (e) { } }, 700);
+  }
+  window.SHOP_BUY = function (k) {
+    var mc = memCfg();
+    var p = mc.plan && mc.plan[k];
+    if (!p) { toast('产品不存在'); return; }
+    if (!state.agSvc) {
+      toast('先勾选同意《会员服务协议》');
+      var ab = document.querySelector('.agbox');
+      if (ab) { try { ab.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { } }
+      return;
+    }
+    var acc = (window.ACC_INFO ? window.ACC_INFO() : null);
+    if (!acc || !acc.token) {
+      toast('先登录账号再购卡，会员跟账号走');
+      if (window.ACC_OPEN) window.ACC_OPEN();
+      return;
+    }
+    agReport('service');
+    shopMsg('正在创建订单…');
+    fetch('api/shop/order', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: k, uid: acc.uid, token: acc.token, channel: 'wechat' })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok) {
+        shopMsg((d && d.error) || '下单失败');
+        toast((d && d.error) || '下单失败');
+        return;
+      }
+      var o = (d.info && d.info.order) || {};
+      if (d.info && d.info.demo) {
+        if (!confirm('演示支付：' + o.productT + '，金额 ¥' + Number(o.amount || 0).toFixed(2) + '，不扣款。继续？')) {
+          shopMsg('已保留待支付订单 ' + (o.id || ''));
+          return;
+        }
+        shopMsg('正在模拟支付…');
+        return fetch('api/shop/pay', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ no: o.id, uid: acc.uid, token: acc.token })
+        }).then(function (r) { return r.json(); }).then(function (x) {
+          if (!x || !x.ok) {
+            shopMsg((x && x.error) || '支付失败');
+            toast((x && x.error) || '支付失败');
+            return;
+          }
+          shopDone(x.order || {});
+        });
+      }
+      if (d.info && d.info.payUrl) {
+        shopMsg('订单 ' + (o.id || '') + ' 已创建，正在打开支付…');
+        window.open(d.info.payUrl, '_blank');
+        return;
+      }
+      shopMsg('支付通道未配置，订单已保留 ' + (o.id || ''));
+      toast('支付通道未配置');
+    }).catch(function () {
+      shopMsg('网络不通，订单未提交');
+      toast('网络不通，订单未提交');
+    });
+  };
+  window.SHOP_COPY = function (code) {
+    if (!code) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(function () { toast('卡密已复制'); }, function () { toast(code); });
+      } else { toast(code); }
+    } catch (e) { toast(code); }
+  };
+  // 自助购卡价签以服务端为准：配置 JSON 还没到、或后台刚改价时，这里再对齐一次
+  window.SHOP_PLANS = function () {
+    return fetch('api/shop/plans', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok || !d.plans) return;
+      ['vip', 'svip'].forEach(function (k) {
+        var p = d.plans[k];
+        if (!p) return;
+        var box = document.querySelector('.shop-plan[data-k="' + k + '"]');
+        if (!box) return;
+        var pr = box.querySelector('[data-role="price"]');
+        var ds = box.querySelector('[data-role="days"]');
+        var bt = box.querySelector('[data-role="buy"]');
+        if (pr) pr.textContent = '¥' + (p.price || p.amount || 0);
+        if (ds) ds.textContent = (p.days || 0) + ' 天 · ' + (p.unit || '');
+        if (bt) bt.textContent = (p.status === 'demo' ? '演示购买' : '购买');
+      });
+    }).catch(function () { /* 拿不到服务端价签就保留配置里的价签 */ });
+  };
   window.FOLLOW = function (i) { state.followIdx = i; render(); };
-  window.WPOOL = function (n) { state.wheelN = n; state.wheelRes = null; render(); };
-
+  window.WPOOL = function (n) { state.wheelN = n; state.wheelRes = null; state.wheelExp = false; render(); };
+  window.WEXP = function () { state.wheelExp = !state.wheelExp; render(); };
+  window.WCPG = function (i) {
+    var r = state.wheelRes, c = r && r.notes[i];
+    if (!c) return;
+    var txt = '第' + (i + 1) + '注 ' + c.map(pad).join(' ');
+    var done = function () { toast('已复制第' + (i + 1) + '注'); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(done, function () { shCopyOld(txt, done); }); }
+      else shCopyOld(txt, done);
+    } catch (e) { shCopyOld(txt, done); }
+  };
+  window.WCOPY = function () {
+    var r = state.wheelRes;
+    if (!r) return;
+    var txt = r.notes.map(function (c, i) { return '第' + (i + 1) + '注 ' + c.map(pad).join(' '); }).join('\n');
+    var done = function () { toast('已复制 ' + r.notes.length + ' 注'); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(done, function () { shCopyOld(txt, done); }); }
+      else shCopyOld(txt, done);
+    } catch (e) { shCopyOld(txt, done); }
+  };
   // 下拉刷新（移动端手势）
   function initPull() {
     if (window.__pullBound) return;
@@ -16923,31 +17336,40 @@ window.SET_DOC = function () {
     // 资讯阅读层 #nxpRead 是 fixed 覆盖层、navKey 不变，但它的 .nxpr-bd 自己要滚动，
     // 也必须排除，否则读文章时从顶部下拉会把刷新胶囊拽出来。
     function pullHere() {
-      if (navKey() !== 'home|||0|') return false;
+      if (navKey().indexOf('home|||0|') !== 0) return false;
       var rd = document.getElementById('nxpRead');
       if (rd && rd.classList.contains('on')) return false;
       return true;
     }
     function topY() { return window.scrollY || document.documentElement.scrollTop || 0; }
-    function place(d) {
+    // v1182：松手回弹。原来 place(0) 是硬切回原位，观感像「啪一下弹没了」。
+    // spring=true 时挂一段带回弹的 transform 过渡；拖拽过程中一律不带过渡，保证跟手。
+    var SPRING = 'transform .38s cubic-bezier(.22,1.35,.36,1),opacity .26s ease';
+    var SPRING_V = 'transform .38s cubic-bezier(.22,1.35,.36,1)';
+    function place(d, spring) {
       var v = Math.min(d, 58);
+      box.style.transition = spring ? SPRING : '';
       box.style.transform = 'translateY(' + (v - 52) + 'px)';
       box.style.opacity = d > 5 ? Math.min(1, (d - 5) / 32) : 0;
       var vw = document.getElementById('view');
       // v1055：归零时清空而不是写 translateY(0px)。
       // 只要 #view 上挂了 transform，整页就会被托成一张常驻合成层（v1039 踩过这个坑：
       // 层里每秒都在变，反而每页都一卡一卡）。原来每次下拉松手都会留下 translateY(0px)。
-      if (vw) vw.style.transform = v > 0.5 ? 'translateY(' + Math.round(v * 0.8) + 'px)' : '';
+      if (vw) {
+        vw.style.transition = spring ? SPRING_V : '';
+        vw.style.transform = v > 0.5 ? 'translateY(' + Math.round(v * 0.8) + 'px)' : '';
+      }
     }
     window.addEventListener('touchstart', function (e) {
       if (busy || e.touches.length > 1) { drag = false; return; }
       if (!pullHere()) { drag = false; place(0); return; }
       if (topY() > 1) { drag = false; return; }
       sy = e.touches[0].clientY; sx = e.touches[0].clientX; dy = 0; drag = true;
+      place(0);   // v1182：起手先把上一次回弹的过渡清掉，保证这一轮跟手
     }, { passive: true });
     window.addEventListener('touchmove', function (e) {
       if (!drag) return;
-      if (navKey() !== 'home|||0|') { drag = false; place(0); return; }   // 拖动中切页就收手
+      if (navKey().indexOf('home|||0|') !== 0) { drag = false; place(0); return; }   // 拖动中切页就收手
       var t = e.touches[0], d = t.clientY - sy, ax = Math.abs(t.clientX - sx);
       if (d <= 0 || topY() > 1) { drag = false; place(0); return; }
       if (ax > d * 1.2) { drag = false; place(0); return; }   // 横向手势交给开奖横滑
@@ -16960,20 +17382,38 @@ window.SET_DOC = function () {
       if (!drag) return;
       drag = false;
       if (dy >= TH) {
-        busy = true; box.classList.add('busy'); place(58); tx.textContent = '正在刷新…';
+        busy = true; box.classList.add('busy'); place(58, true); tx.textContent = '正在刷新…';
         setTimeout(function () {
           refreshData().then(function (ok) {
-            busy = false; box.classList.remove('busy'); place(0);
+            busy = false; box.classList.remove('busy'); place(0, true);
             tx.textContent = ok ? '刷新完成' : '没刷上，再试';
           });
         }, 420);
-      } else { place(0); }
+      } else { place(0, true); }
       dy = 0;
     }
     window.addEventListener('touchend', end, { passive: true });
     window.addEventListener('touchcancel', end, { passive: true });
   }
-
+  // v1518：页面顶部往下拽时不再把整页拉出白块。
+  // 只在 scrollY≈0 且手势明确向下时 preventDefault；向上滑、正常滚动完全不受影响。
+  // 首页的下拉刷新仍由上面的 initPull 负责，这一层只兜住二级页/浏览器原生回弹。
+  function initNoTopBounce() {
+    if (window.__noTopBounceBound) return;
+    window.__noTopBounceBound = 1;
+    var sy = 0, sx = 0, on = false;
+    window.addEventListener('touchstart', function (e) {
+      if (e.touches.length > 1) { on = false; return; }
+      sy = e.touches[0].clientY; sx = e.touches[0].clientX; on = true;
+    }, { passive: true });
+    window.addEventListener('touchmove', function (e) {
+      if (!on || e.touches.length !== 1) return;
+      if ((window.scrollY || document.documentElement.scrollTop || 0) > 1) { on = false; return; }
+      var t = e.touches[0], dy = t.clientY - sy, dx = Math.abs(t.clientX - sx);
+      if (dy > 0 && dx < dy * 1.2 && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    window.addEventListener('touchend', function () { on = false; }, { passive: true });
+  }
   // v1145：下拉回弹遮罩（样式在 style.css 的 body::after）。
   // 顶部往下拽时整页会让下去一格，露出 body::before 的浅蓝渐变，像一条渐变蓝条。
   // 手指在顶部起手往下走就给 <html> 打 ptr-down，白色遮罩淡入；松手/回滚立刻撤掉。
@@ -16999,17 +17439,16 @@ window.SET_DOC = function () {
     window.addEventListener('touchcancel', endSoon, { passive: true });
     window.addEventListener('scroll', function () { if ((window.scrollY || 0) > 1) hide(); }, { passive: true });
   })();
-
   // ---------- 页面来源栈：左滑/返回键回到「从哪个页面点进来的」那一页 ----------
   var NAV = [], POPPING = false, LASTKEY = '', LASTSNAP = null;
   // v970：同步记录我们压进浏览器的那些 key，滑动返回要提前知道「上一页是谁」
   var HISTSTACK = [];
-
   function routeSnap() {
     return {
       tab: state.tab, tool: state.tool, detail: state.detail, ddNav: !!state.ddNav,
       trendMode: state.trendMode, chart: state.chart, digitKind: state.digitKind,
       ddTab: state.ddTab, ddMore: state.ddMore, hl: state.hl,
+      toolTab: state.toolTab,
       shakeList: state.shakeList, comm: state.comm,
       sy: window.scrollY || window.pageYOffset || 0
     };
@@ -17022,6 +17461,7 @@ window.SET_DOC = function () {
     state.tab = s.tab; state.tool = s.tool; state.detail = s.detail; state.ddNav = !!s.ddNav;
     state.trendMode = s.trendMode; state.chart = s.chart; state.digitKind = s.digitKind;
     state.ddTab = s.ddTab; state.ddMore = s.ddMore; state.hl = s.hl;
+    if (s.toolTab) state.toolTab = s.toolTab;   // v1505：补记来源页签，返回键才不会把「工具箱」写成「走势图」
     state.shakeList = !!s.shakeList;
     state.comm = !!s.comm;
   }
@@ -17034,7 +17474,6 @@ window.SET_DOC = function () {
     }
     LASTKEY = key; LASTSNAP = snap;
   }
-
   window.BACK = function () {
     // 当前这层是我们 push 出来的，直接让浏览器退一格（popstate 负责恢复状态）
     try {
@@ -17057,7 +17496,6 @@ window.SET_DOC = function () {
     POPPING = false;
     return false;
   };
-
   // ---------- 浏览器/系统返回键：一级页切换、二级页进出的每一跳都压一条历史 ----------
   // 独立 App（套壳 / PWA 独立窗口）里安卓返回键就是 history.back()，所以这里压全了它才退得回来
   var HISTKEY = '';
@@ -17094,6 +17532,20 @@ window.SET_DOC = function () {
   // 滑返时要把「上一页」原样铺出来，主流做法是真页跟随而不是占位骨架。
   // 每次渲染稳定 220ms 后，把当前页整块 DOM + 滚动位置存一份；栈里最多留 6 页。
   var SNAPS = {}, SNAP_ORDER = [], snapTimer = null, PENDING_SY = null, PENDING_KEY = '';
+  // v1181：返回要落回「离开那一刻」的位置。页面快照里的 sy 是渲染后 220ms 记的，
+  // 用户之后再往下滚，快照不会更新（开奖页滚到 760 再进详情，返回就落回 0）——
+  // 这里按页面 key 实时记一份最近滚动值，返回时取两者较大的那个。
+  var SCROLLY = {};
+  window.addEventListener('scroll', function () {
+    try { SCROLLY[navKey()] = Math.round(window.scrollY || window.pageYOffset || 0); } catch (eSCl) { }
+  }, { passive: true });
+  function backSY(k) {
+    var a = (SNAPS[k] && SNAPS[k].sy) || 0, b = SCROLLY[k];
+    if (typeof b === 'number' && b > a) return b;
+    return a;
+  }
+  // v1181：返回落位口径 —— 滑返和点页头「‹ 返回」都保留上一页原来的滚动位置
+  // （与 iOS/Android/浏览器的系统返回一致）；不再有「回顶」这条分支。
   // v996：滚动位置只由我们自己管。浏览器/WebView 的自动滚动恢复会在 popstate 之后
   // 再插一手，和 render() 里的恢复打架，表现就是「返回首页后位置不对、像又滚了一段」。
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) { }
@@ -17166,7 +17618,6 @@ window.SET_DOC = function () {
       } catch (e) { }
     }, 220);
   }
-
   // v996：快照里的滚动位置必须跟着滚动实时更新。原来只在「渲染完 220ms」记一次，
   // 用户在页面里滚过之后就不更新了 —— 返回时套用的还是那个过期值，
   // 表现就是「左滑回首页，首页像又往下走（或往上跳）了一段」。
@@ -17197,7 +17648,6 @@ window.SET_DOC = function () {
       watchScrollForSnap.t = setTimeout(refresh, 320);
     });
   })();
-
   function syncHist() {
     // v1405：走势图页签不占历史（见 navKey(noSub) 注释）
     var k = navKey(state.tool === 'trend');
@@ -17219,7 +17669,7 @@ window.SET_DOC = function () {
       // v1171：阅读层自己压过一条历史时（NXPH=true），这一退退掉的就是它自己那条，
       // 脚下的条目本来就是列表页 —— 再 push 一条同 key 的会留下「重复项」：
       // 之后滑返回先退到重复项上，渲染的还是同一页，看起来就是「滑一下没动」，
-      // 要多滑一两次才真的退回上一级（经验技巧 / 情报资讯 / 中奖新闻都会中）。
+      // 要多滑一两次才真的退回上一级（经验技巧 / 资讯动态 / 中奖新闻都会中）。
       // 只有阅读层没占历史（NXPH=false）时，刚才退掉的才是列表页那条，得补回来。
       if (window.NXPH) {
         window.NXPH = false;
@@ -17249,13 +17699,33 @@ window.SET_DOC = function () {
     var _hi = HISTSTACK.lastIndexOf(k);
     if (_hi >= 0) HISTSTACK.length = _hi + 1;
     else HISTSTACK = [k];
+    // v1180：返回时来源栈也要退一格。原来只在「没有历史可退」那条分支里 pop，
+    // 正常返回时 NAV 一直停在「刚离开的那一页」——页头返回文字于是写成
+    // 「‹ 走势图」（从走势图详情返回目录），底栏高亮跟着它亮错。
+    var _leaving = LASTKEY;
     navRestore(k);
+    // 栈顶若是「正要回到的这一页」，说明它现在已经成了当前页，得从来路栈里退掉一格。
+    // v1181：原来拿 routeKey(栈顶) 去比 history 里的 k —— 两个 key 根本不是同一套格式
+    // （routeKey 是 tab|tool|detail|chart|digitKind|trendMode|shake，
+    //   history 里是 navKey 的 tab|tool|detail|comm|cmTopic|toolTab|sub），
+    // 永远比不上，于是点页头返回后页头还写着「‹ 走势图」、底栏还亮首页。
+    // 改成直接比对栈顶那张快照的页面身份字段。
+    try {
+      for (var _nx = 0; _nx < 3 && NAV.length; _nx++) {
+        var _ns = NAV[NAV.length - 1] || {};
+        var _sameP = (_ns.tab || '') === (state.tab || '') &&
+          (_ns.tool || '') === (state.tool || '') &&
+          (_ns.detail || '') === (state.detail || '') &&
+          (_ns.chart || '') === (state.chart || '') &&
+          (_ns.trendMode || '') === (state.trendMode || '');
+        if (_sameP) NAV.pop(); else break;
+      }
+    } catch (eNP) { }
     render();
     POPPING = false;
     // v985：新页已经渲染完，滑返的幽灵层可以开始滑走了
     try { window.__popDone = Date.now(); } catch (e1) {}
   });
-
   // ---------- 横向滑动返回（v970：跟手位移 + 上一页目标预览 + 提交/回弹两段式） ----------
   // 目标页：先问浏览器历史（我们压进去的那条），再问内部来源栈 NAV，最后按二级页归位；
   // 每次起手都把「要回哪一页」算出来贴在预览层上，用户拖到一半就知道会回到哪。
@@ -17277,7 +17747,6 @@ window.SET_DOC = function () {
     if (tab === 'tools') return state.toolTab === 'tool' ? '工具箱' : '走势图';
     return swTabName(tab);
   }
-
   // v987：判断这一层是不是「自带左缘回退手势的 iOS 浏览器 / iOS 壳」。
   // v1149：iOS 壳（WKWebView + allowsBackForwardNavigationGestures）也算进去 —— 之前壳里
   // 认不出来（SW_SYS=0），系统手势退一层、我们再退一层，就成了「一次滑两级」。现在边缘
@@ -17306,6 +17775,10 @@ window.SET_DOC = function () {
     var x0 = 0, y0 = 0, dx = 0, lx = 0, lt = 0, vx = 0, phase = 'idle', keepTap = 0, phaseT = 0;
     var sy0 = 0;                      // v1021：按下时的滚动位置，判定成横滑后要把误滚的那一截还回去
     var tgt = null, pl = null, snapEl = null;
+    // v1503：走势图详情页专用 —— 不克隆整页幽灵，直接平移真实 #view。
+    // 这页有 4000+ 节点，预热幽灵光栅化一次实测 700ms，落在起手第一帧；
+    // 平移已经画好的真页只走合成，起手就能跟手。
+    var swDirect = false;
     var hsHold = null;                // v1016：起手点所在的横向滚动区（有就不抢它右滑）
     var edgeN = 36;                   // v1019：本次起手的热区宽度（一级页签贴边，二级页全屏）
     var swRoot = 0;                   // v1025：本次手势起手在一级页签层
@@ -17330,7 +17803,6 @@ window.SET_DOC = function () {
     // DOM 掉一颗子树，样式和布局都要跟着重算一遍，真机这一下就是 30~40ms。
     // 幽灵此刻已经滑出屏幕，晚 400ms 再删用户完全看不出；下一次拖动开始前会先清干净。
     var _ghostDead = null, _ghostKillT = 0;
-
     /* v1080：动效重做 —— 「真身搬运 + 预换页」。
        前面十几版都在同一件事上打补丁：拖动开始时克隆一棵整页 DOM 当幽灵。
        克隆本身不贵（本机基准：299 节点克隆+挂载+强制布局共 9ms），贵的是
@@ -17402,8 +17874,7 @@ window.SET_DOC = function () {
     var _shotGot = 0, _shotGotLog = 0, _shotNoBridge = 0;
     // v1095 诊断口子：让自检脚本能算出「此刻这张图的正确 key」，
     // 从而在没有 iOS 壳的 headless 里把截图那条路整条走一遍。
-    window.__swKey = function () { return navKey() + '@' + qSy(); };
-    // 闲时让壳拍一张。key 里带滚动位置：这张图是「那一屏」的拷贝，滚过就对不上了。
+        // 闲时让壳拍一张。key 里带滚动位置：这张图是「那一屏」的拷贝，滚过就对不上了。
     function shotWarmSoon() {
       if (!SW_SHOT_ON) return;
       var br = swShotBridge();
@@ -17533,7 +18004,6 @@ window.SET_DOC = function () {
     var livePageWrap = null, livePeSy = 0;
     var livePrevKey = '', livePrevSy = 0, livePrevFp = '';
     var liveFail = false;   // 本次手势里真身搬运失败过，别再每帧重试
-
     /* v1052：落位后「静止状态下闪一下」的收尾。
        幽灵和快照各是一个 position:fixed 的整屏层，它们从文档里消失的那一帧，
        浏览器必须把底下的整页重新画一遍 —— 真机上就是落位后约 0.4 秒那一下 50ms+
@@ -17582,7 +18052,6 @@ window.SET_DOC = function () {
     }
     window.__killQ = function () { return _pendingKill.length; };
     var EDGE = 36;                    // 左缘起手带（26→32→36：指腹按下去有 30px 宽，26 经常够不着）
-
     function vwEl() { return document.getElementById('view'); }
     function plateEl() {
       if (pl && pl.parentNode) return pl;
@@ -17817,7 +18286,6 @@ window.SET_DOC = function () {
       var _t0 = (window.performance && performance.now) ? performance.now() : 0;
       var sy = window.scrollY || window.pageYOffset || 0;
       var fpCur = _pgCur.fp;
-
       // ① 领载具。优先用寓时预建好的那块 .sw-ghost（它是为这一页、这个滚动位置克隆的，
       // 结构和光栅都已经在，只需把里面那堆克隆倒掉换成真身）。
       // 不用预热层时现建一个空载具，结构完全一致。
@@ -17884,7 +18352,6 @@ window.SET_DOC = function () {
         } catch (e3) { }
       }
       // 克隆要以手指按下时那一屏为准：-#view 的滚动位置已经在上面抵掉了
-
       // ② 当前页真身整棵搬出 #view，落到 display:none 的持有盒里。
       // v1084：不再搬进载具。载具里现在是「闲时已经画好的克隆」，真身进去就是让它重排重画；
       // 持有盒是 display:none，子树既不排版也不绘制，换父节点几乎不花钱；
@@ -17915,7 +18382,6 @@ window.SET_DOC = function () {
       }
       _pgCur = { dom: '', fp: '' };
       var _tc = (window.performance && performance.now) ? performance.now() : 0;
-
       // ③ 目标页真身搬进 #view。外面包一层用来做纵向补偿：拖动期 #view 的 scrollY
       // 还停在当前页的位置（拖动中途绝不能 scrollTo，会把手势断掉），
       // 差多少先用 translate 补掉，落位那一帧再「scrollTo + 撤 transform」一次性对齐。
@@ -17943,7 +18409,6 @@ window.SET_DOC = function () {
       var _td = (window.performance && performance.now) ? performance.now() : 0;
       livePageWrap = pw;
       _pgCur = { dom: tgt.key, fp: pe.fp };
-
       liveGhWrap = wrap; liveGhOuter = outer; liveVc = vc;
       livePrevKey = curKey; livePrevSy = sy; livePrevFp = fpCur;
       liveOn = true;
@@ -18157,7 +18622,6 @@ window.SET_DOC = function () {
         if (!soft) void livePageWrap.offsetHeight;
       } catch (eR) { }
     }
-
     function paint() {
       var v = vwEl();
       if (!v) return;
@@ -18180,6 +18644,21 @@ window.SET_DOC = function () {
         return;
       }
       if (!pl) return;
+      // v1503：走势图详情页的「直滑」—— 真页一动不动，上一页目录从左边盖进来。
+      // 只改一个 clip-path 的宽度，不克隆、不平移 4000+ 节点的 #view、不建幽灵层；
+      // 起手第一帧不再去光栅化整张走势表。
+      if (swDirect) {
+        var _dshow = Math.max(0, Math.min(W, dx));
+        try {
+          pl.classList.add('on');
+          if (snapEl) pl.classList.add('sw-real'); else pl.classList.remove('sw-real');
+          pl.style.opacity = '1';
+          pl.style.clipPath = 'inset(0 ' + Math.round(W - _dshow) + 'px 0 0)';
+          if (snapEl) snapEl.style.transform = 'translate3d(0,0,0)';
+        } catch (eDp) { }
+        swDiagDrag();
+        return;
+      }
       if (!dx) {
         v.style.transform = ''; pl.style.opacity = '0'; pl.style.transform = '';
         if (dragGh) dragGh.style.transform = 'translate3d(0,0,0)';
@@ -18202,7 +18681,7 @@ window.SET_DOC = function () {
       // 所以绝不能先藏 #view 再克隆，否则克隆出来的是隐形幽灵；
       // ② 真身不能离开文档，否则手势当场断掉（见 liveUp 顶部注释）。
       var carrier = null;
-      if (SW_LIVE && !liveOn && !liveFail) {
+      if (!swDirect && SW_LIVE && !liveOn && !liveFail) {
         try {
           // v1090：先试试「原生截图」—— 命中就只平移一张图，这条最便宜
           try { shotUp(); } catch (eS) {
@@ -18220,7 +18699,7 @@ window.SET_DOC = function () {
         }
       }
       if (liveOn) carrier = liveGhWrap;
-      if (!liveOn && !carrier) carrier = SW_GHOST_DRAG ? dragGhostUp() : null;
+      if (!liveOn && !carrier && !swDirect) carrier = SW_GHOST_DRAG ? dragGhostUp() : null;
       // 快照照旧挂着：拖动期要露出的那半屏由它提供（预热过、已光栅化，最便宜）
       if (snapEl && !snapEl.parentNode) {
         pl.classList.add('sw-real');
@@ -18307,12 +18786,40 @@ window.SET_DOC = function () {
         SW_HEALED = 1;
       } catch (e) { }
     }
+    // v1917：闲时态 —— 手势停下之后给 <html> 打 sw-idle，把两个整页克隆层
+    // （.sw-ghost-outer 当前页克隆 / .sw-back 上一页快照）按 CSS 压成 fixed + 不可见。
+    // 病根：这两个层平时靠父级 opacity:.01 藏身。桌面浏览器老实按 1% 画，
+    // 真机 WKWebView 的合成器会漏掉这层透明度，按原色整块画出来；更糟的是它一旦
+    // 被判成流内容，文档就被撑高一屏 —— 表现是同一屏里出现两套页面：
+    // 上段是页面末段（助选/趣味组合/说明），下段又从「‹ 首页 工具箱」重来。
+    // 只在真在拖/落位时（sw-idle 已摘掉）留在原层级，动效一点不受影响。
+    // 注意：这里绝不能改成常驻定时器 —— html 上加类会让整棵样式重新匹配，
+    // 走势页 4000+ 节点实测 212ms，只能一次手势一次。
+    var _idleT = 0;
+    function swIdleOff() {
+      if (_idleT) { clearTimeout(_idleT); _idleT = 0; }
+      try { document.documentElement.classList.remove('sw-idle'); } catch (e) { }
+    }
+    function swIdleSoon(ms) {
+      if (_idleT) clearTimeout(_idleT);
+      _idleT = setTimeout(function () {
+        _idleT = 0;
+        try { document.documentElement.classList.add('sw-idle'); } catch (e) { }
+      }, ms || 400);
+    }
+    swIdleSoon(900);            // 首屏进来先压住（预热幽灵随后才建，建好即继承这个状态）
     function begin() {
       swHeal();                                  // v1094：先清上一轮的残局，再从干净状态起跑
+      swIdleOff();                               // v1917：手势一开始就把克隆层放回原层级
       // v1185：滑返一开始就记下取景画面此刻的位置，之后每帧按位移把它一起抬走。
       // v1185b：同时把画面整块收掉（原生侧还有一份同帧生效的手势兜底）。
       if (typeof tkCamLive !== 'undefined' && tkCamLive) { tkCamSwipeHide(); }
-      document.documentElement.classList.add('sw-drag');
+      // v1504：走势图 / 图表详情是「直滑」——#view 原地不动，只把上一页目录从左边裁进来。
+      // 这条路径不需要 sw-drag 给 .view 加 position/z-index/阴影；而给 <html> 加一个类
+      // 会让浏览器把 4000+ 节点的走势表整棵重新匹配样式，实测首帧 212ms。
+      // 直滑不加这个根类，普通页仍照旧加。
+      swDirect = (state.tool === 'chart' || state.tool === 'trend');
+      if (!swDirect) document.documentElement.classList.add('sw-drag');
       liveFail = false;
       // v1062：从定轴这一刻就开始量帧，并把阶段标成「拖」。
       // 以前只有抬手才起算，拖动期那几十毫秒的掉帧从来没被记进去过，
@@ -18323,22 +18830,26 @@ window.SET_DOC = function () {
       var rdB = document.getElementById('nxpRead');
       if (rdB && rdB.classList.contains('on')) return;
       // v1005 临时：滑返前的正常宽度当基线，松手后一比对就知道是不是容器被改窄
+      // v1503：这两条宽度基线只给已关闭的滑返自检条用（SWDIAG_ON=false）。
+      // 以前这里读 #view / .app 的 offsetWidth —— 在走势图详情页上会当场强制
+      // 整棵 4000+ 节点重新布局，实测起手第一下直接卡 690ms。
+      // 自检不开时不需要真实测量，用视口宽顶上，别在手指刚动时排整页。
       if (!_viewW0) {
-        var vEl0 = document.getElementById('view'), apEl0 = document.querySelector('.app');
-        _viewW0 = vEl0 ? Math.round(vEl0.offsetWidth) : 0;
-        _appW0 = apEl0 ? Math.round(apEl0.offsetWidth) : 0;
+        _viewW0 = Math.round(window.innerWidth || 0);
+        _appW0 = _viewW0;
       }
       var p = plateEl();
       p.style.transition = 'none';
       p.classList.add('on');
       var t = document.getElementById('swBackT');
       if (t) t.textContent = (tgt && tgt.label) || '上一页';
+      // swDirect 已在开头判定（直滑不加根类，避免整棵走势表重算样式）。
       // 有上一页快照就铺真页（主流手感），没有才退回胶囊 + 骨架占位
       // v1016：按下时已经建好了就直接用，别再拆了重建一遍（重建=又卡一帧）
       if (!snapEl && tgt && tgt.key) {
         var _wt = (window.performance && performance.now) ? performance.now() : 0;
         snapEl = warmSnapTake(tgt.key, tgt.sy);
-        if (!snapEl) {
+        if (!snapEl && !(swDirect && (state.tool === 'chart' || state.tool === 'trend'))) {
           snapEl = buildSnap(tgt.key);
           if (snapEl) swLog('  快照 新建 ' + Math.round(performance.now() - _wt) + 'ms');
         }
@@ -18350,6 +18861,34 @@ window.SET_DOC = function () {
         p.classList.add('sw-real');
         snapEl.style.transform = 'translate3d(' + (-(W / 3)) + 'px,0,0)';
         if (!snapEl.parentNode) p.appendChild(snapEl);
+      }
+      if (swDirect) {
+        try {
+          p.style.transition = 'none';
+          p.style.opacity = '1';
+          p.style.clipPath = 'inset(0 100% 0 0)';
+          p.style.zIndex = '35';
+          p.classList.add('on');
+          p.classList.add('sw-real');
+          if (snapEl) {
+            // 只铺一屏的目录真页：整页克隆光栅化太贵，裁到视口高度后只画第一屏。
+            snapEl.style.display = '';
+            snapEl.style.height = '100vh';
+            snapEl.style.overflow = 'hidden';
+            snapEl.style.contain = 'paint';
+            snapEl.style.transform = 'translate3d(0,0,0)';
+            var _sin = snapEl.querySelector('.sw-snap-in');
+            if (_sin) {
+              _sin.style.height = '100vh';
+              _sin.style.overflow = 'hidden';
+              _sin.style.contain = 'paint';
+            }
+          } else {
+            p.classList.remove('sw-real');
+          }
+        } catch (eD0) { }
+      } else {
+        try { p.style.clipPath = ''; p.style.zIndex = ''; } catch (eD0b) { }
       }
     }
     // v1003【临时诊断】滑返时若视口被撑宽 / 页面被缩放，弹一条自检条，用真机数据定位
@@ -18549,6 +19088,7 @@ window.SET_DOC = function () {
     }
     function settle() {
       document.documentElement.classList.remove('sw-drag');
+      swIdleSoon(400);            // v1917：这一轮结束了，稍后把克隆层压回闲时态
       // v1047：走到这里说明这一轮已经结束。拖动期的幽灵如果还在（弹回、
       // 或者手势被中途否掉），在这里统一撤掉并把 #view 的 visibility 还回来。
       // 落位路径上 close() 已经撤过一次，这里是兜底，重复调用无副作用。
@@ -18624,7 +19164,6 @@ window.SET_DOC = function () {
         } catch (e9) { }
       }, 900);
     }
-
     // v1056：落位后 1.8s 的「布局变化哨兵」（临时诊断，只读不改）。
     // 用户报「返回首页后首页会向下弹一下」。headless 用 screencast 抓落位后 3.5s
     // 逐帧做纵向相位搜索，dy 全程 0（残差 0.03~0.07，画面完全静止），说明这个
@@ -18902,7 +19441,15 @@ window.SET_DOC = function () {
       // v1091：快照预热这一条撤掉。v1082 实测「快照 新建 1~2ms」，
       // 闲时再克隆一整页去预热，等于白花一帧 40ms（真机日志里 settle 那几帧就是它）。
       // begin() 里 warmSnapTake 拿不到就直接 buildSnap，成本本来就只有 1~2ms。
+      // v1502：又挂回来 —— 用户要求「上一页预览」提前建好，滑返第一帧不再现建。
+      // 排期 800ms（落地一会儿后再付这笔克隆），建的是 peek() 指的上一页；
+      // key 变了才重建，同一张有效就先留着（预热本来就是为了它被领走）。
+      // v1504：800 → 250ms。800ms 时用户往往已经从左缘起手了，预热永远赶不上，
+      // begin() 只能现克隆 331 节点并挂进预览板，首帧实测 385ms。
+      // 250ms 仍在 render 之后、幽灵预热（420ms）之前，两笔错开；如果用户已经开始拖，
+      // warmSnapBuild 里的 phase !== 'idle' 会直接跳过，不抢手势那一帧。
       clearTimeout(warmSnapT);
+      warmSnapT = setTimeout(function () { try { warmSnapBuild(); } catch (e6) { } }, 250);
     };
     function warmSnapDrop() {
       clearTimeout(warmSnapT);
@@ -18923,6 +19470,10 @@ window.SET_DOC = function () {
     // 拖动第一帧只改 opacity 与 transform，不再有挂载/搬迁的账。
     function warmSnapBuild() {
       if (!SW_GHOST_DRAG || SW_WARM_GHOST === false) return;
+      // 走势/图表详情页的上一页是 50 张图的目录，快照 4000+ 节点。
+      // 在这两页预建快照，会把克隆+整棵光栅化压在用户下滑的那几帧上；
+      // 改为不预建，起手时也不现建（见 begin），用预览板的轻量骨架兜底。
+      if (state.tool === 'trend' || state.tool === 'chart') return;
       if (phase !== 'idle' || dragGh || dragGhOuter || snapEl || liveOn) return;
       // v1086：原来这里用 peek()（「上一页」）当 key —— 方向是反的，
       // 也是真机十几轮「快照 复用预热」一次都没出现的原因。
@@ -18930,55 +19481,68 @@ window.SET_DOC = function () {
       // 可下一次用户是从**另一个**工具页滑回首页，要的快照是「首页」本身，key 永远对不上。
       // 改成固定预热「首页」这一张（九成的滑返都是工具页 → 首页）；
       // 停在二级页上时不重建，把首页这张留着等下一次。
-      var k = 'home|||0|';
-      if (navKey() !== k) return;
+      // v1502：改预热「上一页」那一张 —— 原来预热的是当前页，可滑返要露的是上一页，
+      // 而且一进新页 render 就把它顶掉了，等于白建（真机日志里还是「快照 新建 113ms」）。
+      // 现在直接调 buildSnap(上一页 key)，跟 begin() 里现建的是同一份（同样走 PAGEDOM 真身克隆），
+      // 闲时付掉这笔克隆+挂载，滑返第一帧只剩 opacity/transform。
+      var pv = null;
+      try { pv = peek(); } catch (e0p) { }
+      var k = (pv && pv.ok === 1 && pv.kind === 'back' && pv.key) ? pv.key : '';
+      if (!k) return;
       if (warmSnapEl && warmSnapEl.parentNode && warmSnapKey === k) return;
       warmSnapDrop();
-      var v = vwEl();
-      if (!v || v.style.visibility === 'hidden') return;
-      var sy = window.scrollY || window.pageYOffset || 0;
-      // v1086：直接用 #view 的克隆造快照，不经过 SNAPS 的 innerHTML 字符串 ——
-      // 那条路会丢掉运行时加的 class、内联样式和动态节点（v1052 踩过）。
-      // 克隆就是同一棵树，跟真页逐像素一致，成本 2ms 且是闲时付。
-      var w = document.createElement('div');
-      w.className = 'sw-snap';
-      w.style.width = W + 'px';
-      try {
-        w.style.height = (window.innerHeight || 852) + 'px';
-        w.style.overflow = 'hidden';
-      } catch (e0) { }
-      var inner = document.createElement('div');
-      inner.className = 'sw-snap-in';
-      var c = v.cloneNode(true);
-      try { c.removeAttribute('id'); } catch (e1) { }
-      inner.appendChild(c);
-      inner.style.transform = 'translate3d(0,' + (-sy) + 'px,0)';
-      w.appendChild(inner);
-      // v1082：回到独立临时盒子，不再往预览板上常驻。
-      // v1087：盒子和载具一样不能用 opacity:0 —— 完全透明 = 浏览器不绘制 =
-      // 预热只排了版、没光栅化，按下去还得现画。改成 .01，肉眼分辨不出，但真画了。
+      var _wts = (window.performance && performance.now) ? performance.now() : 0;
+      var w = buildSnap(k);
+      if (!w) return;
+      try { swLog('  快照 预热建 ' + Math.round((window.performance && performance.now ? performance.now() : 0) - _wts) + 'ms  ' + k); } catch (e0w) { }
+      // v1503：直接挂进预览板，别再装独立盒子、等起手时搬家。
+      // 走势图详情页的上一级是 50 张图的目录，快照 4000+ 节点；
+      // 起手那一帧把整棵快照换父节点 + 重新布局，实测就是 600~800ms 的延迟。
+      // 现在闲时就把它排进 .sw-back（opacity:0，不可见），起手只改可见/位移。
+      var _plate = plateEl();
+      if (_plate) {
+        try {
+          _plate.style.visibility = 'visible';
+          // 不能用 opacity:0 —— 完全透明浏览器会跳过光栅化，起手第一次显示仍要现画
+          //（走势图目录这张快照实测 690ms）。.01 肉眼看不出来，但能在闲时把画画完。
+          _plate.style.opacity = '.01';
+        } catch (eP) { }
+        _plate.appendChild(w);
+        warmSnapEl = w; warmSnapBox = null; warmSnapKey = k;
+        warmSnapSy = pv.sy || 0;
+        try { void _plate.offsetHeight; } catch (e3p) { }
+        return;
+      }
       var box = document.createElement('div');
       box.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:10;' +
         'overflow:hidden;pointer-events:none;opacity:.01;contain:strict';
       box.appendChild(w);
       (document.querySelector('.app') || document.body).appendChild(box);
       warmSnapEl = w; warmSnapBox = box; warmSnapKey = k;
-      warmSnapSy = sy;
+      warmSnapSy = pv.sy || 0;
       try { void box.offsetHeight; } catch (e3) { }
     }
     function warmSnapTake(k, sy) {
+      var _wt0 = (window.performance && performance.now) ? performance.now() : 0;
       if (!warmSnapEl || !warmSnapEl.parentNode || warmSnapKey !== k) { warmSnapDrop(); return null; }
       // v1086：比的是「目标页离开时的滚动位置」tgt.sy，不是当前屏的 scrollY ——
       // 这张快照装的是另一页（首页），拿当前页的滚动位置去比必然错。
       if (Math.abs((sy || 0) - warmSnapSy) >= 4) { warmSnapDrop(); return null; }
       var s = warmSnapEl;
-      // v1082：从临时盒子里摘出来（盒子一并拆掉），交给 begin() 挂到预览板上
-      try { if (s.parentNode) s.parentNode.removeChild(s); } catch (e) { }
-      if (warmSnapBox && warmSnapBox.parentNode) {
-        try { warmSnapBox.parentNode.removeChild(warmSnapBox); } catch (e4) { }
+      // v1503：预热时就已经挂进 .sw-back 了 —— 这里绝不能再搬家。
+      // 走势图详情页的上一级是 50 张图的目录，整棵快照 4000+ 节点，
+      // 换父节点会让浏览器在手指刚动那一帧重排整页（实测 600~800ms）。
+      // 留在板上只改 visibility/opacity，起手就是 0 成本。
+      var _inPlate = !!(pl && s.parentNode === pl);
+      if (!_inPlate) {
+        try { if (s.parentNode) s.parentNode.removeChild(s); } catch (e) { }
+        if (warmSnapBox && warmSnapBox.parentNode) {
+          try { warmSnapBox.parentNode.removeChild(warmSnapBox); } catch (e4) { }
+        }
       }
       warmSnapBox = null; warmSnapEl = null; warmSnapKey = '';
-      swLog('  快照 复用预热');
+      swLog('  快照 复用预热' + (_inPlate ? '（已在板）' : '') +
+        ' ' + Math.round((window.performance && performance.now ? performance.now() : 0) - _wt0) + 'ms');
       return s;
     }
     // 把当前页整块克隆成一张固定层，位置与拖动中的页面完全一致（含底栏、含滚动位置）
@@ -19041,6 +19605,7 @@ window.SET_DOC = function () {
     // 这里没有新页首绘、没有整页 render，动画窗口里本来就没有第二件活要干。
     function commit() {                       // 越过阈值：滑走 → 换页 → 落位
       swFrameStart();
+      swIdleSoon(700);            // v1917：落位动画跑完就压回闲时态（settle 里还有一道兜底）
       // v1023：阅读层自己滑出。它是 fixed 覆盖层，#view 被整块盖住，
       // 沿用幽灵页那套只会克隆出一个用户看不见的列表页 —— 松手时画面凭空一跳。
       var _rd = document.getElementById('nxpRead');
@@ -19086,6 +19651,77 @@ window.SET_DOC = function () {
       var v = vwEl(), p = plateEl(), dir = dx < 0 ? -1 : 1;
       phase = 'anim'; phaseT = Date.now();
       keepTap = Date.now() + 420;
+      // v1503：走势图详情页 —— 真页完全不动，目录快照从左往右盖进来。
+      // 只动 clip-path，真页 4000+ 节点不参与任何平移/克隆/光栅；
+      // 覆盖满后（约 160ms）再切真目录、撤快照，整个过程没有一整页的重活。
+      if (swDirect) {
+        // v1181：用户口径改回「返回保留原位置」（滑返、点页头返回都用这一套）。
+        // 这条分支直接换页、不走下面的落位逻辑，所以在这里自己把上一页的滚动位置登记上，
+        // 否则目录页会被新页的 0 覆盖掉。
+        if (tgt && tgt.kind === 'back') {
+          try { if (tgt.key) { PENDING_SY = backSY(tgt.key); PENDING_KEY = tgt.key; } } catch (eSY2) { }
+          // v1180：这条分支直接换页、不走 BACK()，来源栈得自己退一格：
+          // 不退的话页头返回文字会停在「‹ 走势图」，底栏跟着亮首页。
+          try { NAV.pop(); } catch (eNAV2) { }
+        }
+        document.documentElement.classList.remove('sw-drag');
+        try {
+          if (p) {
+            p.style.transition = 'clip-path .16s cubic-bezier(.22,.61,.36,1)';
+            p.style.clipPath = 'inset(0 0 0 0)';
+            p.style.opacity = '1';
+            p.classList.add('on');
+            p.classList.add('sw-real');
+          }
+        } catch (eD1) { }
+        dx = 0; axis = '';
+        // v1504：doAct() 走的是 history.back()，新页要等 popstate + render 才真正就位；
+        // 原代码 170ms 后 doAct，再只等 40ms 就撤快照，实测新页 300ms 才到 ——
+        // 中间约 90ms 会露出旧页/空白。这里把「起跑」提前到 85ms，并等 #view
+        // 节点数真的降下来（或 420ms 兜底）再撤预览；剪辑动画仍至少跑满 150ms。
+        var _dStart = (window.performance && performance.now) ? performance.now() : Date.now();
+        var _dDone = 0;
+        var _dReveal = function () {
+          if (_dDone) return; _dDone = 1;
+          try { window.scrollTo(0, (tgt && tgt.sy) || 0); } catch (eD5) { }
+          requestAnimationFrame(function () {
+            try {
+              if (snapEl && snapEl.parentNode) snapEl.parentNode.removeChild(snapEl);
+            } catch (eD7) { }
+            snapEl = null;
+            warmSnapEl = null; warmSnapKey = '';
+            if (p) {
+              try {
+                p.style.transition = 'none';
+                p.style.opacity = '0';
+                p.style.clipPath = 'inset(0 100% 0 0)';
+                p.style.zIndex = '';
+                p.classList.remove('on');
+                p.classList.remove('sw-real');
+              } catch (eD6) { }
+            }
+            document.documentElement.classList.remove('sw-commit');
+            swDirect = false;
+            phase = 'idle';
+            try { settle(); } catch (eD8) { }
+          });
+        };
+        var _dWait = function () {
+          if (_dDone) return;
+          var _n = 0;
+          try { _n = document.querySelector('#view').querySelectorAll('*').length; } catch (eD9) { }
+          var _el = performance.now() - _dStart;
+          if ((_n < 500 && _el >= 150) || _el >= 420) { _dReveal(); return; }
+          requestAnimationFrame(_dWait);
+        };
+        setTimeout(function () {
+          try { doAct(); } catch (eD4) { }
+          requestAnimationFrame(_dWait);
+        }, 85);
+        return;
+      }
+      // v1181：滑返改回「保留原位置」（用户 2026-12-24 定：滑返和点页头返回统一按系统的返回习惯走）。
+      // 位置在下面的 PENDING_SY / render() 里恢复。
       // v984：iOS 原生左滑返回（WKWebView / Safari 的边缘手势）会先自己退一层，
       // 我们再 doAct 就等于退两层。500ms 内已经 pop 过就不再退。
       var popAt = window.__popAt || 0, swT = window.__swT || 0;
@@ -19093,10 +19729,9 @@ window.SET_DOC = function () {
       // v1027：这里原来带着 phase='anim' 直接 return，phase 就永久卡住，
       // 之后每一次按下都在 touchstart 里被挡掉，要等 1.4s 自愈才恢复 —— 「偶尔滑不动」。
       if (!v) { phase = 'idle'; dx = 0; axis = ''; if (!nativeDone) doAct(); return; }
-
       // 真页交接：先把当前页克隆成一张「幽灵页」盖在最上面，再把它滑走，
       // 底下的 #view 已经换成新页了 —— 松手瞬间看到的就是真实目标页，不是骨架
-      try { if (tgt && tgt.key && SNAPS[tgt.key]) { PENDING_SY = SNAPS[tgt.key].sy || 0; PENDING_KEY = tgt.key; } } catch (e) { }
+      try { if (tgt && tgt.key) { PENDING_SY = backSY(tgt.key); PENDING_KEY = tgt.key; } } catch (e) { }
       var gh = null;
       // v1079：预换页已经把真身挂在载具上了 —— 它就是这一轮的幽灵，直接接着用。
       if (liveOn && liveGhWrap) {
@@ -19278,7 +19913,16 @@ window.SET_DOC = function () {
         if (snapEl) snapEl.addEventListener('transitionend', close);
         setTimeout(close, 260);              // v1040：兜底跟滑走一起收到 260（原 340）
       };
-      if (isBack && !nativeDone) {
+      // v1501：松手「顿一下才走」。
+      // 上面这段等 popstate（最坏 60ms）+ 两帧 rAF，本来是怕新页没渲染完、左边露出毛玻璃。
+      // 但预览板上那张上一页快照只要还在屏上（sw-real + opacity 1），整屏就是有画面的，
+      // 新页的 render 完全可以落在滑走这 180ms 里 —— 等待期画面是钉死的，用户能感觉到。
+      // 所以：快照在屏上就立刻走（一帧 rAF），没有快照才退回老的确认窗口。
+      var _plateOn = !!(snapEl && snapEl.parentNode && p && p.classList.contains('sw-real'));
+      if (isBack && !nativeDone && _plateOn) {
+        requestAnimationFrame(go);
+        setTimeout(go, 34);                    // 兜底：rAF 被节流时也不能钉住
+      } else if (isBack && !nativeDone) {
         // v985：等 popstate 真正把上一页渲染出来再滑走，否则会先露出底下那块毛玻璃
         var t0 = Date.now();
         (function waitPop() {
@@ -19305,10 +19949,16 @@ window.SET_DOC = function () {
         if (tgt && tgt.kind === 'cm') { CM_CLOSE(); return; }
         if (tgt && tgt.kind === 'nxp') { NXP_CLOSE(); return; }
         if (tgt && tgt.kind === 'up') {       // 没有历史可退：逐级上翻，不碰 NAV 那条老栈
+          // v1180：上翻本身也是一次「返回」，来源栈同样要退一格；否则 render 里 trackRoute
+          // 会把刚离开的这一页当成「来路」压回去 —— 走势图详情滑回目录后，页头就写成
+          // 「‹ 走势图」、底栏跟着亮首页。POPPING 只是抑制这一次 push，不影响别的逻辑。
+          try { NAV.pop(); } catch (eNAV) { }
+          POPPING = true;
           if (state.detail) { state.detail = ''; state.ddTab = 'prize'; state.ddMore = false; state.ddNav = false; }
           else if (state.tool) { state.tool = ''; state.chart = ''; }
           else if (state.cmTopic) { state.cmTopic = ''; state.comm = true; }
           render();
+          POPPING = false;
           try { window.scrollTo(0, 0); } catch (e2) { }
           return;
         }
@@ -19344,6 +19994,37 @@ window.SET_DOC = function () {
       }
       var v = vwEl(), p = plateEl();
       phase = 'anim'; phaseT = Date.now();
+      // v1503：直滑回弹 —— 真页没动过，只要把目录快照往左收回。
+      if (swDirect) {
+        try {
+          if (p) {
+            p.style.transition = 'clip-path .2s cubic-bezier(.32,.72,0,1)';
+            p.style.clipPath = 'inset(0 100% 0 0)';
+          }
+        } catch (eC0) { }
+        dx = 0; axis = '';
+        setTimeout(function () {
+          try {
+            if (p) {
+              p.style.transition = 'none';
+              p.style.opacity = '0';
+              p.style.clipPath = 'inset(0 100% 0 0)';
+              p.style.zIndex = '';
+              p.classList.remove('on');
+              p.classList.remove('sw-real');
+            }
+          } catch (eC1) { }
+          try {
+            if (snapEl && snapEl.parentNode) snapEl.parentNode.removeChild(snapEl);
+          } catch (eC1b) { }
+          snapEl = null; warmSnapEl = null; warmSnapKey = '';
+          document.documentElement.classList.remove('sw-drag');
+          swDirect = false;
+          phase = 'idle';
+          try { settle(); } catch (eC2) { }
+        }, 220);
+        return;
+      }
       if (dragGh) {
         // v1047：回弹的是幽灵，真页本来就没动过，不用再写 transform
         dragGh.style.transition = 'transform .26s cubic-bezier(.32,.72,0,1)';
@@ -19367,7 +20048,6 @@ window.SET_DOC = function () {
       }
       setTimeout(settle, 268);
     }
-
     window.addEventListener('touchstart', function (e) {
       window.__swT = Date.now();                 // v984：本轮手势起点，用来判断这轮里有没有被原生手势抢走
       // v1052：上一次落位留在队列里的幽灵/快照，趁手指刚按下去、画面本来就在变的时候清掉。
@@ -19418,7 +20098,17 @@ window.SET_DOC = function () {
       // 系统退一层、我们再退一层，就成了「回退两页」。这一小段交给系统自己退；
       // 壳里没有这个系统手势（1.7 关掉了），照旧走我们自己的滑返动画。
       var stx = e.touches[0].clientX;
-      if (SW_SYS && tgt.kind === 'back' && stx <= SW_SYS) { swLog('  ✗ 让给系统手势区'); return; }
+      if (SW_SYS && tgt.kind === 'back' && stx <= SW_SYS) {
+        // v1504：iOS 原生左缘回退在页面滚到页底时会被滚到底的状态吞掉，
+        // 从页底左缘划返完全没反应。页顶仍交给系统，已到页底则改走自建滑返。
+        var _syEdge = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var _maxEdge = Math.max(0, (document.body ? document.body.scrollHeight : 0) - (window.innerHeight || 0));
+        // v1505：原来只认「离页底 24px 以内」，真机上惯性滚动/安全区会让实际停点
+        // 离底还有几十像素，系统左缘手势仍被页底状态吞掉，看起来就是“划到页底也返不回”。
+        // 把接管范围放宽到 180px：页底一屏内都走自建滑返，页中仍让给系统。
+        if (!(_maxEdge > 64 && _maxEdge - _syEdge <= 180)) { swLog('  ✗ 让给系统手势区'); return; }
+        swLog('  ✓ 已在页底一屏内，边缘改走自建滑返');
+      }
       W = window.innerWidth || 375;
       x0 = stx; y0 = e.touches[0].clientY;
       sy0 = window.pageYOffset || document.documentElement.scrollTop || 0;
@@ -19456,7 +20146,6 @@ window.SET_DOC = function () {
         }, 55);
       }
     }, { passive: true });
-
     window.addEventListener('touchmove', function (e) {
       if (!on) return;
       var t = e.touches[0], mx = t.clientX - x0, my = t.clientY - y0;
@@ -19480,7 +20169,7 @@ window.SET_DOC = function () {
         // v1024：起手门槛整体抬一档（4→8 / 10→12）。原来 4px 就接管，
         // 拇指点卡片时那点自然抖动也被判成左滑 —— 于是 touchmove 里
         // preventDefault 把这次点击整个吃掉，用户看到的就是「点一次没反应，
-        // 得点两三次」（首页大卡片最容易中招：经验技巧 / 图表工具 / 情报资讯）。
+        // 得点两三次」（首页大卡片最容易中招：经验技巧 / 图表工具 / 资讯动态）。
         if (tgt && tgt.kind === 'nxp') {
           if (amx < 8 || amx < amy * 0.7) return;
         } else if (nearEdge) {
@@ -19500,9 +20189,17 @@ window.SET_DOC = function () {
         var hardScroll = hsHold && hsHold.classList &&
           (hsHold.classList.contains('gridwrap') || hsHold.classList.contains('tbl-wrap') || hsHold.classList.contains('gtbs') || hsHold.classList.contains('gtfix'));
         if (hardScroll && x0 > 12) {
-          swLog('  ✗ 让位：走势图/宽表，横向交给容器滚（' + (hsHold.className.split(' ')[0] || '?') +
-            ' 左' + Math.round(hsHold.scrollLeft) + 'px）');
-          on = false; hsHold = null; return;
+          // v1503：横滚容器已经贴在最左边时，再往右划没有任何东西可滚 ——
+          // 这一下就该是返回，而不是无条件把整轮手势判死。
+          // 之前从号码中间往右划永远没反应，用户只能反复从左缘起手，感觉就是「滑返有延迟」。
+          // 贴左 + 往右 → 放行返回；仍在中间 / 往左 → 继续让表格横滚。
+          var _hsLeft = Math.abs(hsHold.scrollLeft || 0) <= 1;
+          if (!(_hsLeft && mx > 0)) {
+            swLog('  ✗ 让位：走势图/宽表，横向交给容器滚（' + (hsHold.className.split(' ')[0] || '?') +
+              ' 左' + Math.round(hsHold.scrollLeft) + 'px）');
+            on = false; hsHold = null; return;
+          }
+          swLog('  ✓ 宽表已贴左，往右放行返回');
         }
         if (hsHold && mx > 0 && x0 > 12 && hsHold.scrollLeft > 2) {
           swLog('  ✗ 让位：横向列表还能滚（' + (hsHold.className.split(' ')[0] || '?') +
@@ -19530,7 +20227,6 @@ window.SET_DOC = function () {
       // 一 preventDefault，浏览器就不给这次抬手合成 click，卡片就「点不开」。
       if (e.cancelable && Math.abs(dx) > 14) e.preventDefault();
     }, { passive: false });
-
     // v1024：把这次被当成滑动的点按还原成一次点击。
     // 只在横向总位移 < 14px 时走（那本来就不可能是想滑走），
     // 按下的坐标做一次 hit-test，往里找最近的 onclick/按钮，补一次 click。
@@ -19564,7 +20260,6 @@ window.SET_DOC = function () {
         if (el && el.click) el.click();
       } catch (e) { }
     }
-
     function end() {
       if (_snapT) { clearTimeout(_snapT); _snapT = 0; }   // v1028：这轮没滑，别留下白建快照的定时器
       // 预建好了但最后判成竖滑/点按：它还没挂进 DOM，直接扔掉，
@@ -19605,7 +20300,6 @@ window.SET_DOC = function () {
     }
     window.addEventListener('touchend', end, { passive: true });
     window.addEventListener('touchcancel', end, { passive: true });
-
     // v1024：点按兜底（这次「图标点两三次才打开」的根因）。
     // touch-action:pan-y 下，手指落在卡片上带 15px 以上的横向抖动时，浏览器会
     // 判成「这是一次滑动」而干脆不合成 click；而首页这一级页签层只认最左 36px
@@ -19632,7 +20326,6 @@ window.SET_DOC = function () {
         replayTap(s.x, s.y);
       }, 90);
     }, { passive: true });
-
     // 提交后吞掉这一下 click，免得新页面被误触
     window.addEventListener('click', function (e) {
       if (Date.now() < keepTap) { e.stopPropagation(); e.preventDefault(); }
@@ -19642,7 +20335,6 @@ window.SET_DOC = function () {
       return { peek: peek(), hist: HISTSTACK.slice(-6), cur: HISTKEY, st: history.state, nav: NAV.length };
     };
   }
-
   // v1034：滑返会克隆一份底栏（幽灵页 /.sw-snap 快照），这两份都挂在文档里且排在
   // 真底栏前面，document.querySelector('.tabbar') 会先命中克隆 —— 高亮被写到马上要
   // 删掉的副本上，真底栏停在上一页（从「开奖」滑回首页，底栏还亮「开奖」）。
@@ -19655,7 +20347,6 @@ window.SET_DOC = function () {
     }
     return null;
   }
-
   /* ================= v1051：页面栈（返回不再重建 DOM） =================
      这一套是照业界标准做法抄的，不是什么新发明：
        · iOS 的 UINavigationController 出栈（含边缘侧滑 interactivePopGestureRecognizer）
@@ -19664,11 +20355,9 @@ window.SET_DOC = function () {
          文档里点名的罪魁祸首就是「组件的销毁和重建」；
        · 手写 SPA 的实践指南也把「每次 innerHTML 全量替换」列为反模式，代价写得很清楚：
          丢焦点、丢滚动位置、丢事件监听、频繁做会 layout thrashing。
-
      我们原来的 render() 就是那个反模式：每次换页都拼字符串 → 解析 HTML → 新建 300~500 个
      节点 → 重新布局。返回一次重造一次，所以不管前面把落位挪到哪一帧、把裁剪去掉多少，
      真机上始终钉在 55ms 上下 —— 因为「重造」这件事本身还在。
-
      这里改成：离开时把 #view 的子节点整棵摘下来（detach，节点不销毁、事件监听不丢），
      回来时原样挂回去。节点树没变，浏览器就不用重新解析、不用重新建节点。
      能这么做还有一个前提，我核对过：bind() 里全部是 onclick = / onscroll = 这种「赋值」，
@@ -19680,7 +20369,6 @@ window.SET_DOC = function () {
   var PAGEDOM = {};              // key -> {frag, sy, t, fp}
   var PAGE_ORDER = [];
   var _pgCur = { dom: '', fp: '' };   // #view 里现在装的到底是哪一页
-
   // 只挑会影响整页外观的少量状态做指纹；不一致就不复用，老老实实重画
   function pageFp() {
     var last = '';
@@ -19732,9 +20420,29 @@ window.SET_DOC = function () {
       return { cur: { dom: _pgCur.dom }, pages: o };
     }
   };
+  // v1.9.10：把走势表遗漏数字的 <i class="om"> 外壳并进单元格本身。
+  // 统计口径、字形和颜色都不动，只少一层节点；基本走势 1.9.9 已单独做过，这里覆盖其余走势表。
+  function omFlatten(html) {
+    return String(html || '').replace(/<td([^>]*)><i class="om(?: ([^"]+))?">([^<]*)<\/i><\/td>/g, function (m, attrs, extra, val) {
+      var add = 'omv om' + (extra ? ' ' + extra : '');
+      if (/\bclass="[^"]*"/.test(attrs)) {
+        attrs = attrs.replace(/\bclass="([^"]*)"/, function (m2, cls) { return 'class="' + cls + ' ' + add + '"'; });
+      } else {
+        attrs += ' class="' + add + '"';
+      }
+      return '<td' + attrs + '>' + val + '</td>';
+    });
+  }
 
   function render() {
     if (!D) return;
+    // 「我的」顶部提醒动画只在这一页播放；离开就暂停，返回时再继续
+    try {
+      if (window.__mineBellAnim) {
+        if (state.tab === 'mine' && !state.tool) window.__mineBellAnim.play();
+        else window.__mineBellAnim.pause();
+      }
+    } catch (eBellP) { }
     // v1173：内嵌取景只属于「拍票页 + 还没照片」这一种状态；离开这一页或拍到了照片就立刻关相机
     if (typeof tkCamLive !== 'undefined' && tkCamLive) {
       if (!(state.tab === 'tools' && state.tool === 'ticket' && !state.tkPhoto)) tkNCamStop();
@@ -19742,6 +20450,8 @@ window.SET_DOC = function () {
     var _rd0 = (window.performance && performance.now) ? performance.now() : 0;
     trackRoute();
     popEngine();
+    // v1187：拍票页隐藏右下角「下载 App」浮标，避免盖住预检卡按钮
+    document.documentElement.classList.toggle('tk-open', state.tab === 'tools' && state.tool === 'ticket');
     // 摇奖器 / 选号单是满屏场景页，先把 App 顶栏和底栏收起来
     document.documentElement.classList.toggle('sk-fs', state.tool === 'shake');
     // v764：会员态下「我的」主页整页铺淡金底（二级页保持原底色）
@@ -19825,6 +20535,27 @@ if (skinNow === 'ob') {
       if (state.tab === 'tools') html = (state.comm && !state.tool) ? viewCommunity() : viewTools();
       if (state.tab === 'mine') html = viewMine();
     }
+    if (state.tab === 'tools' && (state.tool === 'trend' || state.tool === 'chart')) html = omFlatten(html);
+    // v1182：骨架屏渐隐。数据回来前一屏是 .loading（转圈占位），原来是整块被瞬间替换，
+    // 观感是「闪一下」。这里把旧占位克隆成一张 fixed 覆盖层盖在原位，新内容在下面先就位，
+    // 再让覆盖层 220ms 淡出 —— 只动 opacity，不重排，代价可以忽略。
+    var _ldLayer = null;
+    try {
+      var _ldOld = document.querySelector('#view .loading');
+      if (_ldOld) {
+        var _lr = _ldOld.getBoundingClientRect();
+        if (_lr.height > 4) {
+          _ldLayer = document.createElement('div');
+          _ldLayer.className = 'ld-fade';
+          _ldLayer.style.left = _lr.left + 'px';
+          _ldLayer.style.top = _lr.top + 'px';
+          _ldLayer.style.width = _lr.width + 'px';
+          _ldLayer.style.height = _lr.height + 'px';
+          _ldLayer.innerHTML = '<div class="loading">' + _ldOld.innerHTML + '</div>';
+          document.body.appendChild(_ldLayer);
+        }
+      }
+    } catch (eLd) { _ldLayer = null; }
     // 2026-11-29 按用户要求：封装 App 形态下一级页不再显示「首页/开奖/推荐…」这条轻量页头，
     // 页面直接从内容开始；顶部留白仍由 html.app-shell body.no-top .view 的安全区规则负责
     // v1051：命中页面栈就原样挂回去，没有再生成字符串、没有 innerHTML 解析
@@ -19843,14 +20574,38 @@ if (skinNow === 'ob') {
     } else {
       $('#view').innerHTML = html;
     }
+    // v1182：新内容已就位，让上面那张占位覆盖层淡出（先等一帧，避免同一帧里透明度不生效）
+    if (_ldLayer) {
+      (function (L) {
+        requestAnimationFrame(function () {
+          try { L.classList.add('out'); } catch (eLo) { }
+          setTimeout(function () { if (L.parentNode) L.parentNode.removeChild(L); }, 260);
+        });
+      })(_ldLayer);
+    }
     // v1171：页面栈复用会把返回胶囊的文字留在旧来路上，挂完 DOM 按真实来路对一遍
     //        预换页的 DOM 有时在 render 返回后才挂上去，所以几帧内再补几刀
     syncBackLabels();
+    try { mineBellMount(); } catch (eBellM) { }
     var __gf = document.getElementById('gtFloat');
     if (!document.querySelector('#view .gtbs .gtb') && __gf && __gf.parentNode) __gf.parentNode.removeChild(__gf);
-    try { tbDrawLines(); } catch (eTL) { }
-    try { tbDrawMount(); } catch (eTM) { }
-    if (window.requestAnimationFrame) requestAnimationFrame(function () { try { tbDrawLines(); } catch (eTL) { } try { tbDrawMount(); } catch (eTM) { } });
+    try { tbTopSync(); } catch (eDT) { }   // v1502：底舱贴顶 + 跟随色调 + 图表页收起下载浮标
+    if (window.requestAnimationFrame) requestAnimationFrame(function () { try { tbTopSync(); } catch (eDT2) { } });
+    setTimeout(function () { try { tbTopSync(); } catch (eDT3) { } }, 90);
+    setTimeout(function () { try { tbTopSync(); } catch (eDT4) { } }, 260);
+    try { tbSortApply(); } catch (eSQ) { }   // v1499：期号列排序 + 表头切换按钮（要在画线之前落位）
+    // v1505：折线与画布是装饰层，不参与首屏布局。先让表格出第一帧，再分两拍挂上去，
+    //        避免 innerHTML 之后连续强制 style/layout + paint 挤在同一帧。
+    var _tbAfterPaint = function (fn, delay) {
+      var run = function () { try { fn(); } catch (eD) { } };
+      if (window.requestAnimationFrame) {
+        requestAnimationFrame(function () { setTimeout(run, delay || 0); });
+      } else {
+        setTimeout(run, delay || 0);
+      }
+    };
+    _tbAfterPaint(tbDrawLines, 0);
+    _tbAfterPaint(tbDrawMount, 80);
     if (window.requestAnimationFrame) requestAnimationFrame(syncBackLabels);
     setTimeout(syncBackLabels, 60);
     setTimeout(syncBackLabels, 180);
@@ -19871,8 +20626,11 @@ if (skinNow === 'ob') {
     // v543：把当前 tab 挂在 #view 上，横屏样式据此只对推荐页做两列
     $('#view').dataset.tab = state.tab;
     // 顶栏：默认不用（页面自己起头，避免和页面标题叠成两层）；
-    // 后台「头部标题」开关打开时，只在一级页显示品牌栏，二级页/工具页仍旧隐藏
+    // 后台「网站名称」开关打开时，只在一级页显示品牌栏，二级页/工具页仍旧隐藏
     var br = (CFG && CFG.brand) || {};
+    var siteName = String(br.name || br.title || '彩数网 —— 双色球数据、资讯与彩友交流，一站聚合。').trim();
+    var siteDesc = String(br.desc || br.sub || '彩数网提供双色球开奖数据、走势图、号码分析与彩友社区，数据驱动、理性看号，一站获取双色球资讯与交流。').trim();
+    var shortName = String(siteName.split(/[—–]/)[0]).trim() || siteName;
     // 封装 App（PWA 独立窗口 / 安卓套壳）不用品牌顶栏：后台「头部标题」开关只管手机版网页
     // index.html 头部的判定脚本已经给 <html> 加了 app-shell，这里只读结果，避免两处判定打架
     var APP_SHELL = document.documentElement.classList.contains('app-shell');
@@ -19885,7 +20643,7 @@ if (skinNow === 'ob') {
     // 558：工具页（图表工具首屏）的页头也走品牌栏同款顶栏，去掉顶部空带
     var toolHome = !!(state.tab === 'tools' && !state.comm && !state.tool && !state.detail && !state.cmTopic);
     document.body.classList.toggle('tool-home', toolHome);
-    // 569：经验技巧（tips）、情报资讯（news）、图表工具（toolHome）这三页，品牌栏开时上方也显示品牌栏
+    // 569：经验技巧（tips）、资讯动态（news）、图表工具（toolHome）这三页，品牌栏开时上方也显示品牌栏
     var brandSubPage = (state.tool === 'tips' || state.tool === 'news' || toolHome);
     var showTop = !!br.on && (brandSubPage || (!state.tool && !state.detail
       && (state.tab !== 'tools' || commList)));
@@ -19893,16 +20651,50 @@ if (skinNow === 'ob') {
     if (topEl) topEl.classList.toggle('hide', !showTop);
     document.body.classList.toggle('no-top', !showTop);
     document.body.classList.toggle('has-top', showTop);
-    if (br.title) {
+    if (siteName) {
       var bt = document.querySelector('.brand-text b');
-      if (bt) bt.textContent = br.title;
-      // v585：网页名称（浏览器标签 / 安装名）跟随后台头部主标题
+      if (bt) bt.textContent = shortName;
+      // 网站名称 / 描述跟随后台配置，同步浏览器标签、安装名和分享信息
       try {
-        if (document.title !== br.title) document.title = br.title;
+        if (document.title !== siteName) document.title = siteName;
         var at = document.querySelector('meta[name="apple-mobile-web-app-title"]');
-        if (at) at.setAttribute('content', br.title.split(/[-·|]/)[0].trim() || br.title);
+        if (at) at.setAttribute('content', shortName);
         var on2 = document.querySelector('meta[property="og:title"]');
-        if (on2) on2.setAttribute('content', br.title);
+        if (on2) on2.setAttribute('content', siteName);
+        var osn2 = document.querySelector('meta[property="og:site_name"]');
+        if (osn2) osn2.setAttribute('content', shortName);
+        var twt2 = document.querySelector('meta[name="twitter:title"]');
+        if (twt2) twt2.setAttribute('content', siteName);
+        if (siteDesc) {
+          var dm2 = document.querySelector('meta[name="description"]');
+          if (dm2) dm2.setAttribute('content', siteDesc);
+          var od2 = document.querySelector('meta[property="og:description"]');
+          if (od2) od2.setAttribute('content', siteDesc);
+          var td2 = document.querySelector('meta[name="twitter:description"]');
+          if (td2) td2.setAttribute('content', siteDesc);
+        }
+        // 站点结构化数据只在名称/描述变化时更新一次，避免每次重绘都解析 JSON
+        var sig = siteName + '|' + siteDesc;
+        if (window.__XCZ_SITE_LD !== sig) {
+          window.__XCZ_SITE_LD = sig;
+          document.querySelectorAll('script[type="application/ld+json"]').forEach(function (el) {
+            try {
+              var obj = JSON.parse(el.textContent);
+              var arr = obj && obj['@graph'] ? obj['@graph'] : [obj];
+              arr.forEach(function (x) {
+                if (!x) return;
+                if (x['@type'] === 'WebSite') {
+                  x.name = siteName;
+                  x.alternateName = shortName;
+                  if (siteDesc) x.description = siteDesc;
+                } else if (x['@type'] === 'Organization') {
+                  x.name = shortName;
+                }
+              });
+              el.textContent = JSON.stringify(obj);
+            } catch (e) { }
+          });
+        }
       } catch (e) { }
     }
     // 590：手机端是单页应用、不参与收录，canonical 跟着当前频道指向电脑版对应页，
@@ -19922,25 +20714,6 @@ if (skinNow === 'ob') {
         if (ou) ou.setAttribute('content', new URL(rel, location.href).href);
       }
     } catch (e) { }
-    var subOn = (br.subOn === undefined) ? true : !!br.subOn;
-    var subEl = $('#brandSub');
-    if (subEl) {
-      subEl.style.display = subOn ? '' : 'none';
-      if (subOn) {
-        var md = String(D.meta.lastDate || '').split('-');
-        var subTxt;
-        if (br.sub) {
-          subTxt = br.sub;                       // 后台填了自定义副标题，全站统一用它
-        } else if (commList) {
-          // 社区页原来单独占一行的那句，并进副标题（首行信息量不变，页面少一行）
-          subTxt = '站内社区 · 共 ' + cmAll().length + ' 条 · 只存本机';
-        } else {
-          subTxt = '当前最新一期：' +
-            (md.length === 3 ? (+md[1] + '月' + +md[2] + '日 · ') : '') + '第' + D.meta.last + '期';
-        }
-        subEl.textContent = subTxt;
-      }
-    }
     // 「图表工具」页与「社区互动」共用一个 tab 位：只有真正进社区时底栏才亮社区，
     // 图表工具是从首页点进来的二级页，底栏保持首页高亮，避免误以为跳到了社区互动。
     var inComm = (state.tab === 'tools' && state.comm && !state.tool);
@@ -19951,8 +20724,21 @@ if (skinNow === 'ob') {
     (realTabbar() || document).querySelectorAll('.tab').forEach(function (x, i) {
       var on;
       if (state.tab === 'tools') {
-        // v728 从「我的」点进来的二级页亮「我的」，其余工具页仍亮首页，社区互动照旧
-        var _hl = (state.fromMine && MINE_SUB[state.tool]) ? 'mine' : (inComm ? 'tools' : 'home');
+        // v1180：底栏高亮以页头为准（用户确认「以顶部为准」）。
+        // 页头返回箭头指向哪一层，底栏就亮那一层 —— 直接读同一个来源栈 NAV，
+        // 和 backName() 用的是同一份数据，两边不会再打架。
+        // 原来要求 tool 命中 MINE_SUB 才亮「我的」，「我的→走势图目录」（tool 为空）不在名单里，
+        // 于是页头写「‹ 我的」、底栏却亮「首页」。
+        var _p = (NAV && NAV.length) ? NAV[NAV.length - 1] : null, _pt = '';
+        if (_p) {
+          if (_p.tab === 'mine') _pt = 'mine';
+          else if (_p.tab === 'draw') _pt = 'draw';
+          else if (_p.tab === 'rec') _pt = 'rec';
+          else if (_p.tab === 'home') _pt = 'home';
+          else if (_p.tab === 'tools') _pt = (_p.comm && !_p.tool) ? 'tools' : 'home';
+        }
+        // 社区互动自己就是底栏一级页，进它必须亮社区（它的来路不算数）
+        var _hl = inComm ? 'tools' : (_pt || (state.fromMine ? 'mine' : 'home'));
         on = (x.dataset.tab === _hl);
       }
       else on = (x.dataset.tab === state.tab);
@@ -19967,6 +20753,7 @@ if (skinNow === 'ob') {
     bind();
     startTicker();
     initPull();
+    initNoTopBounce();
     initSwipe();
     syncHist();
     snapSchedule();
@@ -19978,6 +20765,8 @@ if (skinNow === 'ob') {
     // v1073：进页面顺手把「下一次滑返要用的幽灵」排上（700ms 后建），
     // 让 App 启动后的第一次滑动也能复用，而不是只能从第二次开始享受。
     try { if (window.__warmSoon) window.__warmSoon(); } catch (e0) { }
+    // v1181：滑返不再回顶，恢复上一页原来的滚动位置（用户 2026-12-24 定）。
+    // 命中页面栈时，这棵树的滚动位置是它自己的，没有外部指定就用它。
     if (PENDING_SY === null && _pgHit && _pgHit.sy) { PENDING_SY = _pgHit.sy; PENDING_KEY = _pgKey; }
     if (PENDING_SY !== null) {                 // 滑返回来时，恢复上一页原来的滚动位置
       var _psy = PENDING_SY, _pkey = PENDING_KEY;
@@ -20008,8 +20797,12 @@ if (skinNow === 'ob') {
         el.textContent = skCdText();
       }, 1000);
     }
+    // 首屏只播一次入场；之后由底栏点击 / 新开奖入库显式触发
+    if (!window.__XCZ_MOTION_SEEN && typeof window.__XCZ_MOTION === 'function') {
+      window.__XCZ_MOTION_SEEN = 1;
+      try { window.__XCZ_MOTION('boot'); } catch (eM0) { }
+    }
   }
-
   function bind() {
     var v = $('#view');
     var ls = $('#liveStrip'), ld = $('#liveDots');
@@ -20059,7 +20852,6 @@ if (skinNow === 'ob') {
     };
     var bc = $('#btnClear');
     if (bc) bc.onclick = function () { state.pickR = []; state.pickB = []; render(); };
-
     v.querySelectorAll('[data-mode]').forEach(function (b) {
       b.onclick = function () { state.trendMode = b.dataset.mode; state.hl = 0; render(); };
     });
@@ -20082,11 +20874,9 @@ if (skinNow === 'ob') {
       };
     });
   }
-
   // 软刷新：只重拉数据后按当前路由重画，不整页 reload，详情页/工具页不会被弹回首页
   // v1143：给 App 壳（iOS 的原生下拉）调用的软刷新：只重拉数据、按当前路由重画，不整页 reload
   window.XCZ_REFRESH = function () { return refreshData(); };
-
   function refreshData() {
     return load().then(function () {
       render();
@@ -20094,7 +20884,6 @@ if (skinNow === 'ob') {
       return true;
     }).catch(function () { return false; });
   }
-
   /* ================= 分享（右上角按钮 + 链接推导） ================= */
   // 从 127.0.0.1 / localhost 打开时，换成手机能访问的局域网地址，分享出去的链接才打得开
   var SHARE_LAN = '192.168.0.238:8899';
@@ -20106,14 +20895,12 @@ if (skinNow === 'ob') {
     } catch (e) { }
     return SHARE_LAN;
   }
-
   function shareURL() {
     var host = location.host;
     if (!host || /^(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:|$)/.test(host)) host = shareHost();
     var path = location.pathname.replace(/index\.html$/, '');
     return location.protocol + '//' + host + path;
   }
-
   function shareFallback(url) {
     var mask = document.createElement('div');
     mask.className = 'sh-mask';
@@ -20137,10 +20924,12 @@ if (skinNow === 'ob') {
     };
     inp.onfocus = function () { this.select(); };
   }
-
   window.SHARE = function () {
     var url = shareURL();
-    var payload = { title: '小彩主 · 福彩双色球数据资讯', text: '双色球开奖数据 / 拍票查奖 / 模拟选号，免费打开就能用', url: url };
+    var sbr = (CFG && CFG.brand) || {};
+    var sname = String(sbr.name || sbr.title || '彩数网 —— 双色球数据、资讯与彩友交流，一站聚合。').trim();
+    var sdesc = String(sbr.desc || sbr.sub || '双色球开奖数据、走势图、号码分析与彩友社区').trim();
+    var payload = { title: sname, text: sdesc, url: url };
     if (navigator.share) {
       navigator.share(payload).catch(function (e) {
         if (e && e.name === 'AbortError') return;   // 用户取消，不打扰
@@ -20150,19 +20939,57 @@ if (skinNow === 'ob') {
     }
     shareFallback(url);
   };
-
   window.REFRESH = function (btn) {
     if (btn) btn.classList.add('spin');
     refreshData().then(function () { if (btn) btn.classList.remove('spin'); });
   };
-
   $('#shareBtn').onclick = function () {
     var b = this;
     b.classList.add('tap');
     setTimeout(function () { b.classList.remove('tap'); }, 260);
     SHARE();
   };
-
+  // v1.9.15：底栏切页只做页面 160ms 入场，不把整页列表从 opacity:0 拉起，避免切页瞬间一片空白。
+  // 数据更新（新开奖入库）才挂 motion-in，做列表淡入 + 号码逐个落位；数据轮询不挂。
+  var motionT = null;
+  function motionPlay(kind) {
+    var v = document.getElementById('view');
+    if (!v) return;
+    v.classList.remove('tab-in', 'motion-in');
+    void v.offsetWidth;
+    if (kind === 'tab') v.classList.add('tab-in');
+    else v.classList.add('motion-in');
+    if (motionT) clearTimeout(motionT);
+    motionT = setTimeout(function () {
+      v.classList.remove('tab-in', 'motion-in');
+      motionT = null;
+    }, 720);
+  }
+  window.__XCZ_MOTION = motionPlay;
+  // v1.9.15：部分手机 WebView 对 :active 响应不稳定，用 pointerdown 补一个显式 pressing 类，
+  // 保证首页图标/按钮按下 120ms 有回弹；鼠标、触摸同一套逻辑。
+  (function () {
+    var sel = '.ftile,.btn,.icon-btn,.lgo,.live-more';
+    var pressed = null;
+    function clearPress() {
+      if (pressed) {
+        try { pressed.classList.remove('pressing'); } catch (e) { }
+        pressed = null;
+      }
+    }
+    document.addEventListener('pointerdown', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var el = t.closest(sel);
+      if (!el) return;
+      clearPress();
+      pressed = el;
+      el.classList.add('pressing');
+    }, { passive: true });
+    document.addEventListener('pointerup', clearPress, { passive: true });
+    document.addEventListener('pointercancel', clearPress, { passive: true });
+    window.addEventListener('blur', clearPress);
+  })();
   // v1014：同样只给真页底栏里的 tab 绑点击，别把幽灵页里的克隆也绑上（索引会错位）
   (document.querySelector('.tabbar') || document).querySelectorAll('.tab').forEach(function (t, ti) {
     t.onclick = function () {
@@ -20180,40 +21007,34 @@ if (skinNow === 'ob') {
       }
       window.scrollTo({ top: 0, behavior: 'instant' });
       render();
+      try { motionPlay('tab'); } catch (eM) { }
     };
   });
-
   // ============ 官方开奖视频：按期回放（源：中国福利彩票官网）============
   var LV = (function () {
     var MODAL = null;
-
     function parts(dateStr) {
       var p = (dateStr || '').split('-');
       return { y: p[0] || '', m: p[1] || '', d: p[2] || '', raw: (p[0] || '') + (p[1] || '') + (p[2] || '') };
     }
-
     // 官网每期录像按开奖日期归档：/vol1/YYYY/MM/DD/ssq/ssqYYYYMMDD.mp4
     function videoUrl(dateStr) {
       var k = parts(dateStr);
       if (!k.raw) { return ''; }
       return 'https://video.cwl.gov.cn/vod_storage/vol1/' + k.y + '/' + k.m + '/' + k.d + '/ssq/ssq' + k.raw + '.mp4';
     }
-
     function tip(msg) {
       var el = document.getElementById('lvTip');
       if (el) { el.textContent = msg; el.style.opacity = msg ? '1' : '0'; }
     }
-
     function stop() {
       var v = document.getElementById('lvVideo');
       if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
     }
-
     function close() {
       stop();
       if (MODAL) { MODAL.remove(); MODAL = null; }
     }
-
     function open(issue, dateStr) {
       close();
       var src = videoUrl(dateStr);
@@ -20232,7 +21053,6 @@ if (skinNow === 'ob') {
       document.body.appendChild(MODAL);
       MODAL.querySelector('.lv-close').onclick = close;
       MODAL.onclick = function (e) { if (e.target === MODAL) { close(); } };
-
       var v = document.getElementById('lvVideo');
       if (!src) { tip('这一期没有可用的视频地址'); return; }
       v.addEventListener('loadedmetadata', function () { tip(''); }, { once: true });
@@ -20243,7 +21063,6 @@ if (skinNow === 'ob') {
       var p = v.play();
       if (p && p.catch) { p.catch(function () {}); }
     }
-
     // 官方直播流（HLS）：iOS/Safari 原生播，其他浏览器走本地 hls.js，按需加载
     function watch() {
       var box = document.getElementById('lvLiveBox');
@@ -20282,11 +21101,9 @@ if (skinNow === 'ob') {
       sc.onerror = function () { toast('播放器没加载出来，点「官网直播页」直接看'); };
       document.head.appendChild(sc);
     }
-
     return { open: open, close: close, watch: watch };
   })();
   window.LIVE = LV;
-
   /* v994：SW 不再静默抢接管，新版本装好先"待命"，页面底部出一条提示，用户点了才换。
      以前是 install 就 skipWaiting + clients.claim，等于在用户眼皮底下把 CSS/JS 换掉，
      新样式配旧脚本那种半新半旧的状态查都没法查。 */
@@ -20338,7 +21155,6 @@ if (skinNow === 'ob') {
     return { watch: watch, show: show };
   })();
   window.SSQ_UPD = UPD;
-
   // v1150：壳内走 file:// 加载，Service Worker 在非安全来源下不可注册，跳过
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () {
@@ -20347,22 +21163,23 @@ if (skinNow === 'ob') {
       }).catch(function () {});
     });
   }
-
   load().then(function () {
     BOOT_DONE = true;
     bigFontApply();   // v1179：大字模式在首屏渲染前先生效，避免先小后大闪一下
     render();
     if (PENDING_GO) { var _pg = PENDING_GO; PENDING_GO = null; GO(_pg); }
     alertSchedule(); pushSync();
+    // v198：首屏出来后再查新版本，不挡启动；同版本 24 小时内只提一次
+    setTimeout(function () { try { window.CM_UPDATE_CHECK(); } catch (e) { } }, 1200);
   });
-
-  // 数据自动更新：每 5 分钟静默比对期号，服务端数据变新了就重画（回到前台时也查一次）
+  // 数据自动更新：10 秒轻量比对 live.json，服务端开奖同步完成后立即重画；
+  // 5 分钟再全量比对一次，兜底资讯变化和 live 接口异常。
   (function autoSync() {
-    var busy = false;
+    var busy = false, liveBusy = false, asrBusy = false;
     // 自己的脚本版本（index.html 里的 app.js?v=NNN）
     var SELF_VER = (function () {
       var s = document.querySelector('script[src*="app.js"]');
-      var m = s && s.src.match(/app\.js\?v=(\d+)/);
+      var m = s && s.src.match(/app\.js\?v=([^"'&\s]+)/);
       return m ? m[1] : '';
     })();
     function checkVer() {
@@ -20372,18 +21189,56 @@ if (skinNow === 'ob') {
       fetch('index.html?t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { return r.text(); })
         .then(function (t) {
-          var m = t.match(/app\.js\?v=(\d+)/);
+          var m = t.match(/app\.js\?v=([^"'&\s]+)/);
           if (m && SELF_VER && m[1] !== SELF_VER) location.reload();
         })
         .catch(function () { });
+    }
+    function liveTick() {
+      if (liveBusy || document.hidden || !D) return;
+      liveBusy = true;
+      fetch('data/live.json?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (l) {
+          if (!l) return;
+          var last = l.lastIssue || l.issue;
+          var drawNew = !!(last && D.meta && last !== D.meta.last);
+          var sideNew = !!(l.updated && LIVE && l.updated !== LIVE.updated);
+          if (!drawNew && !sideNew) return;
+          return load().then(function () {
+            render();
+            if (drawNew) {
+              try { window.__XCZ_MOTION && window.__XCZ_MOTION('draw'); } catch (eM) { }
+              toast('数据已更新至 ' + D.meta.last + ' 期');
+            }
+          });
+        }).catch(function () { })
+        .then(function () { liveBusy = false; });
+    }
+    function asrOnScreen() {
+      return (state.tab === 'home' && !state.tool && !state.detail) ||
+        (state.tab === 'draw' && !state.detail);
+    }
+    function asrTick() {
+      if (asrBusy || document.hidden || !D) return;
+      asrBusy = true;
+      fetch('data/live_asr.json?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (a) {
+          var sig = asrSig(a);
+          if (sig === asrSig(ASR)) return;
+          ASR = a || null;
+          if (asrOnScreen()) render();
+        }).catch(function () { })
+        .then(function () { asrBusy = false; });
     }
     function tick() {
       if (busy || document.hidden || !D) return;
       busy = true;
       Promise.all([
-        fetch('data/app_data.json', { cache: 'no-store' })
+        fetch('data/app_data.json')
           .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
-        fetch('data/news.json', { cache: 'no-store' })
+        fetch('data/news_index.json')
           .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
       ]).then(function (res) {
         var d = res[0], n = res[1];
@@ -20392,19 +21247,22 @@ if (skinNow === 'ob') {
         if (!drawNew && !newsNew) return;
         return load().then(function () {
           render();
+          if (drawNew) {
+            try { window.__XCZ_MOTION && window.__XCZ_MOTION('draw'); } catch (eM) { }
+          }
           toast(drawNew ? ('数据已更新至 ' + D.meta.last + ' 期') : '资讯已更新');
         });
       }).catch(function () { })
         .then(function () { busy = false; });
     }
-    setInterval(function () { tick(); checkVer(); }, 5 * 60 * 1000);
+    setInterval(function () { liveTick(); tick(); checkVer(); }, 5 * 60 * 1000);
+    setInterval(liveTick, 10 * 1000);
+    setInterval(asrTick, 3 * 1000);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { checkVer(); tick(); }
+      if (!document.hidden) { liveTick(); checkVer(); tick(); asrTick(); }
     });
   })();
 })();
-
-
 /* ---------------- 用户心跳（v528）：给后台「用户列表」用 ---------------- */
 (function () {
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -20603,7 +21461,6 @@ if (skinNow === 'ob') {
     try { document.addEventListener('scroll', onScroll, true); } catch (e) { }
     try { window.addEventListener('scroll', onScroll, { passive: true }); } catch (e) { }
   })();
-
   setTimeout(function () { window.EV && window.EV('open'); }, 1800);
   setInterval(tick, TICK);
   try {
@@ -20614,7 +21471,6 @@ if (skinNow === 'ob') {
 (function () {
   var HINT_KEY = 'ssq_thm_hint_tier';
   var THEME_KEY = 'ssq_theme';
-
   function curTier() {
     var h = document.documentElement;
     var dt = h.getAttribute('data-tier') || '';
@@ -20640,7 +21496,6 @@ if (skinNow === 'ob') {
     try { toast('已换回普通模板，可在「切换主题」换回来'); } catch (e) { }
   };
   window.THMH_ALL = function () { shut(); try { window.THEME_PICK(); } catch (e) { } };
-
   function barTop() {
     var h = window.innerHeight, minTop = h - 74;
     try {
@@ -20692,7 +21547,6 @@ if (skinNow === 'ob') {
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     window.__thmHintMO = mo;
   }
-
   function paint(el, t) {
     var name = t >= 2 ? '暗金浮雕' : 'VIP 棕金';
     el.setAttribute('data-t', String(t));
@@ -20707,11 +21561,11 @@ if (skinNow === 'ob') {
       '</div>' +
       '<button class="th-all" onclick="THMH_ALL()">查看三套模板 &#8250;</button>';
   }
-
   function maybeThemeHint() {
     try {
       var h = document.documentElement;
       if (h.classList.contains('sk-fs')) return;                   // 摇奖全屏页不打断
+      if (/[?&]skin=/.test(location.search)) return;              // ?skin= 预览模式不弹升级提示
       var t = curTier();
       if (t <= 0) return;
       var el = document.getElementById('thmHint');
@@ -20734,17 +21588,12 @@ if (skinNow === 'ob') {
       else setTimeout(_on, 20);
     } catch (e) { }
   }
-  window.THMH_TRY = maybeThemeHint;
-  window.THMH_PLACE = function () {
-    var el = document.getElementById('thmHint'); if (el) placeHint(el);
-  };
-  window.addEventListener('resize', function () {
+      window.addEventListener('resize', function () {
     var el = document.getElementById('thmHint'); if (el) placeHint(el);
   });
   window.addEventListener('orientationchange', function () {
     setTimeout(function () { var el = document.getElementById('thmHint'); if (el) placeHint(el); }, 260);
   });
-
   var _R = window.RENDER;
   if (typeof _R === 'function' && !_R.__thmHint) {
     var wrapped = function () {
@@ -20758,14 +21607,10 @@ if (skinNow === 'ob') {
   setTimeout(maybeThemeHint, 900);
   setTimeout(maybeThemeHint, 2600);
 }());
-
-
 /* ===== v902 弹出层键盘避让 ===== */
 (function () {
   var FORCE = 0;
-
   function vport() { return window.visualViewport || null; }
-
   function coveredPx() {
     if (FORCE > 0) return FORCE;
     var v = vport();
@@ -20773,19 +21618,16 @@ if (skinNow === 'ob') {
     var covered = Math.round(window.innerHeight - (v.offsetTop + v.height));
     return covered > 40 ? covered : 0;
   }
-
   function editFocused() {
     var a = document.activeElement;
     if (!a || !a.tagName) return false;
     var t = a.tagName.toLowerCase();
     return t === 'input' || t === 'textarea' || a.isContentEditable === true;
   }
-
   function sheetEl() {
     var d = document.getElementById('cmSheet');
     return d ? d.querySelector('.cm-sheet') : null;
   }
-
   function apply() {
     var s = sheetEl();
     if (!s) return;
@@ -20804,14 +21646,7 @@ if (skinNow === 'ob') {
       s.style.maxHeight = '';
     }
   }
-
-  window.KB_LIFT_TEST = function (px) {     // 本机验收用：模拟键盘高度
-    FORCE = Number(px) || 0;
-    apply();
-    return coveredPx();
-  };
-
-  function bind() {
+    function bind() {
     document.addEventListener('focusin', function () { setTimeout(apply, 60); setTimeout(apply, 320); }, true);
     document.addEventListener('focusout', function () { setTimeout(apply, 120); }, true);
     var v = vport();
@@ -20828,13 +21663,9 @@ if (skinNow === 'ob') {
       mo.observe(document.body, { childList: true });
     }
   }
-
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();
 }());
-
-
-
 /* ===== v959b 顶栏滚动态：滚起来才给一层底，静止时保持全透明 ===== */
 (function () {
   var tid = null;
@@ -20853,9 +21684,6 @@ if (skinNow === 'ob') {
   try { window.addEventListener('scroll', onScroll, { passive: true }); } catch (e) { }
   setTimeout(sync, 400); setTimeout(sync, 1600);
 }());
-
-
-
 // v1147：给 <html> 打 in-app 标记。
 // App 壳里的下拉是壳自己的滚动视图在回弹，手指事件不一定派发给网页（浏览器里会派发，
 // 所以 style.css 只靠 ptr-down 手势补的白遮罩在浏览器生效、在 App 里可能打不上）。
@@ -20873,7 +21701,6 @@ if (skinNow === 'ob') {
   }
   try { if (inApp()) document.documentElement.classList.add('in-app'); } catch (e) { }
 })();
-
 // v1137 右下角「下载 App」浮标：网页版 / 手机浏览器可见，装好的 App（standalone / WebView）内隐藏
 // 文案、开关、自定义链接读后台 config.site（后台「公告与开关 → 下载浮标」），链接留空自动取工程根下最新 apk
 (function () {
@@ -20892,9 +21719,9 @@ if (skinNow === 'ob') {
   }
   function paint(site) {
     site = site || {};
-    if (site.apkOn === false) return;
-    if (isApp()) return;
+    if (site.apkOn === false || isApp()) { document.documentElement.classList.remove('has-apk'); return; }
     var txt = String(site.apkTxt || '下载 App').trim().slice(0, 8) || '下载 App';
+    document.documentElement.classList.add('has-apk');
     var a = document.getElementById(ID);
     if (!a) {
       a = document.createElement('a');
@@ -20912,15 +21739,15 @@ if (skinNow === 'ob') {
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (d && d.ok && d.name) a.href = '/' + encodeURIComponent(d.name);
-        else a.href = '/' + encodeURIComponent('小彩主-1.6.apk');   // 接口不在时的兜底
+        else a.href = '/' + encodeURIComponent('小彩主-1.9.0.apk');   // 接口不在时的兜底
       })
-      .catch(function () { a.href = '/' + encodeURIComponent('小彩主-1.6.apk'); });
+      .catch(function () { a.href = '/' + encodeURIComponent('小彩主-1.9.0.apk'); });
   }
   function boot() {
     var s = null;
     try { if (typeof CFG !== 'undefined' && CFG && CFG.site) s = CFG.site; } catch (e) { }
     if (s) { paint(s); return; }
-    fetch('data/config.json', { cache: 'no-store' })
+    fetch('data/config.json')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (x) { paint((x && x.site) || {}); })
       .catch(function () { paint({}); });
@@ -20928,19 +21755,4 @@ if (skinNow === 'ob') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 }());
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 

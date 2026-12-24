@@ -1,0 +1,2680 @@
+{
+ "site": {
+  "defAva": "assets/avatar_xcz.png",
+  "apkTxt": "下载应用",
+  "apkUrl": ""
+ },
+ "updated": "2026-12-20 19:06",
+ "announce": {
+  "on": false,
+  "text": "开奖当晚 21:15 同步更新 · 全部数据来自本地开奖库",
+  "go": ""
+ },
+ "member": {
+  "title": "彩数网会员",
+  "sub": "立享多项权益",
+  "btn": "立即开通",
+  "btnVip": "查看权益",
+  "price": "528",
+  "orig": "968",
+  "save": "360",
+  "unit": "一年",
+  "payUrl": "",
+  "status": "demo",
+  "note": "会员定价与权益可在后台调整；支付未上线前不构成购买要约。",
+  "days": 365,
+  "vip": {
+   "price": "16.8",
+   "orig": "28",
+   "save": "11.2",
+   "unit": "一个月",
+   "days": 30,
+   "status": "demo",
+   "payUrl": "",
+   "note": ""
+  },
+  "agreements": {
+   "service": "一、服务提供方\n本服务由「彩数网」提供（以下称“我们”）。联系渠道为 App 内「我的 → 专属客服」或页面底部反馈入口；运营主体与联系方式以开通页展示为准。\n\n二、服务内容与边界\n1. 我们提供双色球历史数据统计、图表分析、号码工具与号码参考，属于数据工具类服务。\n2. 我们不销售彩票、不代购、不合买、不兑奖，也不提供任何投注通道。\n3. 所有图表、推荐与评分均为历史数据的统计呈现，不构成投注建议，不保证中奖，不承诺任何收益。每一注彩票的中奖概率与任意一注随机号码完全相同。\n\n三、会员档位与价格\n1. VIP 与 SVIP 的权益、价格、周期以开通页实时展示为准。\n2. 价格调整提前 30 日在 App 内公告；已生效的订单不受影响。\n\n四、生效与有效期\n1. 开通成功后即时生效，到期日见「我的 → 会员卡」。\n2. 同档续费在原到期日上顺延，不覆盖剩余天数。\n3. 到期未续费，会员权益自动停止；已产生的记录与历史数据仍保留。\n\n五、账号与使用限制\n1. 一个账号对应一台主要设备；同一设备与同一网络下仅可绑定一个账号。\n2. 会员权益仅限本人使用，不得出租、转售、共享，或用于替他人开通。\n3. 发现多设备共用、批量注册、脚本刷取等行为，我们可暂停或终止服务，并按第七条处理。\n\n六、退款规则\n1. 本服务为虚拟服务，开通后即时生效。未使用任何会员权益的，可在开通后 7 日内申请全额退款。\n2. 已使用会员权益（含查看会员图表、使用会员工具、查看会员内容）的，不支持退款。\n3. 因我们原因导致服务长时间不可用且无法修复的，按未使用天数比例退款。\n\n七、违规处理\n1. 下列行为属违规：破解或反编译客户端、批量抓取数据、利用本服务从事荐号收费或代购带单、发布违法或侵权内容。\n2. 违规的，我们可限制功能、暂停或终止账号，已支付费用不予退还；涉嫌违法的，移交有关部门处理。\n\n八、免责与责任限制\n1. 彩票开奖为随机事件，本服务不对任何投注结果负责。\n2. 因网络、设备或不可抗力导致的服务中断，我们会尽快恢复，但不承担间接损失。\n3. 我们的责任总额不超过该账号在事发前 12 个月实际支付的费用。\n\n九、协议变更与通知\n协议变更会在 App 内公告并更新“更新日期”，变更后继续使用视为接受。涉及价格与退款的重大变更，提前 30 日单独提示。\n\n十、个人信息与数据\n1. 我们仅收集提供服务所必需的信息：设备标识、使用记录、会员状态。\n2. 不向第三方出售个人信息；法律法规要求或司法机关依法调取的除外。\n3. 你可在「我的」查看与更正账号信息，或申请删除账号数据。\n\n十一、争议解决\n因本协议产生的争议，双方先行协商；协商不成的，提交运营方所在地有管辖权的人民法院处理。",
+   "renew": "一、适用范围\n本协议适用于你选择自动续费（连续包月 / 连续包季 / 连续包年）档位的情形。选择一次性付费档位时，本协议不适用。\n\n二、扣费周期与金额\n1. 首期按开通页展示价扣款；后续每期按续费当日开通页展示的当期价格自动扣款，扣款日为该周期到期前一日。\n2. 金额以下单时开通页实时展示的价格为准（即你购买当时本系统设定的价格）；支付页金额与开通页不一致的，以你确认付款时页面显示的金额为准。已生效周期按成交价结算，不因后续调价追溯。\n3. 自动续费不叠加优惠券；等级折扣是否适用，以开通页标注为准。\n\n三、扣款前提醒\n每一期扣款前 5 日，我们通过 App 内消息提醒本期扣款金额与扣款日期。未收到提醒不影响本协议效力，但你可在扣款前随时取消。\n\n四、单独同意\n自动续费需在开通页单独勾选同意本协议，不与《会员服务协议》合并勾选；未勾选的，不视为同意自动续费。\n\n五、取消方式与生效\n1. 取消入口：App 内「我的 → 会员卡 → 管理自动续费」，或支付渠道（微信 / 支付宝）的自动扣款管理页。\n2. 取消后，已付费周期仍可使用至到期日，不再扣下一期费用。\n3. 取消即时生效，无需人工审核，不影响已获得的其他权益。\n\n六、价格调整\n自动续费价格调整的，提前 30 日在 App 内公告，并在下一期扣款前再次提醒；不接受新价格的，可在扣款前取消。\n\n七、扣款失败\n扣款失败时，我们会在 3 日内重试一次；仍失败的，自动续费停止，会员权益在当期到期日结束，不产生欠费或滞纳金。\n\n八、退款与争议\n自动续费扣款后的退款，适用《会员服务协议》第六条；争议解决适用该协议第十一条。\n\n九、其他\n本协议与《会员服务协议》就自动续费事项不一致的，以本协议为准。",
+   "updated": "2026-12-03",
+   "party": {
+    "name": "",
+    "contact": "",
+    "court": ""
+   }
+  },
+  "autoRenew": false,
+  "pure": [
+   {
+    "k": "mult",
+    "t": "超多期次",
+    "s": "到 500 期",
+    "tier": 1,
+    "dv": "走势图期次可看 500 期，长周期的冷热轮转、断档与回补都能看清；1000 期在 SVIP 档。",
+    "ds": "走势图期次直接到 1000 期，跨十年的冷热轮转、断档与回补都在同一屏。"
+   },
+   {
+    "k": "noad",
+    "t": "全站免广告",
+    "s": "横版位与原生条全关",
+    "tier": 1,
+    "dv": "首页横版、资讯原生条、文章文末卡全部不再出现。",
+    "ds": "首页横版、资讯原生条、文章文末卡全部不再出现。"
+   },
+   {
+    "k": "coupon",
+    "t": "每月免单券",
+    "s": "每月 1 张",
+    "tier": 1,
+    "dv": "每个月自动到账 1 张「3 天会员免单券」，有效期 30 天，点一下直接加天数，不用付款。",
+    "ds": "每个月自动到账 1 张「5 天会员免单券」，有效期 30 天，点一下直接加天数，不用付款。"
+   },
+   {
+    "k": "kf",
+    "t": "专属客服",
+    "s": "优先处理",
+    "tier": 2,
+    "dv": "留言会带上账号、等级和会员到期日，工作日优先处理，回复可在「互动记录」查看。",
+    "ds": "留言会带上账号、等级和会员到期日，SVIP 30 分钟内优先处理，回复可在「互动记录」查看。"
+   },
+   {
+    "k": "nick",
+    "t": "修改昵称",
+    "s": "SVIP 不限次",
+    "tier": 2,
+    "dv": "昵称只影响站内显示，2–12 个字；VIP 每月可改 1 次。",
+    "ds": "昵称只影响站内显示，2–12 个字；SVIP 随时改，不限次数。"
+   },
+   {
+    "k": "honor",
+    "t": "尊享身份",
+    "s": "黑金皇冠与徽章",
+    "tier": 2,
+    "dv": "SVIP 黑金头像框 + 皇冠，个人页与后台都显示，和 VIP 的金冠区分。",
+    "ds": "SVIP 黑金头像框 + 皇冠，个人页与后台都显示，和 VIP 的金冠区分。"
+   },
+   {
+    "k": "growup",
+    "t": "成长翻倍",
+    "s": "升级比 VIP 快",
+    "tier": 2,
+    "dv": "会员行为成长加成 ×1.2，同样的操作比非会员涨得快；×1.5 在 SVIP 档。",
+    "ds": "会员行为成长加成 ×1.5，同样操作升级最快，等级折扣也来得更早。"
+   },
+   {
+    "k": "p8",
+    "t": "快速查奖额度",
+    "s": "",
+    "tier": 1,
+    "dv": "20次/天",
+    "ds": "不限次数",
+    "on": true
+   }
+  ],
+  "txt": {
+   "hot": {
+    "dv": "近 10 期红球、蓝球的出现次数热力图，加上当前遗漏最久的号，冷热一屏看清。",
+    "ds": "近 10 期红球、蓝球的出现次数热力图，加上当前遗漏最久的号，冷热一屏看清。"
+   },
+   "shrink": {
+    "dv": "号码池全组合后用和值、奇偶、大小、连号四道条件压缩，注数大幅下降。",
+    "ds": "号码池全组合后用和值、奇偶、大小、连号四道条件压缩，注数大幅下降。"
+   },
+   "follow": {
+    "dv": "任选一期看之后 5 期的重号情况，附每个号的跟随率。",
+    "ds": "任选一期看之后 5 期的重号情况，附每个号的跟随率。"
+   },
+   "distsel": {
+    "dv": "三区比、红球单号频次、蓝球大小分布在同一个页面看全。",
+    "ds": "三区比、红球单号频次、蓝球大小分布在同一个页面看全。"
+   },
+   "wheel": {
+    "dv": "池内任意 4 个号必被至少一注包含，注数压到最小覆盖集。",
+    "ds": "池内任意 4 个号必被至少一注包含，注数压到最小覆盖集。"
+   },
+   "dan": {
+    "dv": "锁定 1–5 个必出胆码，其余位置按热号、冷号、久未出三种思路轮流补，一次出 10 注不重复，附同策略近 10 期回看。",
+    "ds": "锁定 1–5 个必出胆码，其余位置按热号、冷号、久未出三种思路轮流补，一次出 10 注不重复，附同策略近 10 期回看。"
+   },
+   "star": {
+    "dv": "热号延续、冷号回补、上期重号、三区均衡、上期邻号五套方案，每套标思路，并给近 20 期合计中奖率。",
+    "ds": "热号延续、冷号回补、上期重号、三区均衡、上期邻号五套方案，每套标思路，并给近 20 期合计中奖率。"
+   },
+   "cons": {
+    "dv": "连号走势：连号出现/断档的期次分布，会员可看全部期次与标记。",
+    "ds": "连号走势：连号出现/断档的期次分布，会员可看全部期次与标记。"
+   },
+   "miss": {
+    "dv": "遗漏选号：按每个号码当前遗漏挑号，会员可用全部遗漏档位与组合。",
+    "ds": "遗漏选号：按每个号码当前遗漏挑号，会员可用全部遗漏档位与组合。"
+   },
+   "redfreq": {
+    "dv": "红球号码：单号出现频次与热度分层，会员可看完整统计窗口。",
+    "ds": "红球号码：单号出现频次与热度分层，会员可看完整统计窗口。"
+   },
+   "head": {
+    "dv": "红球头尾：红球首位/末位的分布与走势，会员可看完整期次。",
+    "ds": "红球头尾：红球首位/末位的分布与走势，会员可看全部期次与标记。"
+   },
+   "bluetail": {
+    "dv": "蓝球尾数：蓝球尾数 0–9 的分布与回补节奏，会员可看完整期次。",
+    "ds": "蓝球尾数：蓝球尾数 0–9 的分布与回补节奏，会员可看全部期次与标记。"
+   },
+   "ccons": {
+    "dv": "连号走势：连号出现/断档的期次分布，会员可看全部期次与标记。",
+    "ds": "连号走势：连号出现/断档的期次分布，会员可看全部期次与标记。"
+   },
+   "cmiss": {
+    "dv": "红球遗漏：每个红球当前遗漏与历史最大遗漏，会员可看完整历史。",
+    "ds": "红球遗漏：每个红球当前遗漏与历史最大遗漏，会员可看完整历史。"
+   },
+   "credfreq": {
+    "dv": "红球号码：单号出现频次与热度分层，会员可看完整统计窗口。",
+    "ds": "红球号码：单号出现频次与热度分层，会员可看完整统计窗口。"
+   },
+   "chead": {
+    "dv": "红球头尾：红球首位/末位的分布与走势，会员可看完整期次。",
+    "ds": "红球头尾：红球首位/末位的分布与走势，会员可看全部期次与标记。"
+   },
+   "cbluetail": {
+    "dv": "蓝球尾数：蓝球尾数 0–9 的分布与回补节奏，会员可看完整期次。",
+    "ds": "蓝球尾数：蓝球尾数 0–9 的分布与回补节奏，会员可看全部期次与标记。"
+   },
+   "chot": {
+    "dv": "近 10 期红球、蓝球的出现次数热力图，加上当前遗漏最久的号，冷热一屏看清。",
+    "ds": "近 10 期红球、蓝球的出现次数热力图，加上当前遗漏最久的号，冷热一屏看清。"
+   },
+   "cbmiss": {
+    "dv": "",
+    "ds": ""
+   },
+   "csummiss": {
+    "dv": "",
+    "ds": ""
+   },
+   "czhmiss": {
+    "dv": "",
+    "ds": ""
+   },
+   "prob": {
+    "dv": "本期 10 注逐注模型分、红球概率榜 10 个号全开，另含 V3 三路审计与组对加权推荐；非会员看前 5 个号概率和前 3 条综合推荐。",
+    "ds": "本期 10 注逐注模型分、红球概率榜 10 个号全开，另含 V3 三路审计与组对加权推荐；非会员看前 5 个号概率和前 3 条综合推荐。"
+   }
+  },
+  "rightOrder": []
+ },
+ "checkin": {
+  "tip": "每天签到 +1 天，连续签到有提醒"
+ },
+ "features": {
+  "hide": []
+ },
+ "sync": {
+  "auto": true,
+  "time": "21:17",
+  "detailN": 60,
+  "retryGap": 3,
+  "note": "",
+  "catchup": true,
+  "catchupH": 6,
+  "detailGap": 5,
+  "sources": [
+   {
+    "id": "sina",
+    "on": true
+   },
+   {
+    "id": "zhcw",
+    "on": true
+   },
+   {
+    "id": "cjcp",
+    "on": true
+   },
+   {
+    "id": "cwl",
+    "on": true
+   }
+  ],
+  "updated": "2026-12-16 03:32"
+ },
+ "newsSync": {
+  "auto": true,
+  "time": "06:00",
+  "dedupe": true,
+  "addPerCat": 20,
+  "intervalH": 2,
+  "sources": [
+   {
+    "id": "cwl",
+    "name": "中国福彩网",
+    "type": "cwl",
+    "url": "https://www.cwl.gov.cn",
+    "on": true
+   },
+   {
+    "id": "zhcw",
+    "name": "中彩网",
+    "type": "zhcw",
+    "url": "https://www.zhcw.com/",
+    "on": true
+   },
+   {
+    "id": "sina",
+    "name": "新浪彩票",
+    "type": "sina",
+    "url": "https://lotto.sina.cn/ssq/",
+    "on": true
+   },
+   {
+    "id": "hbfc",
+    "name": "湖北福彩",
+    "type": "hbfc",
+    "url": "http://www.hbfcw.cn",
+    "on": true
+   },
+   {
+    "id": "gdfc",
+    "name": "广东福彩",
+    "type": "gdfc",
+    "url": "http://www.gdfc.org.cn",
+    "on": true
+   },
+   {
+    "id": "ytfc",
+    "name": "烟台福彩",
+    "type": "ytfc",
+    "url": "https://www.qlfc.com.cn",
+    "on": true
+   },
+   {
+    "id": "gsfc",
+    "name": "甘肃福彩",
+    "type": "prov",
+    "url": "http://www.gsflcp.com",
+    "on": true
+   },
+   {
+    "id": "hebfc",
+    "name": "河北福彩",
+    "type": "prov",
+    "url": "https://www.hebfucai.cn",
+    "on": true
+   },
+   {
+    "id": "zjfc",
+    "name": "浙江福彩",
+    "type": "prov",
+    "url": "http://www.zjflcp.com",
+    "on": true
+   },
+   {
+    "id": "shfc",
+    "name": "上海福彩",
+    "type": "prov",
+    "url": "https://www.swlc.net.cn",
+    "on": true
+   },
+   {
+    "id": "sxfc",
+    "name": "陕西福彩",
+    "type": "prov",
+    "url": "https://www.sxfc.gov.cn",
+    "on": true
+   },
+   {
+    "id": "gxfc",
+    "name": "广西福彩",
+    "type": "prov",
+    "url": "https://www.gxcaipiao.com.cn",
+    "on": true
+   },
+   {
+    "id": "hnfc",
+    "name": "湖南福彩",
+    "type": "prov",
+    "url": "http://mzt.hunan.gov.cn",
+    "on": true
+   },
+   {
+    "id": "tips",
+    "name": "经验技巧",
+    "type": "tips",
+    "url": "https://m.17500.cn/ssq/",
+    "on": true
+   }
+  ],
+  "updated": "2026-12-10 23:17"
+ },
+ "brand": {
+  "on": false,
+  "name": "彩数网 —— 双色球数据、资讯与彩友交流，一站聚合。",
+  "desc": "彩数网提供双色球开奖数据、走势图、号码分析与彩友社区，数据驱动、理性看号，一站获取双色球资讯与交流。"
+ },
+ "service": {
+  "on": true,
+  "title": "客服小二",
+  "wechat": "toubizhong_kf",
+  "phone": "",
+  "hours": "每天 9:00–21:00，开奖当晚到 23:00",
+  "qr": "",
+  "tips": "选号、图表工具、拍票核对、会员权益都可以问；不荐号、不代购、不兑奖、不收费。"
+ },
+ "badges": {
+  "ticket": "新",
+  "live": "",
+  "prob": "10注",
+  "member": "免广告",
+  "channel": "大模型"
+ },
+ "pops": {
+  "vipSkip": true,
+  "ads": {
+   "member": {
+    "on": false,
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "home",
+    "scroll": 60,
+    "freq": "week"
+   },
+   "shake": {
+    "on": false,
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "home",
+    "scroll": 60,
+    "freq": "week"
+   },
+   "tip": {
+    "on": false,
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "home",
+    "scroll": 60,
+    "freq": "week"
+   },
+   "diag": {
+    "on": true,
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "rec",
+    "scroll": 60,
+    "freq": "week"
+   }
+  },
+  "list": [
+   {
+    "id": "p_member",
+    "name": "会员专区",
+    "style": "member",
+    "on": false,
+    "plat": [
+     "phone",
+     "pc",
+     "app"
+    ],
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "home",
+    "scroll": 60,
+    "freq": "week",
+    "img": "",
+    "url": "",
+    "go": "member",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "guide"
+   },
+   {
+    "id": "p_shake",
+    "name": "模拟摇奖",
+    "style": "shake",
+    "on": false,
+    "plat": [
+     "phone",
+     "pc",
+     "app"
+    ],
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "home",
+    "scroll": 60,
+    "freq": "week",
+    "img": "",
+    "url": "",
+    "go": "shake",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "guide"
+   },
+   {
+    "id": "p_tip",
+    "name": "经验技巧",
+    "style": "tip",
+    "on": false,
+    "plat": [
+     "phone",
+     "pc",
+     "app"
+    ],
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "home",
+    "scroll": 60,
+    "freq": "week",
+    "img": "",
+    "url": "",
+    "go": "tips",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "guide"
+   },
+   {
+    "id": "p_diag",
+    "name": "号码诊断",
+    "style": "diag",
+    "on": false,
+    "plat": [
+     "phone",
+     "pc",
+     "app"
+    ],
+    "trigger": "home_delay",
+    "delay": 3,
+    "scroll": 60,
+    "freq": "week",
+    "img": "",
+    "url": "",
+    "go": "diag",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "guide"
+   },
+   {
+    "id": "pmx25213g",
+    "name": "新手引导",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "mine",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_new_ip_v76.webp",
+    "url": "",
+    "go": "mine",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "去领取~",
+    "note": "",
+    "kind": "双色球",
+    "mark": "小财主",
+    "cat": "guide",
+    "imgRaw": "assets/pops/pop_new.webp",
+    "imgV": 164821
+   },
+   {
+    "id": "pmx25x6hk",
+    "name": "精华推荐",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": "5",
+    "page": "rec",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_pick_ip.webp",
+    "url": "",
+    "go": "draw",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "rec",
+    "imgRaw": "assets/pops/pop_pick.webp",
+    "txt": [
+     {
+      "x": 49.9,
+      "y": 59.66,
+      "fs": 5.75,
+      "wt": 900,
+      "parts": [
+       {
+        "t": "奖池 ",
+        "c": "#f41818"
+       },
+       {
+        "f": "pool",
+        "dft": "11.62",
+        "c": "#f41818"
+       },
+       {
+        "t": " 亿",
+        "c": "#f41818"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       31.22,
+       57.11,
+       68.56,
+       62.33
+      ],
+      "sx": 0.97
+     }
+    ]
+   },
+   {
+    "id": "px_hit",
+    "name": "双色球速览白卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "home_delay",
+    "delay": 3,
+    "page": "home",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_hit_ip.webp",
+    "url": "",
+    "go": "home",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "overview",
+    "imgRaw": "assets/pops/pop_hit.webp"
+   },
+   {
+    "id": "px_stat_blue",
+    "name": "开奖速览蓝卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_stat_blue.webp",
+    "url": "",
+    "go": "draw",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "overview",
+    "imgRaw": "assets/pops/pop_stat_blue.webp",
+    "txt": [
+     {
+      "x": 27.29,
+      "y": 65.64,
+      "fs": 7.88,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "span",
+        "dft": "4",
+        "c": "#f41818"
+       },
+       {
+        "t": "期",
+        "c": "#3a3a3a",
+        "fs": 4.89
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       20.33,
+       62.29,
+       33.67,
+       69
+      ],
+      "sx": 0.917
+     },
+     {
+      "x": 73.09,
+      "y": 65.36,
+      "fs": 9.42,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "pct",
+        "dft": "100",
+        "c": "#f41818"
+       },
+       {
+        "t": "%",
+        "c": "#3a3a3a",
+        "fs": 5.84
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       62.22,
+       62.2,
+       84.22,
+       68.71
+      ],
+      "sx": 0.877
+     }
+    ],
+    "imgV": 1
+   },
+   {
+    "id": "px_stat_red",
+    "name": "彩数网速览红金卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_stat_red.webp",
+    "url": "",
+    "go": "draw",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "overview",
+    "imgRaw": "assets/pops/pop_stat_red.webp",
+    "txt": [
+     {
+      "x": 22.24,
+      "y": 66.03,
+      "fs": 6.5,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "span",
+        "dft": "4",
+        "c": "#f41818"
+       },
+       {
+        "t": "期",
+        "c": "#3a3a3a",
+        "fs": 4.29
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       16.11,
+       63.32,
+       27.89,
+       69.05
+      ],
+      "sx": 0.896
+     },
+     {
+      "x": 71.96,
+      "y": 66.15,
+      "fs": 7.2,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "pct",
+        "dft": "100",
+        "c": "#f41818"
+       },
+       {
+        "t": "%",
+        "c": "#3a3a3a",
+        "fs": 5.09
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       62,
+       63.04,
+       82,
+       68.67
+      ],
+      "sx": 0.913
+     }
+    ],
+    "imgV": 1
+   },
+   {
+    "id": "px_hot_flame",
+    "name": "实时热点橙火焰卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_hot_flame_blank.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "hot",
+    "imgRaw": "assets/pops/pop_hot_flame.webp",
+    "txt": [
+     {
+      "x": 16.84,
+      "y": 63.7,
+      "fs": 5.24,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "heatHot",
+        "dft": "09",
+        "c": "#d90c0c"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       13.56,
+       62.11,
+       20,
+       65.2
+      ],
+      "sx": 1.035
+     },
+     {
+      "x": 60.27,
+      "y": 63.66,
+      "fs": 5.51,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "heatCold",
+        "dft": "08",
+        "c": "#1175e1"
+       }
+      ],
+      "_ty": "blue",
+      "st": 0.2,
+      "_tgt": [
+       56.67,
+       60.98,
+       63.22,
+       66.18
+      ],
+      "sx": 1.198
+     }
+    ]
+   },
+   {
+    "id": "px_hot_blue",
+    "name": "实时热点蓝白卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_hot_blue_blank.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "hot",
+    "imgRaw": "assets/pops/pop_hot_blue.webp",
+    "txt": [
+     {
+      "x": 14.82,
+      "y": 61.99,
+      "fs": 5.54,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "heatHot",
+        "dft": "09",
+        "c": "#dc0f0f"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       11.33,
+       60.31,
+       18.44,
+       63.94
+      ],
+      "sx": 1.119
+     },
+     {
+      "x": 58.45,
+      "y": 62.17,
+      "fs": 5.72,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "heatCold",
+        "dft": "08",
+        "c": "#0d70df"
+       }
+      ],
+      "_ty": "blue",
+      "st": 0.2,
+      "_tgt": [
+       54.33,
+       59.22,
+       61.78,
+       64.94
+      ],
+      "sx": 1.283
+     }
+    ]
+   },
+   {
+    "id": "px_hot_white",
+    "name": "开奖速览白卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_hot_white.webp",
+    "url": "",
+    "go": "draw",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "overview",
+    "imgRaw": "assets/pops/pop_hot_white.webp",
+    "txt": [
+     {
+      "x": 50.61,
+      "y": 40.72,
+      "fs": 5.6,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "issue",
+        "dft": "2026138",
+        "c": "#1b1b1b"
+       },
+       {
+        "t": " 期",
+        "c": "#1b1b1b"
+       }
+      ],
+      "_ty": "dark",
+      "st": 0.2,
+      "_tgt": [
+       34,
+       38.2,
+       67.11,
+       43.45
+      ],
+      "sx": 1.004
+     }
+    ],
+    "imgV": 1
+   },
+   {
+    "id": "px_hot_prize",
+    "name": "奖池速览橙黄卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_hot_prize.webp",
+    "url": "",
+    "go": "draw",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "overview",
+    "txt": [
+     {
+      "x": 49.7,
+      "y": 39.37,
+      "fs": 5.9,
+      "wt": 900,
+      "sx": 1.118,
+      "parts": [
+       {
+        "f": "issue",
+        "dft": "2026138",
+        "post": "期",
+        "c": "#14100d",
+        "st": "0.04|#14100d"
+       }
+      ]
+     },
+     {
+      "x": 49.8,
+      "y": 50.79,
+      "fs": 12.35,
+      "wt": 900,
+      "sx": 0.975,
+      "parts": [
+       {
+        "t": "奖池 ",
+        "c": "#dc1013",
+        "st": "0.42|#dc1013"
+       },
+       {
+        "f": "pool",
+        "dft": "11.62",
+        "c": "#dc1013",
+        "st": "0.42|#dc1013"
+       },
+       {
+        "t": " 亿",
+        "c": "#dc1013",
+        "st": "0.42|#dc1013"
+       }
+      ]
+     },
+     {
+      "x": 55.7,
+      "y": 66.68,
+      "fs": 6.65,
+      "wt": 700,
+      "sx": 1.06,
+      "parts": [
+       {
+        "t": "双色球",
+        "c": "#3f4a52"
+       },
+       {
+        "t": "  ",
+        "c": "#000000"
+       },
+       {
+        "t": "实时热点",
+        "c": "#f0501e"
+       }
+      ]
+     }
+    ],
+    "imgRaw": "assets/pops/pop_hot_prize.webp",
+    "imgV": 1
+   },
+   {
+    "id": "px_miss_star",
+    "name": "遗漏宝星星白卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_miss_star.webp",
+    "url": "",
+    "go": "miss",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "miss"
+   },
+   {
+    "id": "px_miss_white",
+    "name": "遗漏宝云朵黄卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_miss_white_blank.webp",
+    "url": "",
+    "go": "miss",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "miss",
+    "imgRaw": "assets/pops/pop_miss_white.webp",
+    "txt": [
+     {
+      "x": 49.84,
+      "y": 43.64,
+      "fs": 5.96,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "issue",
+        "dft": "2026138",
+        "c": "#1b1b1b"
+       },
+       {
+        "t": " 期",
+        "c": "#1b1b1b"
+       }
+      ],
+      "_ty": "dark",
+      "st": 0.2,
+      "_tgt": [
+       32.78,
+       41.38,
+       67,
+       46.5
+      ],
+      "sx": 1
+     },
+     {
+      "x": 49.66,
+      "y": 53.01,
+      "fs": 7.04,
+      "wt": 900,
+      "parts": [
+       {
+        "t": "数据完整 ",
+        "c": "#f41818"
+       },
+       {
+        "f": "pct",
+        "dft": "100",
+        "c": "#f41818"
+       },
+       {
+        "t": "%",
+        "c": "#f41818"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       24.22,
+       50.05,
+       75,
+       56.16
+      ],
+      "sx": 0.976
+     }
+    ]
+   },
+   {
+    "id": "px_miss_blue",
+    "name": "遗漏宝蓝底大眼卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_miss_blue.webp",
+    "url": "",
+    "go": "miss",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "miss"
+   },
+   {
+    "id": "px_ma_screen",
+    "name": "均线分析绿屏卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_ma_screen_blank.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "trend",
+    "imgRaw": "assets/pops/pop_ma_screen.webp",
+    "txt": [
+     {
+      "x": 49.94,
+      "y": 40.32,
+      "fs": 6.32,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "issue",
+        "dft": "2026138",
+        "c": "#1b1b1b"
+       },
+       {
+        "t": " 期",
+        "c": "#1b1b1b"
+       }
+      ],
+      "_ty": "dark",
+      "st": 0.2,
+      "_tgt": [
+       31.33,
+       37.68,
+       68.56,
+       43.37
+      ],
+      "sx": 1.006
+     },
+     {
+      "x": 50.27,
+      "y": 50.11,
+      "fs": 6.68,
+      "wt": 900,
+      "parts": [
+       {
+        "t": "数据完整 ",
+        "c": "#f41818"
+       },
+       {
+        "f": "pct",
+        "dft": "100",
+        "c": "#f41818"
+       },
+       {
+        "t": "%",
+        "c": "#f41818"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       25.44,
+       47.31,
+       75,
+       53.42
+      ],
+      "sx": 1.002
+     }
+    ]
+   },
+   {
+    "id": "px_ma_glow",
+    "name": "均线分析暖光卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_ma_glow_blank.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "trend",
+    "imgRaw": "assets/pops/pop_ma_glow.webp",
+    "txt": [
+     {
+      "x": 49.89,
+      "y": 36.07,
+      "fs": 6.43,
+      "wt": 900,
+      "parts": [
+       {
+        "f": "issue",
+        "dft": "2026138",
+        "c": "#1b1b1b"
+       },
+       {
+        "t": " 期",
+        "c": "#1b1b1b"
+       }
+      ],
+      "_ty": "dark",
+      "st": 0.2,
+      "_tgt": [
+       30.89,
+       33.37,
+       68.67,
+       39.06
+      ],
+      "sx": 1.002
+     },
+     {
+      "x": 49.95,
+      "y": 46.18,
+      "fs": 7.04,
+      "wt": 900,
+      "parts": [
+       {
+        "t": "数据完整 ",
+        "c": "#f41818"
+       },
+       {
+        "f": "pct",
+        "dft": "100",
+        "c": "#f41818"
+       },
+       {
+        "t": "%",
+        "c": "#f41818"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       23.89,
+       43.13,
+       75.89,
+       49.44
+      ],
+      "sx": 1.002
+     }
+    ]
+   },
+   {
+    "id": "px_ma_orange",
+    "name": "均线分析橙底卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_ma_orange.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "trend"
+   },
+   {
+    "id": "px_dan_yellow",
+    "name": "胆拖图黄色方块卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_dan_yellow.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "pick"
+   },
+   {
+    "id": "px_dan_navy",
+    "name": "胆拖图米黄表格卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_dan_navy.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "pick"
+   },
+   {
+    "id": "px_dist_green",
+    "name": "选号分布薄荷绿卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "tools",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_dist_green.webp",
+    "url": "",
+    "go": "distsel",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "pick"
+   },
+   {
+    "id": "px_board",
+    "name": "选号黑板教师卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "tools",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_board_ip_v2.webp",
+    "url": "",
+    "go": "simpick",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "pick",
+    "imgRaw": "assets/pops/pop_board.webp",
+    "txt": [
+     {
+      "x": 50.35,
+      "y": 49.54,
+      "fs": 4.07,
+      "wt": 800,
+      "parts": [
+       {
+        "f": "issue",
+        "dft": "2026138",
+        "c": "#1b1b1b"
+       },
+       {
+        "t": " 期",
+        "c": "#1b1b1b"
+       }
+      ],
+      "_ty": "dark",
+      "st": 0.2,
+      "_tgt": [
+       38.78,
+       47.81,
+       61.78,
+       51.48
+      ],
+      "sx": 1.023
+     }
+    ]
+   },
+   {
+    "id": "px_line_red",
+    "name": "画线方案红卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "draw",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_line_red.webp",
+    "url": "",
+    "go": "trend",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "trend"
+   },
+   {
+    "id": "px_pick_red",
+    "name": "精华推荐红金卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "rec",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_pick_red_blank.webp",
+    "url": "",
+    "go": "rec",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "rec",
+    "imgRaw": "assets/pops/pop_pick_red.webp",
+    "txt": [
+     {
+      "x": 49.67,
+      "y": 64.97,
+      "fs": 6.85,
+      "wt": 900,
+      "parts": [
+       {
+        "t": "奖池 ",
+        "c": "#f41818"
+       },
+       {
+        "f": "pool",
+        "dft": "11.62",
+        "c": "#f41818"
+       },
+       {
+        "t": " 亿",
+        "c": "#f41818"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       28.02,
+       62.01,
+       71.53,
+       68.6
+      ],
+      "sx": 1.002
+     }
+    ]
+   },
+   {
+    "id": "px_pick_yellow",
+    "name": "精华推荐明黄卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "rec",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_pick_yellow_blank.webp",
+    "url": "",
+    "go": "rec",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "rec",
+    "imgRaw": "assets/pops/pop_pick_yellow.webp",
+    "txt": [
+     {
+      "x": 49.95,
+      "y": 59.15,
+      "fs": 5.73,
+      "wt": 900,
+      "parts": [
+       {
+        "t": "奖池 ",
+        "c": "#f41818"
+       },
+       {
+        "f": "pool",
+        "dft": "11.62",
+        "c": "#f41818"
+       },
+       {
+        "t": " 亿",
+        "c": "#f41818"
+       }
+      ],
+      "_ty": "color",
+      "st": 0.42,
+      "_tgt": [
+       31.78,
+       56.55,
+       67.89,
+       61.85
+      ],
+      "sx": 0.996
+     }
+    ]
+   },
+   {
+    "id": "px_pick_purple",
+    "name": "达人速览紫卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "rec",
+    "scroll": 60,
+    "freq": "week",
+    "img": "assets/pops/pop_pick_purple_ip.webp",
+    "url": "",
+    "go": "rec",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "rec",
+    "imgRaw": "assets/pops/pop_pick_purple.webp"
+   },
+   {
+    "id": "px_pick_gold",
+    "name": "达人速览橙金卡",
+    "style": "pic",
+    "on": false,
+    "plat": [
+     "phone",
+     "app"
+    ],
+    "trigger": "page",
+    "delay": 3,
+    "page": "rec",
+    "scroll": 60,
+    "freq": "session",
+    "img": "assets/pops/pop_pick_gold_ip.webp",
+    "url": "",
+    "go": "rec",
+    "t1": "",
+    "t2": "",
+    "s": "",
+    "cta": "",
+    "note": "",
+    "cat": "rec",
+    "imgRaw": "assets/pops/pop_pick_gold.webp"
+   }
+  ],
+  "cats": [
+   {
+    "k": "overview",
+    "t": "开奖速览",
+    "c": "#e8573a",
+    "d": "期数与奖池的速览卡，适合首页/开奖页拉停留"
+   },
+   {
+    "k": "hot",
+    "t": "实时热点",
+    "c": "#f08a24",
+    "d": "冷热号与火焰视觉，强调“正在开奖”"
+   },
+   {
+    "k": "miss",
+    "t": "遗漏分析",
+    "c": "#4a7cf0",
+    "d": "遗漏宝 IP + 概率表，导向遗漏页"
+   },
+   {
+    "k": "trend",
+    "t": "均线走势",
+    "c": "#2f9e6a",
+    "d": "走势图 / 均线 / 画线，导向走势工具"
+   },
+   {
+    "k": "pick",
+    "t": "胆拖选号",
+    "c": "#8a5cf0",
+    "d": "胆拖矩阵、选号分布、黑板观察，导向选号工具"
+   },
+   {
+    "k": "rec",
+    "t": "达人推荐",
+    "c": "#c0399f",
+    "d": "精华推荐与达人速览，导向推荐页"
+   },
+   {
+    "k": "guide",
+    "t": "引导与常规",
+    "c": "#6b7a92",
+    "d": "新手引导、会员/摇奖/技巧/诊断等常规模板"
+   }
+  ],
+  "pick": {
+   "mode": "rotate",
+   "note": "同一频道有多条弹窗时怎么选：都弹 / 只弹排序第一条 / 随机一条 / 轮流展示。排序就是清单里的上下顺序，可用每行的 ↑↓ 调。"
+  }
+ },
+ "posts": {
+  "hidden": [],
+  "extra": []
+ },
+ "splash": {
+  "on": true,
+  "img": "assets/splash_bg.jpg",
+  "imgVer": 1796491575,
+  "sec": "3",
+  "freq": "session",
+  "updated": "2026-12-06 01:26"
+ },
+ "charts": {
+  "list": [
+   {
+    "k": "trend",
+    "t": "基本走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "red",
+    "t": "红球走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "blue",
+    "t": "蓝球走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "cons",
+    "t": "连号走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "repeat",
+    "t": "重号走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "week",
+    "t": "开奖日走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "big",
+    "t": "大小走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "odd",
+    "t": "奇偶走势",
+    "cat": "走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "prime",
+    "t": "红球质合",
+    "cat": "红球形态",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "road",
+    "t": "红 012 路",
+    "cat": "红球形态",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "wx",
+    "t": "五行走势",
+    "cat": "红球形态",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "zone",
+    "t": "区间走势",
+    "cat": "红球形态",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "sum",
+    "t": "和值走势",
+    "cat": "数值走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "sumtail",
+    "t": "和尾走势",
+    "cat": "数值走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "span",
+    "t": "跨度走势",
+    "cat": "数值走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "ac",
+    "t": "AC 值走势",
+    "cat": "数值走势",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "tail",
+    "t": "尾数分布",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "miss",
+    "t": "红球遗漏",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   },
+   {
+    "k": "bmiss",
+    "t": "蓝球遗漏",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   },
+   {
+    "k": "summiss",
+    "t": "和值遗漏",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   },
+   {
+    "k": "dxmiss",
+    "t": "大小比遗漏",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "jomiss",
+    "t": "奇偶比遗漏",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "kdmiss",
+    "t": "跨度遗漏",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 0,
+    "vip": false
+   },
+   {
+    "k": "zhmiss",
+    "t": "质合比遗漏",
+    "cat": "分布与遗漏",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   },
+   {
+    "k": "redfreq",
+    "t": "红球号码",
+    "cat": "号码与边界",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   },
+   {
+    "k": "head",
+    "t": "红球头尾",
+    "cat": "号码与边界",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   },
+   {
+    "k": "bluetail",
+    "t": "蓝球尾数",
+    "cat": "号码与边界",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   },
+   {
+    "k": "hot",
+    "t": "冷热热点",
+    "cat": "号码与边界",
+    "on": true,
+    "tier": 1,
+    "vip": true
+   }
+  ],
+  "note": "共 28 项：展示 28 张（会员图 4 张）"
+ },
+ "grow": {
+  "on": true,
+  "dailyCap": 25,
+  "bonus": {
+   "vip": 1.2,
+   "svip": 1.5
+  },
+  "rules": {
+   "visit": 1,
+   "plan": 2,
+   "planCap": 10,
+   "unlock": 1,
+   "unlockCap": 6,
+   "streak": 1.2,
+   "streakCap": 10,
+   "reg": 15,
+   "phone": 10,
+   "checkin": 1
+  },
+  "levels": [
+   {
+    "k": 1,
+    "name": "小彩迷",
+    "need": 0,
+    "unlock": 1,
+    "charts": 3,
+    "disc": 0
+   },
+   {
+    "k": 2,
+    "name": "常客",
+    "need": 60,
+    "unlock": 2,
+    "charts": 5,
+    "disc": 0
+   },
+   {
+    "k": 3,
+    "name": "老手",
+    "need": 240,
+    "unlock": 4,
+    "charts": 99,
+    "disc": 0
+   },
+   {
+    "k": 4,
+    "name": "行家",
+    "need": 1000,
+    "unlock": 6,
+    "charts": 99,
+    "disc": 5
+   },
+   {
+    "k": 5,
+    "name": "高手",
+    "need": 2800,
+    "unlock": 10,
+    "charts": 99,
+    "disc": 10
+   },
+   {
+    "k": 6,
+    "name": "宗师",
+    "need": 8000,
+    "unlock": 12,
+    "charts": 99,
+    "disc": 15
+   }
+  ],
+  "draw": {
+   "on": true,
+   "mult": 2,
+   "days": [
+    1,
+    3,
+    6
+   ]
+  }
+ },
+ "pts": {
+  "cap": 200,
+  "rules": {
+   "star_view": {
+    "t": "看彩迷推荐",
+    "g": 5,
+    "n": 1
+   },
+   "star_fav": {
+    "t": "收藏一套方案",
+    "g": 2,
+    "n": 5
+   },
+   "star_share": {
+    "t": "分享一套方案",
+    "g": 5,
+    "n": 3
+   },
+   "dan_gen": {
+    "t": "生成绕胆图",
+    "g": 3,
+    "n": 3
+   }
+  },
+  "skus": [
+   {
+    "k": "d3",
+    "cost": 300,
+    "days": 3,
+    "t": "3 天会员"
+   },
+   {
+    "k": "d10",
+    "cost": 900,
+    "days": 10,
+    "t": "10 天会员"
+   },
+   {
+    "k": "d30",
+    "cost": 2400,
+    "days": 30,
+    "t": "30 天会员"
+   }
+  ]
+ },
+ "coupon": {
+  "on": true,
+  "per": 1,
+  "days": 5,
+  "exp": 30,
+  "vip": {
+   "on": true,
+   "per": 1,
+   "days": 3,
+   "exp": 30
+  },
+  "svip": {
+   "on": true,
+   "per": 1,
+   "days": 5,
+   "exp": 30
+  }
+ },
+ "quick": {
+  "free": 3,
+  "vip": 20,
+  "svip": 0
+ },
+ "nav": {
+  "tiles": [
+   {
+    "go": "ticket",
+    "t": "拍票查奖",
+    "on": true
+   },
+   {
+    "go": "live",
+    "t": "开奖直播",
+    "on": true
+   },
+   {
+    "go": "prob",
+    "t": "最新推荐",
+    "on": true
+   },
+   {
+    "go": "simpick",
+    "t": "模拟选号",
+    "on": true
+   },
+   {
+    "go": "shake",
+    "t": "模拟摇奖",
+    "on": true
+   },
+   {
+    "go": "tips",
+    "t": "经验技巧",
+    "on": true
+   },
+   {
+    "go": "charts",
+    "t": "走势图",
+    "on": true
+   },
+   {
+    "go": "news",
+    "t": "情报资讯",
+    "on": true
+   },
+   {
+    "go": "channel",
+    "t": "荐票频道",
+    "on": true
+   },
+   {
+    "go": "toolbox",
+    "t": "工具箱",
+    "on": true
+   },
+   {
+    "go": "member",
+    "t": "会员专区",
+    "on": false
+   }
+  ],
+  "tabs": {
+   "home": "首页",
+   "draw": "开奖",
+   "rec": "推荐",
+   "tools": "社区互动",
+   "mine": "我的"
+  }
+ },
+ "mine": {
+  "order": [
+   "mc",
+   "gold",
+   "coupon",
+   "tk",
+   "acc",
+   "stats",
+   "wide",
+   "ad",
+   "ico"
+  ],
+  "off": [
+   "acc",
+   "tk"
+  ]
+ },
+ "help": {
+  "faq": [
+   {
+    "q": "会员开通后没到账",
+    "a": "卡密兑换成功但权益没变？先下拉刷新一次；仍不到账把卡密后 6 位发给我们，查到账时间。",
+    "on": true
+   },
+   {
+    "q": "卡密显示已使用",
+    "a": "一张卡密只能兑换一次，换设备再兑换会提示已使用。会员跟着账号走，不用重新兑。",
+    "on": true
+   },
+   {
+    "q": "图表额度每天几次",
+    "a": "免费区按成长等级：Lv1 每天 3 张、Lv2 5 张、Lv3 起不限；会员图表全开不限次。开奖日额度翻倍。",
+    "on": true
+   },
+   {
+    "q": "积分能提现吗",
+    "a": "不能。积分只能兑会员天数，不是现金，也不能转让或折现。",
+    "on": true
+   }
+  ]
+ },
+ "sms": {
+  "on": false,
+  "dev": true,
+  "sign": "彩数网",
+  "tpl": "",
+  "ak": "",
+  "sk": "",
+  "region": "cn-hangzhou",
+  "note": "on=true 才真发短信；dev=true 时验证码回给前端，仅本机联调"
+ },
+ "adminNav": {
+  "groups": {
+   "g1": "内容管理",
+   "g2": "广告投放",
+   "g3": "运营中心",
+   "g4": "页面管理",
+   "g6": "站点管理",
+   "g5": "财务中心"
+  },
+  "layout": {
+   "g1": [
+    "news",
+    "notes",
+    "sync",
+    "posts",
+    "tk"
+   ],
+   "g2": [
+    "ads",
+    "splash",
+    "pops"
+   ],
+   "g3": [
+    "um",
+    "umc",
+    "grow",
+    "faq",
+    "svc"
+   ],
+   "g4": [
+    "frontmap",
+    "nav",
+    "minefn"
+   ],
+   "g6": [
+    "seo",
+    "aseo",
+    "preflight",
+    "drawaudit"
+   ],
+   "g5": [
+    "fin",
+    "shop",
+    "agent"
+   ]
+  },
+  "ts": "2026-12-15T19:22:10.975Z"
+ },
+ "tools": {
+  "list": [
+   {
+    "k": "live",
+    "t": "开奖直播",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "shake",
+    "t": "模拟摇奖",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "simpick",
+    "t": "模拟选号",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "ticket",
+    "t": "拍票查奖",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "quick",
+    "t": "快速查奖",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "calc",
+    "t": "奖金计算",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "draw",
+    "t": "历史开奖",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "prob",
+    "t": "AI 预测",
+    "cat": "常用",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "diag",
+    "t": "号码诊断",
+    "cat": "选号与分析",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "miss",
+    "t": "遗漏选号",
+    "cat": "选号与分析",
+    "on": true,
+    "tier": 1
+   },
+   {
+    "k": "shrink",
+    "t": "缩水过滤",
+    "cat": "助选",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "follow",
+    "t": "历史跟随",
+    "cat": "助选",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "distsel",
+    "t": "选号分布",
+    "cat": "助选",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "wheel",
+    "t": "旋转矩阵",
+    "cat": "助选",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "dan",
+    "t": "绕胆图",
+    "cat": "助选",
+    "on": true,
+    "tier": 1
+   },
+   {
+    "k": "star",
+    "t": "彩迷推荐",
+    "cat": "助选",
+    "on": true,
+    "tier": 1
+   },
+   {
+    "k": "birthday",
+    "t": "生日号",
+    "cat": "趣味组合",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "anniv",
+    "t": "纪念日号",
+    "cat": "趣味组合",
+    "on": true,
+    "tier": 0
+   },
+   {
+    "k": "phone",
+    "t": "手机号",
+    "cat": "趣味组合",
+    "on": true,
+    "tier": 0
+   }
+  ],
+  "note": "共 19 个工具：免费 11 · VIP 6 · SVIP 2"
+ },
+ "front": {
+  "updated": "2026-12-13 04:43",
+  "note": "前台展示台账。labels 是可改文案；audit 是仍在代码里、已登记待迁移的展示项。前台读不到时用代码默认值兜底。",
+  "labels": {
+   "toolboxTitle": "助选工具箱",
+   "toolboxMore": "全部工具",
+   "drawCountdown": "距第 {p} 期开奖剩余：",
+   "drawWait": "第 {p} 期开奖时间已到，等待官方数据入库",
+   "drawToday": "今晚 {t} 开奖",
+   "drawDate": "{m}月{d}日 {t} 开奖",
+   "drawRemind": "设置提醒",
+   "drawReminded": "✓ 已设置提醒",
+   "memberDetail": "权益详情",
+   "memberCompare": "会员对比 ›",
+   "memberCompareClose": "收起明细 ‹",
+   "memberShop": "自助购卡",
+   "memberShopSub": "支付成功 · 自动发卡",
+   "memberRedeem": "卡密兑换",
+   "memberRedeemSub": "登录后兑换 · 会员跟账号走",
+   "memberDemo": "本机演示开通（不扣费）",
+   "footerHome": "彩数网 · 福彩双色球数据资讯 ｜ 纯本地运行，数据不出本机 ｜ 理性购彩，量力而行",
+   "disclaimerData": "数据均由本地开奖库统计生成，仅供信息参考；理性购彩，未成年人不得购买彩票。",
+   "disclaimerBet": "理性购彩，量力而行；未成年人不得购买彩票。",
+   "unitDay": "天",
+   "unitHour": "时",
+   "unitMinute": "分",
+   "unitSecond": "秒",
+   "newsTabWin": "中奖新闻",
+   "newsTabSina": "新浪名家",
+   "newsTabAct": "派奖活动",
+   "newsTabMore": "更多资讯",
+   "drawTabPrize": "奖金明细",
+   "drawTabNews": "中奖新闻",
+   "drawNote": "- 开奖数据仅供参考，请以官方数据为准 -",
+   "memberColRight": "权益",
+   "memberColVip": "VIP",
+   "memberColSvip": "SVIP",
+   "memberColPrice": "价格",
+   "memberPriceHint": "等级折扣按当前档位现价计算；在线支付上线后按这个价下单，卡密兑换本身不涉及金额。",
+   "memberPayLive": "开通后解锁全部权益，支付跳转已配置。",
+   "memberPayOffline": "在线支付还没上线：点击不会扣款，也不会有任何下单动作。有卡密直接在下方「卡密兑换」开通；会员工具已按会员身份校验，其他功能不受影响。",
+   "memberDemoNote": "演示用：只在本机写入 {days} 天会员有效期，用来试付费发帖等会员功能；不跳支付、不扣任何费用。",
+   "memberShopDemoNote": "当前是演示环境：点购买会走模拟支付，不扣任何费用，支付成功后自动开卡并生成卡密回执。",
+   "memberShopLiveNote": "选择档位后跳转支付，支付成功会自动发卡；卡密同时出现在下方「卡密兑换」上方。",
+   "memberPayHint": "支付接口：",
+   "footerMineA": "彩数网 · 福彩双色球数据资讯站",
+   "footerMineB": "纯本地运行 · 数据不出本机 · 理性购彩，量力而行",
+   "splashFoot": "仅提供数据资讯与工具 · 不涉投注、代购、兑奖",
+   "newsFootTip": "内容为站内整理的方法思路，整理于 {date}；仅供阅读参考，不构成投注建议，请理性购彩。",
+   "newsFootSrc": "内容采集自 {src}，发布于 {date}，仅作资讯展示。",
+   "newsFootExp": "名家观点仅供数据参考，不构成投注建议，请理性购彩。",
+   "riskTitle": "风险提示",
+   "riskSub": "必读",
+   "riskP1": "双色球每期独立开奖，历史冷热与转移概率都不改变单注 1/17721088 的头奖概率。",
+   "riskP2": "本频道只做统计口径的横向对照，不构成投注建议，也不代表任何来源的官方输出。",
+   "memberGridVipTitle": "VIP {n} 项权益",
+   "memberGridSvipTitle": "SVIP 尊享 {n} 项权益",
+   "memberGridSvipNote": "在 VIP 全部权益之上，另加{items}。",
+   "memberGridSvipNoteEmpty": "在 VIP 全部权益之上，另加 SVIP 专属权益。",
+   "memberGridVipNote": "含 {n} 项权益；{extra}"
+  },
+  "audit": [
+   {
+    "area": "开屏页",
+    "t": "底部合规提示",
+    "src": "index.html:83",
+    "state": "moved",
+    "note": "已收进 front.labels.splashFoot，配置加载后回填开屏页。"
+   },
+   {
+    "area": "首页",
+    "t": "资讯频道四个标签",
+    "src": "app.js:7446",
+    "state": "moved",
+    "note": "已收进 front.labels.newsTab*。"
+   },
+   {
+    "area": "首页",
+    "t": "首页底部说明",
+    "src": "app.js:8957",
+    "state": "moved",
+    "note": "已收进 front.labels.footerHome。"
+   },
+   {
+    "area": "首页",
+    "t": "开奖倒计时单位",
+    "src": "app.js:14860",
+    "state": "moved",
+    "note": "已收进 front.labels.unit*。"
+   },
+   {
+    "area": "开奖页",
+    "t": "奖金明细 / 中奖新闻切换",
+    "src": "app.js:1913",
+    "state": "moved",
+    "note": "已收进 front.labels.drawTab*。"
+   },
+   {
+    "area": "开奖页",
+    "t": "开奖数据免责说明",
+    "src": "app.js:1899",
+    "state": "moved",
+    "note": "已收进 front.labels.drawNote。"
+   },
+   {
+    "area": "资讯页",
+    "t": "文章底部合规说明",
+    "src": "app.js:7554",
+    "state": "moved",
+    "note": "已收进 front.labels.newsFootTip / newsFootSrc / newsFootExp。"
+   },
+   {
+    "area": "会员页",
+    "t": "宫格标题与说明",
+    "src": "app.js:17096",
+    "state": "moved",
+    "note": "已收进 front.labels.memberGridVipTitle / memberGridSvipTitle / memberGridVipNote / memberGridSvipNote。"
+   },
+   {
+    "area": "会员页",
+    "t": "对比表表头与价格行",
+    "src": "app.js:17111",
+    "state": "moved",
+    "note": "已收进 front.labels.memberCol*。"
+   },
+   {
+    "area": "会员页",
+    "t": "价格提示",
+    "src": "app.js:17270",
+    "state": "moved",
+    "note": "已收进 front.labels.memberPriceHint。"
+   },
+   {
+    "area": "会员页",
+    "t": "支付未上线提示",
+    "src": "app.js:17275",
+    "state": "moved",
+    "note": "已收进 front.labels.memberPayOffline / memberPayLive。"
+   },
+   {
+    "area": "会员页",
+    "t": "自助购卡说明",
+    "src": "app.js:17296",
+    "state": "moved",
+    "note": "已收进 front.labels.memberShopDemoNote / memberShopLiveNote。"
+   },
+   {
+    "area": "会员页",
+    "t": "权益详情 / 对比 / 购卡 / 兑换 / 演示按钮",
+    "src": "app.js:17097/17156/17290/17323/17284",
+    "state": "moved",
+    "note": "已收进 front.labels。"
+   },
+   {
+    "area": "我的页",
+    "t": "页脚品牌行",
+    "src": "app.js:8568",
+    "state": "moved",
+    "note": "已拆成 front.labels.footerMineA / footerMineB。"
+   },
+   {
+    "area": "我的页",
+    "t": "风险提示整页",
+    "src": "app.js:8001",
+    "state": "moved",
+    "note": "已收进 front.labels.riskTitle / riskSub / riskP1 / riskP2。"
+   },
+   {
+    "area": "规则页",
+    "t": "开奖数据免责说明",
+    "src": "app.js:7577",
+    "state": "moved",
+    "note": "已收进 front.labels.drawNote。"
+   },
+   {
+    "area": "全局",
+    "t": "购彩提醒条",
+    "src": "app.js:5103",
+    "state": "moved",
+    "note": "已收进 front.labels.disclaimerBet。"
+   },
+   {
+    "area": "首页",
+    "t": "工具箱标题 / 更多入口",
+    "src": "app.js:880-881",
+    "state": "moved",
+    "note": "已收进 front.labels.toolboxTitle / toolboxMore。"
+   },
+   {
+    "area": "首页",
+    "t": "倒计时文案与提醒按钮",
+    "src": "app.js:14850-14868",
+    "state": "moved",
+    "note": "已收进 front.labels.draw*。"
+   },
+   {
+    "area": "全局",
+    "t": "帮助问答",
+    "src": "config.help.faq",
+    "state": "config",
+    "note": "后台帮助问答页可改。"
+   },
+   {
+    "area": "全局",
+    "t": "客服联系方式",
+    "src": "config.service",
+    "state": "config",
+    "note": "后台联系客服页可改。"
+   },
+   {
+    "area": "首页",
+    "t": "广告 / 弹窗 / 开屏",
+    "src": "config.ads / config.pops / config.splash",
+    "state": "config",
+    "note": "后台投放页可改。"
+   },
+   {
+    "area": "首页",
+    "t": "宫格入口与底栏名称",
+    "src": "config.nav.tiles / config.nav.tabs",
+    "state": "config",
+    "note": "后台首页宫格可改。"
+   },
+   {
+    "area": "工具 / 图表",
+    "t": "工具清单与图表清单",
+    "src": "config.tools.list / config.charts.list",
+    "state": "config",
+    "note": "后台会员中心清单可改。"
+   },
+   {
+    "area": "会员",
+    "t": "价格 / 天数 / 权益说明",
+    "src": "config.member",
+    "state": "config",
+    "note": "后台会员中心可改。"
+   }
+  ]
+ }
+}

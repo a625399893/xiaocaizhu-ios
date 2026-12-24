@@ -1,0 +1,200 @@
+{
+ "updated": "2026-12-01 22:40",
+ "tips": "pos 取值：floatBottom=全站底部导航栏上方浮动的一条通栏图片（只取第 1 条，透明底、右上角可关闭）；homeBanner=首页宫格下方横版位；mineBanner=我的页两张宽卡下方横版位；newsInline=资讯列表原生条（按数组顺序插在第 3、第 10 条后）；readEnd=资讯阅读层文末；drawBottom=开奖详情页奖金卡下方；recBottom=推荐页 10 注列表下方；drawTop=开奖页最新一期卡片与「近期开奖」之间的细横条；cmFeed=社区互动信息流第 3 条帖子后（原生卡，同位置放多条即按设备 A/B 轮播）。go 填站内页面（member、diag、ticket、tools…），url 填外链；start/end 为上下线日期，closable=false 表示不给关闭按钮；把 on 改成 false 即可下线。用户点 × 只隐藏到本次打开结束（重开即恢复）；另有 freq 字段控制展示频率：always 每次都出、session 本次打开一次、day 每天一次、week 每周一次、month 每月一次，按曝光计时。会员（localStorage.tbVipUntil 未过期）与 tbAdsOff=1 时全站不显示广告。",
+ "items": [
+  {
+   "id": "home_newuser_v2",
+   "pos": "floatBottom",
+   "img": "assets/ads/banner_newuser_float.webp",
+   "title": "新用户专属福利",
+   "sub": "速来围观~",
+   "btn": "立即开通",
+   "go": "member",
+   "on": false,
+   "start": "2026-12-01",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "app"
+   ],
+   "freq": "always"
+  },
+  {
+   "id": "home_member",
+   "pos": "homeBanner",
+   "img": "assets/ads/mine_light.jpg",
+   "title": "会员专区 · 一期 10 注不用再手挑",
+   "sub": "模拟单、走势、遗漏、复盘一屏看全",
+   "btn": "进入会员专区",
+   "go": "member",
+   "on": false,
+   "start": "2026-11-27",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "news_diag",
+   "pos": "newsInline",
+   "img": "assets/ads/news_a.jpg",
+   "title": "号码诊断：先把选好的号过一遍机器",
+   "sub": "红蓝球命中率、遗漏分布、形态匹配",
+   "go": "diag",
+   "on": false,
+   "start": "2026-11-27",
+   "end": "2027-06-30",
+   "closable": false,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "news_live",
+   "pos": "newsInline",
+   "img": "assets/nxp/pai.jpg",
+   "title": "开奖直播：每周二、四、日 21:15 准时开",
+   "sub": "开奖当晚同步更新奖池与中出情况",
+   "go": "live",
+   "on": false,
+   "start": "2026-11-27",
+   "end": "2027-06-30",
+   "closable": false,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "read_ticket",
+   "pos": "readEnd",
+   "img": "assets/ads/read_a.jpg",
+   "title": "拍票查奖：拍一张就知道中没中",
+   "sub": "本地比对 3533 期开奖记录，不上传图片",
+   "btn": "去试一下",
+   "go": "ticket",
+   "on": false,
+   "start": "2026-11-27",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "mine_vip",
+   "pos": "mineBanner",
+   "img": "assets/ads/mine_light.jpg",
+   "title": "会员免广告",
+   "sub": "走势 · 遗漏 · 复盘 · 诊断一屏看全",
+   "btn": "进入会员专区",
+   "go": "member",
+   "on": false,
+   "start": "2026-11-27",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "draw_bot",
+   "pos": "drawBottom",
+   "img": "assets/ads/mine_a.jpg",
+   "title": "会员专区 · 遗漏与诊断一屏看全",
+   "sub": "走势 · 遗漏 · 复盘 · 诊断都在一个页面",
+   "btn": "了解会员",
+   "go": "member",
+   "on": false,
+   "start": "2026-11-28",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "rec_bot",
+   "pos": "recBottom",
+   "img": "assets/ads/read_a.jpg",
+   "title": "号码诊断：把这 10 注过一遍机器",
+   "sub": "查重号、重边、冷热结构，逐期比对命中",
+   "btn": "去诊断",
+   "go": "diag",
+   "on": false,
+   "start": "2026-11-28",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "cm_diag",
+   "pos": "cmFeed",
+   "img": "assets/ads/news_a.jpg",
+   "title": "晒单前，先把号码过一遍",
+   "sub": "查重号、连号、冷热结构，10 注逐期比对",
+   "go": "diag",
+   "on": false,
+   "start": "2026-11-28",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "cm_vip",
+   "pos": "cmFeed",
+   "img": "assets/ads/mine_a.jpg",
+   "title": "会员专区：10 注存下来能复盘",
+   "sub": "选号单、已存方案、走势遗漏一屏看全",
+   "go": "member",
+   "on": false,
+   "start": "2026-11-28",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  },
+  {
+   "id": "draw_top",
+   "pos": "drawTop",
+   "img": "assets/ads/mine_light.jpg",
+   "title": "会员专区 · 10 注存得住、也能复盘",
+   "sub": "选号单、走势遗漏、逐期比对一屏看全",
+   "btn": "",
+   "go": "member",
+   "on": false,
+   "start": "2026-11-28",
+   "end": "2027-06-30",
+   "closable": true,
+   "plat": [
+    "phone",
+    "pc",
+    "app"
+   ]
+  }
+ ]
+}
