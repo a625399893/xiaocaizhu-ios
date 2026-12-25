@@ -28,7 +28,7 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://xiaocaizhu.online/ios-web-1.9.20.bin.part$i" -o "/tmp/part$i"
             cat "/tmp/part$i" >> /tmp/ios-web.zip
           done
-          test "$(wc -c < /tmp/ios-web.zip)" -eq 31689112
+          test "$(wc -c < /tmp/ios-web.zip)" -eq 31689177
           unzip -t /tmp/ios-web.zip | tail -n 5
           rm -rf ios/XiaoCaiZhu/web
           unzip -q /tmp/ios-web.zip -d ios
