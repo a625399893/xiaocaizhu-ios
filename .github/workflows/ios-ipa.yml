@@ -25,10 +25,10 @@ jobs:
           rm -f /tmp/ios-web.zip
           : > /tmp/ios-web.zip
           for i in 00 01 02 03 04 05 06 07; do
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://xiaocaizhu.online/ios-web-1.9.19.bin.part$i" -o "/tmp/part$i"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://xiaocaizhu.online/ios-web-1.9.20.bin.part$i" -o "/tmp/part$i"
             cat "/tmp/part$i" >> /tmp/ios-web.zip
           done
-          test "$(wc -c < /tmp/ios-web.zip)" -eq 31671941
+          test "$(wc -c < /tmp/ios-web.zip)" -eq 31689112
           unzip -t /tmp/ios-web.zip | tail -n 5
           rm -rf ios/XiaoCaiZhu/web
           unzip -q /tmp/ios-web.zip -d ios
@@ -100,26 +100,26 @@ jobs:
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "xiaocaizhu-1.9.19-unsigned.ipa" Payload
-          shasum -a 256 "xiaocaizhu-1.9.19-unsigned.ipa"
+          zip -qry "xiaocaizhu-1.9.20-unsigned.ipa" Payload
+          shasum -a 256 "xiaocaizhu-1.9.20-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: xiaocaizhu-ipa-1.9.19
+          name: xiaocaizhu-ipa-1.9.20
           path: out/*.ipa
           retention-days: 30
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ios-v1.9.19
-          name: 小彩主 iOS 1.9.19（未签名）
+          tag_name: ios-v1.9.20
+          name: 小彩主 iOS 1.9.20（未签名）
           body: |
             GitHub Actions 自动构建的未签名 IPA。
             需要用 Sideloadly 配合自己的 Apple ID 自签后安装。
-            本次包含：开屏图按网络自动选压缩版（Wi-Fi 用原图）、首屏阻塞脚本减到最少（冷启动可交互快约 1.5 秒）、数字字体与图标瘦身（首屏少传约 34 KB，字模逐像素无差异）、走势页换页预热（第一次下滑不再顿一下）、新增本机性能记录（我的 → 设置 → 关于，长按版本号复制摘要，只存本机）。
+            本次包含：走势图与拍票/算奖/摇奖等页面改为「首次进入才下载」（首屏 JS 传输少约 97 KB，-27%），进入该页时会先取一次 55 KB 的分片（二次进入起走缓存），其余页面首屏不变。
           files: out/*.ipa
           fail_on_unmatched_files: true
 
