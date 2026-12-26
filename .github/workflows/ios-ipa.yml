@@ -2,6 +2,7 @@ name: 打包 iOS IPA
 
 # 只做「不签名的 ipa」：产物下载到 Windows 后用 Sideloadly + 你的 Apple ID 自签安装
 # 2026-12-24: 公网 macos-latest(arm64) 连续两次因容量未分配被取消，改走 Intel 宿主
+# 2026-12-26: 1.9.25 定稿重建（网页 v2026122510，滑返 100%）
 on:
   workflow_dispatch:
   push:
