@@ -2,7 +2,7 @@ name: 打包 iOS IPA
 
 # 只做「不签名的 ipa」：产物下载到 Windows 后用 Sideloadly + 你的 Apple ID 自签安装
 # 2026-12-24: 公网 macos-latest(arm64) 连续两次因容量未分配被取消，改走 Intel 宿主
-# 2026-12-27: 1.9.40（网页 v2026122629：更新弹窗新版式+按钮内进度条 / 走势表默认停底部 / 表头横滑同步 / 去掉结论卡与基本走势助选工具卡）
+# 2026-12-27: 1.9.41（网页 v2026122730：图表页统一按基本走势版式 / 底部工具栏收进右下角浮动「工具」图标 / 未加载分片直接开图表不再异常）
 on:
   workflow_dispatch:
   push:
@@ -26,10 +26,10 @@ jobs:
           rm -f /tmp/ios-web.zip
           : > /tmp/ios-web.zip
           for i in 00 01 02 03 04 05 06 07; do
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://xiaocaizhu.online/ios-web-1.9.40.bin.part$i" -o "/tmp/part$i"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://xiaocaizhu.online/ios-web-1.9.41.bin.part$i" -o "/tmp/part$i"
             cat "/tmp/part$i" >> /tmp/ios-web.zip
           done
-          test "$(wc -c < /tmp/ios-web.zip)" -eq 11164941
+          test "$(wc -c < /tmp/ios-web.zip)" -eq 11164607
           unzip -t /tmp/ios-web.zip | tail -n 5
           rm -rf ios/XiaoCaiZhu/web
           unzip -q /tmp/ios-web.zip -d ios
@@ -37,7 +37,7 @@ jobs:
           test -f ios/XiaoCaiZhu/web/app.js
           du -sh ios/XiaoCaiZhu/web
 
-      - name: 壳内校验（1.9.40 起源码已对齐，不再打补丁）
+      - name: 壳内校验（1.9.41 起源码已对齐，不再打补丁）
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -99,26 +99,26 @@ jobs:
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "xiaocaizhu-1.9.40-unsigned.ipa" Payload
-          shasum -a 256 "xiaocaizhu-1.9.40-unsigned.ipa"
+          zip -qry "xiaocaizhu-1.9.41-unsigned.ipa" Payload
+          shasum -a 256 "xiaocaizhu-1.9.41-unsigned.ipa"
           ls -lh
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: xiaocaizhu-ipa-1.9.40
+          name: xiaocaizhu-ipa-1.9.41
           path: out/*.ipa
           retention-days: 30
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ios-v1.9.40
-          name: 小彩主 iOS 1.9.40（未签名）
+          tag_name: ios-v1.9.41
+          name: 小彩主 iOS 1.9.41（未签名）
           body: |
             GitHub Actions 自动构建的未签名 IPA。
             需要用 Sideloadly 配合自己的 Apple ID 自签后安装。
-            本次包含（网页 v2026122629）：① 新版本弹窗新版式，点更新后进度直接显示在按钮里的进度条上；② 走势图打开先停在表格底部（最新一期），切走势/切期数同样直接看最新；③ 表格左右滑动时表头与表身同步跟手，不再抖；④ 去掉图表页「这张图说明什么」与基本走势页「助选工具」两张卡片；iOS 版本号与网页/安卓同号 1.9.40（build 81）。包内网页为不拆包版。
+            本次包含（网页 v2026122730）：① 各走势图表页统一按「基本走势」版式：去掉多余卡片壳与重复标题，期数行、预选行操作条（添加预选行 / 删除 / 复制）一致；② 图表底部工具栏收进右下角浮动「工具」图标，点一下展开、再点收起，不再占表格空间，切换页面自动收起；③ 修复从其他入口直接打开图表页时内容加载异常的问题；iOS 版本号与网页/安卓同号 1.9.41（build 82）。包内网页为不拆包版。
           files: out/*.ipa
           fail_on_unmatched_files: true
 
