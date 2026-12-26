@@ -21,6 +21,32 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web")
     }
 
+    /// v1939：壳版本号（1.9.39 起与网页/安卓同号）—— 网页用它显示「设置 → 版本更新」并按它比对更新
+    private var verString: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
+    }
+
+    /// 真实顶部安全区（状态栏 / 刘海 / 灵动岛）；viewDidLoad 阶段布局还没完成时退回窗口的 insets
+    private func safeTop() -> CGFloat {
+        if view.safeAreaInsets.top > 0 { return view.safeAreaInsets.top }
+        if let w = view.window, w.safeAreaInsets.top > 0 { return w.safeAreaInsets.top }
+        let ws = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        return ws.first(where: { $0.isKeyWindow })?.safeAreaInsets.top ?? 0
+    }
+
+    private func safeBottom() -> CGFloat {
+        if view.safeAreaInsets.bottom > 0 { return view.safeAreaInsets.bottom }
+        return view.window?.safeAreaInsets.bottom ?? 0
+    }
+
+    /// v1939：壳内标记 + 版本 + 真安全区，文档开始前注入（网页首帧读 __XCZ_SAT__，设置页读 __XCZ_VER__）
+    private func appMarkJS() -> String {
+        let top = safeTop(), bot = safeBottom()
+        return "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1; window.__XCZ_OS__ = \"ios\"; "
+            + "window.__XCZ_VER__ = \"\(verString)\"; "
+            + String(format: "window.__XCZ_SAT__ = \"%.1fpx\"; window.__XCZ_SAB__ = \"%.1fpx\";", top, bot)
+    }
+
     /// 已保存的数据服务地址（老版本存的是 .../index.html，只取 scheme://host:port）
     private var savedBase: String? {
         let s = UserDefaults.standard.string(forKey: Self.serverKey) ?? ""
@@ -29,7 +55,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .white
+        view.backgroundColor = UIColor(red: 0.957, green: 0.969, blue: 1.0, alpha: 1) // #F4F7FF 网页底色，减少首帧闪白
         setupWebView()
         // v1185b：滑返时同帧收起取景画面（详见下面的 onSwipeBackPan）
         view.addGestureRecognizer(swipeBackPan)
@@ -94,12 +120,19 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         conf.allowsInlineMediaPlayback = true
         conf.mediaTypesRequiringUserActionForPlayback = []
         conf.websiteDataStore = .default()          // Cookie / localStorage 持久化，登录态能留住
+        // v1939：与安卓壳对齐 —— UA 追加 XiaoCaiZhuApp/<版本>（网页据此认壳、首帧垫状态栏高度、读当前版本）
+        conf.applicationNameForUserAgent = "XiaoCaiZhuApp/\(verString)"
 
         // v1142：给网页打个「我在 App 壳里」的标记。iOS 的 WKWebView 既没有 `; wv)` 也没有
         // navigator.standalone，网页靠 UA 认不出壳，会把「下载 App」浮标一起画出来。
         // v1149：顺带打 __XCZ_SW，告诉网页「这个壳开着系统左缘返回手势」，网页把左缘 24px 让给系统。
+        // v1923：图标值改回 1 —— 系统左缘返回手势重新打开（见下面 allowsBackForwardNavigationGestures）。
+        // 依据：网页侧现在「每页一条历史」已经量过（20 轮连点+返回，退两层 0 次），
+        // 系统退一格正好落一页；覆盖层开着时那一次 pop 由网页吃掉并补回一条，只关层不翻页。
+        // 手感问题（用户 2026-12-26：跟手没了 / 闪 / 卡 / 位移）根因就是原来这条路上
+        // 系统那层 120Hz 原生交互动画被换成了 JS 绘制。
         // v1160：__XCZ_BASE 由 applyScripts 在每次载入前按当前地址重设。
-        let appMark = WKUserScript(source: "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1;",
+        let appMark = WKUserScript(source: appMarkJS(),
                                   injectionTime: .atDocumentStart,
                                   forMainFrameOnly: true)
         conf.userContentController.addUserScript(appMark)
@@ -116,30 +149,39 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        // v1149：系统左缘返回重新打开 —— 原生那套跟手动画最顺、不闪。
-        // 之前「一次滑两级」的根子是网页没认出壳（SW_SYS=0），系统的退一层 + 网页自己再退一层；
-        // 现在 app.js 里认得到壳，边缘 24px 整体让给系统，中间区域才用网页的滑返，两边不会打架。
+        // v1923：系统左缘返回手势重新打开。
+        // 分工：贴左缘的「页面级返回」交给系统（原生交互动画、可中断、不闪不卡）；
+        // 覆盖层打开时网页不把左缘让出去（peek 的 kind 不是 back），仍由网页关层；
+        // 屏幕中间的横滑照旧走网页自己那套。
+        // 想退回 1.9.22 的行为：这行改回 false，并把上面/下面的 __XCZ_SW 改回 0。
         webView.allowsBackForwardNavigationGestures = true
-        webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() 处理
-        webView.scrollView.bounces = true
+        webView.scrollView.contentInsetAdjustmentBehavior = .never   // 安全区由网页 CSS 的 env() / 壳注入的 --sat/--sab 处理
+        // v1925：禁用 WKWebView 的纵向回弹 —— 壳内长页下拉露出白块、还会抢走走势表内部滚动的手势；
+        // 1.9.25 起由 CI 补丁改，1.9.39 直接写进源码（CI 只校验，不再打补丁）。
+        webView.scrollView.bounces = false
+        webView.scrollView.alwaysBounceVertical = false
         webView.isOpaque = false
-        webView.backgroundColor = .white
-
-        let rc = UIRefreshControl()
-        rc.addTarget(self, action: #selector(pullRefresh), for: .valueChanged)
-        webView.scrollView.refreshControl = rc
+        let pageBg = UIColor(red: 0.957, green: 0.969, blue: 1.0, alpha: 1) // #F4F7FF
+        webView.backgroundColor = pageBg
+        webView.scrollView.backgroundColor = pageBg
+        if #available(iOS 15.0, *) { webView.underPageBackgroundColor = pageBg }
 
         view.addSubview(webView)
     }
 
-    @objc private func pullRefresh() {
-        // v1143：原生下拉不再 reload 整页。网页的路由只存在内存里（history.state），
-        // 一 reload 就从首页重新开始 —— 在开奖/推荐/社区/我的页深拉一下会「跳回首页」就是这么来的。
-        // 这里改成调用网页的软刷新：只重拉数据、按当前页重画。
-        webView.evaluateJavaScript("(window.XCZ_REFRESH ? window.XCZ_REFRESH() : null)") { _, _ in }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            self?.webView.scrollView.refreshControl?.endRefreshing()
-        }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        injectInsets()
+    }
+
+    /// v1939：把真实安全区写给网页（--sat/--sab）。iOS 上 CSS env() 本来可用，但 UA 带 XiaoCaiZhuApp 后
+    /// index.html 首帧会先用兜底 32px，这里在布局 / 加载完成时用 safeAreaInsets 覆盖成真值（灵动岛 59 / 刘海 47 / SE 20）。
+    private func injectInsets() {
+        guard let wv = webView else { return }
+        let top = safeTop(), bot = safeBottom()
+        if top <= 0 && bot <= 0 { return }
+        let js = String(format: "(function(){try{var h=document.documentElement;if(!h)return;h.classList.add('ios-shell');h.style.setProperty('--sat','%.1fpx');h.style.setProperty('--sab','%.1fpx');}catch(e){}})()", top, bot)
+        wv.evaluateJavaScript(js, completionHandler: nil)
     }
 
     /// 只保留 scheme://host[:port]，其余路径一律丢掉
@@ -160,7 +202,7 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     private func applyScripts(base: String?) {
         let uc = webView.configuration.userContentController
         uc.removeAllUserScripts()
-        uc.addUserScript(WKUserScript(source: "window.__XCZ_APP__ = 1; window.__XCZ_SW = 1;",
+        uc.addUserScript(WKUserScript(source: appMarkJS(),
                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if let b = base, !b.isEmpty {
             let q = b.replacingOccurrences(of: "\\", with: "\\\\")
@@ -603,15 +645,13 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.scrollView.refreshControl?.endRefreshing()
+        injectInsets()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        webView.scrollView.refreshControl?.endRefreshing()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        webView.scrollView.refreshControl?.endRefreshing()
         let ns = error as NSError
         if ns.code == NSURLErrorCancelled { return }
         showError("连不上：\(ns.localizedDescription)")
@@ -619,9 +659,40 @@ class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, W
 
     // MARK: - WKUIDelegate
 
+    /// v1939：App Store / 系统外部链接交给系统打开（apps.apple.com、itunes.apple.com、itms-apps 直接唤起 App Store），
+    /// 不在壳内 WKWebView 里加载。网页的「去 App Store 更新」按钮走这里。
+    private func openExternally(_ url: URL) -> Bool {
+        let s = (url.scheme ?? "").lowercased()
+        let host = (url.host ?? "").lowercased()
+        let store = host == "apps.apple.com" || host.hasSuffix(".apps.apple.com")
+            || host == "itunes.apple.com" || host.hasSuffix(".itunes.apple.com")
+            || s == "itms-apps" || s == "itms-services"
+        if store {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            return true
+        }
+        if s != "http" && s != "https" && s != "file" && s != "about" && s != "data" && s != "blob" {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            return true
+        }
+        return false
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let u = navigationAction.request.url, openExternally(u) {
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let u = navigationAction.request.url { webView.load(URLRequest(url: u)) }
+        if let u = navigationAction.request.url {
+            if openExternally(u) { return nil }
+            webView.load(URLRequest(url: u))
+        }
         return nil
     }
 
